@@ -1,0 +1,390 @@
+import { BudgetExceededError } from "./budget.js";
+import { getConfig, type EngineId, type Quality } from "./config.js";
+import { EngineError, getEngine, type ImageEngine } from "./engines/index.js";
+import { loadRef, saveImageVersion } from "./images.js";
+import { generationSize, pageAspect, slotOf } from "./layout.js";
+import { characterSheetPrompt, locationPrompt, pageSheetPackage, panelPackage, type GenPackage } from "./prompts.js";
+import type { ImageVersion, Story } from "./schemas.js";
+import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
+
+/**
+ * Coda di generazione in background. Le chiamate MCP rispondono subito con
+ * gli id dei job; il lavoro continua anche se la chat è chiusa. Lo stato
+ * duraturo vive nella Bibbia (status di vignette/asset), così al riavvio
+ * il server riprende i lavori rimasti in sospeso.
+ */
+
+export type JobKind = "panel" | "thumb" | "character" | "location" | "page";
+
+export interface Job {
+  id: string;
+  storyId: string;
+  kind: JobKind;
+  targetId: string;
+  engine: EngineId;
+  quality: Quality;
+  model?: string;
+  n?: number;
+  /** pagine: "none" | "model"; vignette: "code" | "model" (default da storia/config) */
+  lettering?: "none" | "model" | "code";
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
+  error?: string;
+  attempts: number;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  costUsd?: number;
+}
+
+const jobs = new Map<string, Job>();
+const queue: string[] = [];
+const running = new Map<EngineId, number>();
+const listeners = new Set<() => void>();
+
+export function onQueueChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function notify() {
+  for (const fn of listeners) fn();
+}
+
+export function enqueue(input: Omit<Job, "id" | "status" | "attempts" | "createdAt">): Job {
+  // evita duplicati: stesso bersaglio già in coda o in corso
+  for (const j of jobs.values()) {
+    if (j.storyId === input.storyId && j.kind === input.kind && j.targetId === input.targetId && (j.status === "queued" || j.status === "running")) {
+      return j;
+    }
+  }
+  const job: Job = { ...input, id: newId("job"), status: "queued", attempts: 0, createdAt: new Date().toISOString() };
+  jobs.set(job.id, job);
+  queue.push(job.id);
+  queueMicrotask(pump);
+  notify();
+  return job;
+}
+
+export function listJobs(storyId?: string): Job[] {
+  return [...jobs.values()].filter((j) => !storyId || j.storyId === storyId);
+}
+
+export function jobSummary(storyId: string) {
+  const list = listJobs(storyId);
+  const by = (s: Job["status"]) => list.filter((j) => j.status === s).length;
+  return {
+    queued: by("queued"),
+    running: by("running"),
+    done: by("done"),
+    failed: by("failed"),
+    cancelled: by("cancelled"),
+    costUsd: Number(list.reduce((a, j) => a + (j.costUsd ?? 0), 0).toFixed(4)),
+    recentErrors: list
+      .filter((j) => j.status === "failed")
+      .slice(-5)
+      .map((j) => ({ kind: j.kind, targetId: j.targetId, error: j.error })),
+  };
+}
+
+export async function cancelStoryJobs(storyId: string): Promise<number> {
+  let n = 0;
+  const cancelled: Job[] = [];
+  for (const j of jobs.values()) {
+    if (j.storyId === storyId && j.status === "queued") {
+      j.status = "cancelled";
+      j.finishedAt = new Date().toISOString();
+      cancelled.push(j);
+      n++;
+    }
+  }
+  for (let i = queue.length - 1; i >= 0; i--) {
+    if (jobs.get(queue[i]!)?.status === "cancelled") queue.splice(i, 1);
+  }
+  if (cancelled.length) {
+    await updateStory(storyId, (s) => {
+      for (const j of cancelled) resetTargetStatus(s, j);
+      addLog(s, "studio", `Annullati ${cancelled.length} lavori in coda`);
+    });
+  }
+  notify();
+  return n;
+}
+
+function resetTargetStatus(s: Story, j: Job) {
+  if (j.kind === "panel") {
+    const p = s.panels.find((p) => p.id === j.targetId);
+    if (p && (p.status === "queued" || p.status === "generating")) p.status = p.versions.length ? "review" : "draft";
+  } else if (j.kind === "character") {
+    const c = s.characters.find((c) => c.id === j.targetId);
+    if (c && (c.sheet.status === "queued" || c.sheet.status === "generating")) c.sheet.status = c.sheet.candidates.length ? "ready" : "none";
+  } else if (j.kind === "location") {
+    const l = s.locations.find((l) => l.id === j.targetId);
+    if (l && (l.image.status === "queued" || l.image.status === "generating")) l.image.status = l.image.candidates.length ? "ready" : "none";
+  }
+}
+
+function pump() {
+  for (let i = 0; i < queue.length; i++) {
+    const job = jobs.get(queue[i]!);
+    if (!job || job.status !== "queued") {
+      queue.splice(i--, 1);
+      continue;
+    }
+    const engine = getEngine(job.engine);
+    const busy = running.get(job.engine) ?? 0;
+    if (busy >= engine.concurrency) continue;
+    queue.splice(i--, 1);
+    running.set(job.engine, busy + 1);
+    job.status = "running";
+    job.startedAt = new Date().toISOString();
+    notify();
+    void execute(job, engine).finally(() => {
+      running.set(job.engine, (running.get(job.engine) ?? 1) - 1);
+      notify();
+      pump();
+    });
+  }
+}
+
+async function execute(job: Job, engine: ImageEngine): Promise<void> {
+  const maxAttempts = 2;
+  while (job.attempts < maxAttempts) {
+    job.attempts++;
+    try {
+      job.costUsd = await runJob(job, engine);
+      job.status = "done";
+      job.finishedAt = new Date().toISOString();
+      return;
+    } catch (e) {
+      const err = e as Error;
+      const retry = e instanceof EngineError && e.retryable && job.attempts < maxAttempts;
+      if (retry) continue;
+      job.status = "failed";
+      job.error = err.message;
+      job.finishedAt = new Date().toISOString();
+      await markFailed(job, err.message).catch(() => undefined);
+      if (e instanceof BudgetExceededError) {
+        // budget finito: fermiamo il resto della coda della stessa storia sui motori a pagamento
+        for (const other of jobs.values()) {
+          if (other.status === "queued" && other.engine === "openai") {
+            other.status = "cancelled";
+            other.error = "Annullato: budget esaurito";
+          }
+        }
+      }
+      return;
+    }
+  }
+}
+
+async function markFailed(job: Job, message: string) {
+  await updateStory(job.storyId, (s) => {
+    if (job.kind === "panel") {
+      const p = s.panels.find((p) => p.id === job.targetId);
+      if (p) {
+        p.status = "failed";
+        p.error = message;
+      }
+    } else if (job.kind === "character") {
+      const c = s.characters.find((c) => c.id === job.targetId);
+      if (c) {
+        c.sheet.status = "failed";
+        c.sheet.error = message;
+      }
+    } else if (job.kind === "location") {
+      const l = s.locations.find((l) => l.id === job.targetId);
+      if (l) {
+        l.image.status = "failed";
+        l.image.error = message;
+      }
+    }
+    addLog(s, "studio", `Errore ${job.kind} ${job.targetId}: ${message}`);
+  });
+}
+
+async function setStatus(job: Job, status: "generating") {
+  await updateStory(job.storyId, (s) => {
+    if (job.kind === "panel") {
+      const p = s.panels.find((p) => p.id === job.targetId);
+      if (p) p.status = status;
+    } else if (job.kind === "character") {
+      const c = s.characters.find((c) => c.id === job.targetId);
+      if (c) c.sheet.status = status;
+    } else if (job.kind === "location") {
+      const l = s.locations.find((l) => l.id === job.targetId);
+      if (l) l.image.status = status;
+    }
+  });
+}
+
+async function generate(job: Job, engine: ImageEngine, story: Story, pkg: GenPackage, size: { width: number; height: number }, n: number, purpose: Parameters<ImageEngine["generate"]>[0]["purpose"]) {
+  const refs = engine.supportsRefs
+    ? await Promise.all(pkg.refs.map((r) => loadRef(story.id, r.file, r.label)))
+    : [];
+  return engine.generate({
+    prompt: pkg.prompt,
+    width: size.width,
+    height: size.height,
+    quality: job.quality,
+    refs,
+    n,
+    model: job.model,
+    purpose,
+    meta: { storyId: story.id, target: `${job.kind}:${job.targetId}` },
+  });
+}
+
+async function runJob(job: Job, engine: ImageEngine): Promise<number> {
+  if (job.kind !== "thumb" && job.kind !== "page") await setStatus(job, "generating");
+  const story = await loadStory(job.storyId);
+  const meta = (pkgPrompt: string, refs: string[], model: string, cost: number) => ({
+    engine: engine.id,
+    model,
+    quality: job.quality,
+    costUsd: cost,
+    prompt: pkgPrompt,
+    refs,
+  });
+
+  switch (job.kind) {
+    case "panel":
+    case "thumb": {
+      const panel = story.panels.find((p) => p.id === job.targetId);
+      if (!panel) throw new Error(`Vignetta ${job.targetId} non trovata`);
+      const slot = slotOf(story, panel);
+      const aspect = slot ? slot.w / slot.h : 1;
+      const isThumb = job.kind === "thumb";
+      const size = generationSize(aspect, isThumb ? 1024 : Number(process.env.COMIC_PANEL_LONG_SIDE ?? 1536));
+      // i thumbnail restano senza testo (bozze economiche); le vignette finali seguono la modalità di lettering
+      const letteringMode = isThumb ? "code" : (job.lettering ?? story.preferences.lettering ?? getConfig().lettering);
+      const withModelLettering = letteringMode === "model" && panel.balloons.length > 0;
+      const pkg = panelPackage(story, panel, { withRefs: !isThumb, lettering: withModelLettering ? "model" : "none", ...size });
+      const res = await generate(job, engine, story, pkg, size, 1, isThumb ? "thumb" : "panel");
+      const version = await saveImageVersion(story.id, isThumb ? "thumbs" : `panels/${panel.id}`, res.images[0]!, {
+        ...meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd),
+        lettering: withModelLettering ? "model" : "none",
+      });
+      await updateStory(story.id, (s) => {
+        const p = s.panels.find((p) => p.id === panel.id);
+        if (!p) return;
+        if (isThumb) {
+          p.thumb = version;
+        } else {
+          p.versions.push(version);
+          p.selectedVersionId = version.id;
+          p.status = "review";
+          p.error = undefined;
+          // p.qa resta: conserva il numero di tentativi del QA (evita cicli infiniti)
+        }
+        addLog(s, "studio", `${isThumb ? "Thumbnail" : "Vignetta"} p${p.page}.${p.index} generata ($${res.costUsd.toFixed(3)})`);
+      });
+      return res.costUsd;
+    }
+    case "character": {
+      const c = story.characters.find((c) => c.id === job.targetId);
+      if (!c) throw new Error(`Personaggio ${job.targetId} non trovato`);
+      const prompt = characterSheetPrompt(story, c);
+      const res = await generate(job, engine, story, { prompt, refs: [] }, { width: 1536, height: 1024 }, job.n ?? 2, "character");
+      const versions: ImageVersion[] = [];
+      for (const img of res.images) {
+        versions.push(await saveImageVersion(story.id, `characters/${c.id}`, img, meta(prompt, [], res.model, res.costUsd / res.images.length)));
+      }
+      await updateStory(story.id, (s) => {
+        const ch = s.characters.find((x) => x.id === c.id);
+        if (!ch) return;
+        ch.sheet.candidates.push(...versions);
+        ch.sheet.status = ch.sheet.approvedId ? "approved" : "ready";
+        ch.sheet.error = undefined;
+        addLog(s, "studio", `Model sheet di ${ch.name}: ${versions.length} proposte`);
+      });
+      return res.costUsd;
+    }
+    case "location": {
+      const l = story.locations.find((l) => l.id === job.targetId);
+      if (!l) throw new Error(`Luogo ${job.targetId} non trovato`);
+      const prompt = locationPrompt(story, l);
+      const res = await generate(job, engine, story, { prompt, refs: [] }, { width: 1536, height: 1024 }, job.n ?? 1, "location");
+      const versions: ImageVersion[] = [];
+      for (const img of res.images) {
+        versions.push(await saveImageVersion(story.id, `locations/${l.id}`, img, meta(prompt, [], res.model, res.costUsd / res.images.length)));
+      }
+      await updateStory(story.id, (s) => {
+        const loc = s.locations.find((x) => x.id === l.id);
+        if (!loc) return;
+        loc.image.candidates.push(...versions);
+        loc.image.status = loc.image.approvedId ? "approved" : "ready";
+        loc.image.error = undefined;
+        addLog(s, "studio", `Luogo ${loc.name}: ${versions.length} proposte`);
+      });
+      return res.costUsd;
+    }
+    case "page": {
+      const pageNumber = Number(job.targetId);
+      const size = generationSize(pageAspect(story), Number(process.env.COMIC_PAGE_LONG_SIDE ?? 2048));
+      const pageLettering = job.lettering === "none" || job.lettering === "code" ? "none" : "model";
+      const pkg = pageSheetPackage(story, pageNumber, { lettering: pageLettering, withRefs: engine.supportsRefs, ...size });
+      const res = await generate(job, engine, story, pkg, size, 1, "page");
+      const version = await saveImageVersion(story.id, `pages/${pageNumber}`, res.images[0]!, {
+        ...meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd),
+        lettering: pageLettering,
+      });
+      await updateStory(story.id, (s) => {
+        const page = s.pages.find((p) => p.number === pageNumber);
+        if (!page) return;
+        page.sheet = version;
+        page.useSheet = true;
+        addLog(s, "studio", `Tavola ${pageNumber} generata intera con ${res.model} ($${res.costUsd.toFixed(3)})`);
+      });
+      return res.costUsd;
+    }
+  }
+}
+
+/** Accoda i lavori rimasti in sospeso (server riavviato a metà produzione). */
+export async function resumePending(): Promise<number> {
+  let n = 0;
+  const cfg = getConfig();
+  for (const s of await listStories()) {
+    const story = await loadStory(s.id).catch(() => undefined);
+    if (!story) continue;
+    for (const p of story.panels) {
+      if (p.status === "queued" || p.status === "generating") {
+        enqueue({ storyId: story.id, kind: "panel", targetId: p.id, engine: cfg.engine, quality: cfg.defaultQuality });
+        n++;
+      }
+    }
+    for (const c of story.characters) {
+      if (c.sheet.status === "queued" || c.sheet.status === "generating") {
+        enqueue({ storyId: story.id, kind: "character", targetId: c.id, engine: cfg.engine, quality: cfg.defaultQuality, n: 1 });
+        n++;
+      }
+    }
+    for (const l of story.locations) {
+      if (l.image.status === "queued" || l.image.status === "generating") {
+        enqueue({ storyId: story.id, kind: "location", targetId: l.id, engine: cfg.engine, quality: cfg.defaultQuality });
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
+/** Attende che la coda di una storia si svuoti (usato dai test e da `wait` nei tool). */
+export function waitForIdle(storyId: string, timeoutMs = 60_000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const check = () => {
+      const active = listJobs(storyId).some((j) => j.status === "queued" || j.status === "running");
+      if (!active) {
+        off();
+        clearTimeout(t);
+        resolve(true);
+      }
+    };
+    const off = onQueueChange(check);
+    const t = setTimeout(() => {
+      off();
+      resolve(false);
+    }, timeoutMs);
+    check();
+  });
+}

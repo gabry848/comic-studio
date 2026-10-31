@@ -1,0 +1,293 @@
+import { panelsOfPage, slotOf } from "./layout.js";
+import type { Character, ImageVersion, Location, Panel, Rect, Story } from "./schemas.js";
+
+/**
+ * Costruzione dei "pacchetti" di generazione: prompt dettagliato in inglese
+ * (i modelli d'immagine rendono meglio) + elenco ordinato dei riferimenti.
+ * I dialoghi NON finiscono nel prompt: il lettering è fatto dopo, via codice.
+ */
+
+export interface RefSpec {
+  label: string;
+  file: string;
+}
+
+export interface GenPackage {
+  prompt: string;
+  refs: RefSpec[];
+}
+
+const NO_TEXT_RULE =
+  "Draw NO text of any kind: no letters, no speech balloons, no captions, no sound-effect lettering, no panel borders or frames, no signatures, no watermarks.";
+
+export function approvedImage(asset: { candidates: ImageVersion[]; approvedId?: string }): ImageVersion | undefined {
+  if (asset.approvedId) return asset.candidates.find((c) => c.id === asset.approvedId);
+  return undefined;
+}
+
+/** Immagine di riferimento utilizzabile: approvata o, in mancanza, la prima pronta. */
+export function usableImage(asset: { candidates: ImageVersion[]; approvedId?: string }): ImageVersion | undefined {
+  return approvedImage(asset) ?? asset.candidates[0];
+}
+
+export function selectedVersion(panel: Panel): ImageVersion | undefined {
+  return panel.versions.find((v) => v.id === panel.selectedVersionId) ?? panel.versions.at(-1);
+}
+
+function styleBlock(story: Story): string {
+  const s = story.style;
+  if (!s) return "STYLE: expressive modern comic book art, clean inks, flat colors.";
+  return [
+    `STYLE: ${s.basePrompt}`,
+    s.palette ? `Palette: ${s.palette}.` : "",
+    s.avoid ? `Avoid: ${s.avoid}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function charLine(c: Character): string {
+  return `${c.name}: ${c.visual}${c.outfit ? ` Outfit: ${c.outfit}.` : ""}`;
+}
+
+function aspectWord(w: number, h: number): string {
+  const a = w / h;
+  if (a > 1.6) return "very wide horizontal";
+  if (a > 1.15) return "horizontal";
+  if (a < 0.62) return "tall vertical";
+  if (a < 0.87) return "vertical";
+  return "square-ish";
+}
+
+/** Vignetta precedente in ordine di lettura (stessa tavola o tavola prima). */
+export function previousPanel(story: Story, panel: Panel): Panel | undefined {
+  const ordered = [...story.panels].sort((a, b) => a.page - b.page || a.index - b.index);
+  const i = ordered.findIndex((p) => p.id === panel.id);
+  return i > 0 ? ordered[i - 1] : undefined;
+}
+
+export function panelPackage(
+  story: Story,
+  panel: Panel,
+  opts: { withRefs: boolean; maxRefs?: number; width: number; height: number; lettering?: "none" | "model" },
+): GenPackage {
+  const modelLettering = opts.lettering === "model" && panel.balloons.length > 0;
+  const refs: RefSpec[] = [];
+  const refNotes: string[] = [];
+  const maxRefs = opts.maxRefs ?? 6;
+  const location: Location | undefined = story.locations.find((l) => l.id === panel.locationId);
+  const castLines: string[] = [];
+
+  for (const pc of panel.characters) {
+    const c = story.characters.find((x) => x.id === pc.characterId);
+    if (!c) continue;
+    const img = usableImage(c.sheet);
+    let refTag = "";
+    if (opts.withRefs && c.role !== "extra" && img && refs.length < maxRefs) {
+      refs.push({ label: `model sheet of ${c.name}`, file: img.file });
+      refTag = ` (see reference image ${refs.length})`;
+      refNotes.push(
+        `- Reference image ${refs.length} is the character model sheet of ${c.name}: copy face, hairstyle, body type, skin tone and outfit exactly. Use only the character, not the sheet layout or background.`,
+      );
+    }
+    const bits = [
+      pc.action && `action: ${pc.action}`,
+      pc.expression && `expression: ${pc.expression}`,
+      pc.position && `position in frame: ${pc.position}`,
+    ]
+      .filter(Boolean)
+      .join("; ");
+    castLines.push(`- ${charLine(c)}${refTag}. In this panel → ${bits || "as described in the scene"}.`);
+  }
+
+  if (opts.withRefs && location && refs.length < maxRefs) {
+    const img = usableImage(location.image);
+    if (img) {
+      refs.push({ label: `location ${location.name}`, file: img.file });
+      refNotes.push(
+        `- Reference image ${refs.length} is the establishing concept of the location "${location.name}": match its architecture, materials, colors and atmosphere, seen from the camera angle of this panel.`,
+      );
+    }
+  }
+
+  if (opts.withRefs && panel.continuity && refs.length < maxRefs) {
+    const prev = previousPanel(story, panel);
+    const prevImg = prev ? selectedVersion(prev) : undefined;
+    if (prev && prevImg && prev.locationId && prev.locationId === panel.locationId) {
+      refs.push({ label: "previous panel", file: prevImg.file });
+      refNotes.push(
+        `- Reference image ${refs.length} is the PREVIOUS panel of the story: keep continuity of setting, lighting, props and clothing, but create a NEW composition for this moment. Ignore any speech balloons or text in it: do not copy them.`,
+      );
+    }
+  }
+
+  const lines = [
+    "Create ONE single comic book panel illustration (not a page, not multiple panels).",
+    styleBlock(story),
+    `FORMAT: ${aspectWord(opts.width, opts.height)} frame, ${opts.width}x${opts.height}. Camera / shot: ${panel.shot || "medium shot"}.`,
+    refNotes.length ? `REFERENCE IMAGES:\n${refNotes.join("\n")}` : "",
+    location ? `SETTING: ${location.name} — ${location.visual}` : "",
+    [panel.lighting && `Lighting: ${panel.lighting}.`, panel.mood && `Mood: ${panel.mood}.`].filter(Boolean).join(" "),
+    castLines.length
+      ? `CHARACTERS IN THIS PANEL (exactly these, nobody else in the foreground):\n${castLines.join("\n")}`
+      : "No named characters in this panel.",
+    `SCENE: ${panel.description}`,
+    panel.extraPrompt ? `NOTES: ${panel.extraPrompt}` : "",
+    modelLettering
+      ? panelLetteringBlock(story, panel)
+      : panel.freeSpace
+        ? `COMPOSITION: keep a calm, uncluttered area in the ${panel.freeSpace.replace("-", " ")} of the frame (sky, wall, shadow) where speech balloons will be placed later; no important faces or action there.`
+        : "",
+    modelLettering
+      ? "RULES: no other text besides the lettering above, no signatures, no watermarks, no panel border. Keep every character identical to their reference."
+      : `RULES: ${NO_TEXT_RULE} Keep every character identical to their reference.`,
+  ];
+  return { prompt: lines.filter(Boolean).join("\n"), refs };
+}
+
+const ANCHOR_WORDS: Record<string, string> = {
+  "top-left": "upper left",
+  top: "top center",
+  "top-right": "upper right",
+  left: "left side",
+  center: "center",
+  right: "right side",
+  "bottom-left": "lower left",
+  bottom: "bottom center",
+  "bottom-right": "lower right",
+};
+
+/**
+ * Lettering disegnato dal modello dentro la vignetta: nuvolette, pensieri,
+ * didascalie ed effetti sonori con il testo esatto, composti insieme all'arte
+ * così non coprono i personaggi.
+ */
+export function panelLetteringBlock(story: Story, panel: Panel): string {
+  const lang = story.language === "it" ? "Italian" : story.language;
+  const items = panel.balloons.map((b, i) => {
+    const who = story.characters.find((c) => c.id === b.speakerId)?.name;
+    const where = b.anchor ? ` (preferably in the ${ANCHOR_WORDS[b.anchor] ?? b.anchor} area)` : "";
+    const kind: Record<string, string> = {
+      speech: `SPEECH balloon spoken by ${who ?? "the character"}, tail pointing to ${who ?? "the speaker"}'s mouth`,
+      thought: `THOUGHT balloon of ${who ?? "the character"}: fluffy cloud shape with a trail of 2-3 small circles leading to ${who ?? "the character"}'s head, no pointed tail`,
+      shout: `SHOUTED balloon from ${who ?? "the character"}: jagged spiky outline, bold larger letters, tail to the mouth`,
+      whisper: `WHISPERED balloon from ${who ?? "the character"}: dashed outline, smaller letters, tail to the mouth`,
+      caption: "CAPTION box: rectangle with pale yellow fill and thin black border, tucked into a corner, no tail",
+      sfx: "SOUND EFFECT: big hand-drawn stylized letters integrated in the artwork, no balloon",
+    };
+    return `${i + 1}. ${kind[b.type] ?? kind.speech}${where}: «${b.text}»`;
+  });
+  return [
+    "LETTERING — draw it inside the image as a professional comic letterer would:",
+    `- Clean hand-lettered comic font, UPPERCASE, black, evenly spaced, perfectly spelled ${lang} with correct accents. Use EXACTLY the text given, nothing else.`,
+    "- Balloons are crisp white shapes with a thin black outline, sized snugly around the text with comfortable padding.",
+    "- Compose the picture WITH the lettering: place balloons in empty areas (sky, walls, background) and NEVER over faces, eyes, hands or the key action. Keep every balloon fully inside the frame.",
+    "- Reading order left-to-right, top-to-bottom must follow the numbered order below; each tail must clearly point to the right speaker.",
+    ...items,
+  ].join("\n");
+}
+
+export function characterSheetPrompt(story: Story, c: Character): string {
+  return [
+    `Character model sheet for a comic book: ${c.name}.`,
+    `APPEARANCE: ${c.visual}`,
+    c.outfit ? `OUTFIT: ${c.outfit}` : "",
+    c.personality ? `PERSONALITY (show it through posture and expressions): ${c.personality}` : "",
+    "LAYOUT: on a plain light-grey background show the SAME character several times: full-body front view, full-body three-quarter view, full-body side profile, full-body back view, and a row of three head close-ups (neutral, joyful, angry). Identical proportions, colors and details in every view. Even, neutral studio lighting.",
+    styleBlock(story),
+    `RULES: ${NO_TEXT_RULE}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function locationPrompt(story: Story, l: Location): string {
+  return [
+    `Establishing concept art for a comic book location: ${l.name}.`,
+    `DESCRIPTION: ${l.visual}`,
+    "Wide shot with rich environmental detail, readable layout of the space, no people. It will be used as a reference for later panels.",
+    styleBlock(story),
+    `RULES: ${NO_TEXT_RULE}`,
+  ].join("\n");
+}
+
+function slotWords(r: Rect, story: Story): string {
+  const fmt = story.pageFormat;
+  const cx = (r.x + r.w / 2) / fmt.width;
+  const cy = (r.y + r.h / 2) / fmt.height;
+  const fullW = r.w / (fmt.width - 2 * fmt.margin) > 0.9;
+  const fullH = r.h / (fmt.height - 2 * fmt.margin) > 0.9;
+  const v = cy < 0.36 ? "top" : cy > 0.64 ? "bottom" : "middle";
+  const h = cx < 0.4 ? "left" : cx > 0.6 ? "right" : "center";
+  const pctW = Math.round((r.w / (fmt.width - 2 * fmt.margin)) * 100);
+  const pctH = Math.round((r.h / (fmt.height - 2 * fmt.margin)) * 100);
+  const where = fullH && fullW ? "the whole page" : fullW ? `${v} row, full width` : fullH ? `${h} column, full height` : `${v} ${h}`;
+  return `${where} (~${pctW}% wide, ~${pctH}% tall)`;
+}
+
+/** Prompt per generare l'intera tavola in un'unica immagine (modalità pagina, es. Sunburst). */
+export function pageSheetPackage(
+  story: Story,
+  pageNumber: number,
+  opts: { lettering: "none" | "model"; withRefs: boolean; width: number; height: number },
+): GenPackage {
+  const panels = panelsOfPage(story, pageNumber);
+  const refs: RefSpec[] = [];
+  const refNotes: string[] = [];
+  if (opts.withRefs) {
+    const present = new Set(panels.flatMap((p) => p.characters.map((c) => c.characterId)));
+    for (const c of story.characters) {
+      if (!present.has(c.id) || c.role === "extra") continue;
+      const img = usableImage(c.sheet);
+      if (img && refs.length < 8) {
+        refs.push({ label: `model sheet of ${c.name}`, file: img.file });
+        refNotes.push(`- Reference image ${refs.length}: model sheet of ${c.name} (face, hair, body, outfit).`);
+      }
+    }
+    const locs = new Set(panels.map((p) => p.locationId).filter(Boolean));
+    for (const l of story.locations) {
+      if (!locs.has(l.id)) continue;
+      const img = usableImage(l.image);
+      if (img && refs.length < 10) {
+        refs.push({ label: `location ${l.name}`, file: img.file });
+        refNotes.push(`- Reference image ${refs.length}: location "${l.name}".`);
+      }
+    }
+  }
+  const panelLines = panels.map((p, i) => {
+    const slot = slotOf(story, p);
+    const cast = p.characters
+      .map((pc) => {
+        const c = story.characters.find((x) => x.id === pc.characterId);
+        return c ? `${c.name}${pc.action ? ` (${pc.action}${pc.expression ? `, ${pc.expression}` : ""})` : ""}` : "";
+      })
+      .filter(Boolean)
+      .join(", ");
+    const loc = story.locations.find((l) => l.id === p.locationId);
+    const dialogue =
+      opts.lettering === "model" && p.balloons.length
+        ? ` Lettering: ${p.balloons
+            .map((b) => {
+              const who = story.characters.find((c) => c.id === b.speakerId)?.name;
+              return `${b.type === "caption" ? "caption box" : b.type === "sfx" ? "sound effect" : `${b.type} balloon${who ? ` from ${who}` : ""}`}: «${b.text}»`;
+            })
+            .join("; ")}.`
+        : "";
+    return `PANEL ${i + 1} — ${slot ? slotWords(slot, story) : p.size}: ${p.shot ? `${p.shot}. ` : ""}${p.description}${cast ? ` Characters: ${cast}.` : ""}${loc ? ` Location: ${loc.name}.` : ""}${p.lighting ? ` Lighting: ${p.lighting}.` : ""}${dialogue}`;
+  });
+  const castDefs = story.characters
+    .filter((c) => panels.some((p) => p.characters.some((pc) => pc.characterId === c.id)))
+    .map((c) => `- ${charLine(c)}`);
+  const lines = [
+    `Create ONE complete comic book page (portrait ${opts.width}x${opts.height}) containing exactly ${panels.length} panels with clean black borders and white gutters, read ${story.readingDirection === "rtl" ? "right-to-left (manga)" : "left-to-right, top-to-bottom"}.`,
+    "Use the panel arrangement exactly as listed. Use the relationship between panels for dynamic effects: characters or effects may break panel borders when it serves the action.",
+    styleBlock(story),
+    refNotes.length ? `REFERENCE IMAGES:\n${refNotes.join("\n")}` : "",
+    castDefs.length ? `CHARACTERS (keep them identical in every panel):\n${castDefs.join("\n")}` : "",
+    panelLines.join("\n"),
+    opts.lettering === "model"
+      ? `LETTERING: draw the speech balloons and captions with EXACTLY the given text, in ${story.language === "it" ? "Italian" : story.language}, clean comic lettering, correct spelling. No other text.`
+      : `RULES: ${NO_TEXT_RULE.replace("no panel borders or frames, ", "")} Leave room for balloons that will be added later.`,
+  ];
+  return { prompt: lines.filter(Boolean).join("\n"), refs };
+}

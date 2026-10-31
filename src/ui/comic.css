@@ -1,0 +1,21 @@
+@import url("https://fonts.googleapis.com/css2?family=Bangers&family=Comic+Neue:wght@400;700&display=swap");
+
+.comic-title {
+  font-family: "Bangers", "Impact", sans-serif;
+  letter-spacing: 0.04em;
+}
+
+.comic-shell {
+  font-family: "Comic Neue", ui-rounded, system-ui, sans-serif;
+}
+
+.comic-shell button,
+.comic-shell input,
+.comic-shell textarea {
+  font-family: inherit;
+}
+
+.halftone {
+  background-image: radial-gradient(rgba(0, 0, 0, 0.12) 1px, transparent 1.2px);
+  background-size: 6px 6px;
+}

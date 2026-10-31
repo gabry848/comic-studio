@@ -1,0 +1,60 @@
+{
+  "name": "comic-studio",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "version": "1.0.0",
+  "description": "Redazione di fumetti con AI: server MCP (mcp-use) con widget MCP Apps, coda di generazione immagini (OpenAI GPT Image 2.5, ComfyUI, Draw Things), impaginazione, lettering ed export PDF/CBZ.",
+  "author": "Comic Studio",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "mcp-apps",
+    "mcp-use",
+    "comics",
+    "fumetti",
+    "gpt-image",
+    "comfyui"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/patch-mcp-use.mjs",
+    "build": "mcp-use build --inline",
+    "dev": "mcp-use dev --port 3737",
+    "start": "node scripts/server.mjs start",
+    "server:bg": "node scripts/server.mjs background",
+    "server:stop": "node scripts/server.mjs stop",
+    "server:status": "node scripts/server.mjs status",
+    "typecheck": "mcp-use typecheck",
+    "test": "tsx --test test/unit.test.ts",
+    "test:e2e": "tsx test/e2e.ts",
+    "test:openai": "tsx test/openai-smoke.ts",
+    "setup:claude": "node scripts/setup-claude-desktop.mjs",
+    "call": "tsx scripts/call.ts",
+    "remote:on": "node scripts/remote.mjs on",
+    "remote:off": "node scripts/remote.mjs off",
+    "remote:url": "node scripts/remote.mjs url",
+    "remote:status": "node scripts/remote.mjs status",
+    "remote:autostart": "node scripts/remote.mjs autostart"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "mcp-remote": "^0.15.2",
+    "mcp-use": "2.12.2",
+    "opentype.js": "^2.0.0",
+    "pdf-lib": "^1.17.1",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "sharp": "^0.35.5",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@mcp-use/client": "^2.4.5",
+    "@types/node": "^22.20.0",
+    "@types/opentype.js": "^1.3.10",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
