@@ -118,7 +118,27 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
   const view = chat.data;
   const chatId = view?.meta.id;
 
-  useEffect(() => setRunning(Boolean(view?.running)), [view?.running]);
+  useEffect(() => {
+    setRunning(Boolean(view?.running));
+    if (view && !view.running) setLive(EMPTY_LIVE);
+  }, [view?.running]);
+
+  // rete di sicurezza: se gli eventi live si perdono, mentre lavora si controlla lo stato ogni 4 s
+  useEffect(() => {
+    if (!running || !chatId) return;
+    const t = setInterval(() => {
+      void get<ChatView>(`/chats/${chatId}`)
+        .then((v) => {
+          if (v.running) return;
+          qc.setQueryData(key, v);
+          setRunning(false);
+          setLive(EMPTY_LIVE);
+        })
+        .catch(() => undefined);
+    }, 4000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, chatId]);
 
   const patchView = (fn: (v: ChatView) => ChatView) => qc.setQueryData<ChatView>(key, (v) => (v ? fn(v) : v));
 

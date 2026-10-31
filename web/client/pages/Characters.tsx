@@ -21,7 +21,12 @@ const drawing = (c: Character) => c.sheet.status === "queued" || c.sheet.status 
 export function Characters() {
   const { pid, sid, cid } = useParams() as { pid: string; sid: string; cid?: string };
   const qc = useQueryClient();
-  const story = useQuery({ queryKey: ["story", sid], queryFn: () => get<StoryView>(`/stories/${sid}`) });
+  const story = useQuery({
+    queryKey: ["story", sid],
+    queryFn: () => get<StoryView>(`/stories/${sid}`),
+    // mentre si disegna, ricontrolla anche senza eventi live (riconnessioni, server riavviato)
+    refetchInterval: (q) => (q.state.data?.story.characters.some(drawing) ? 5000 : false),
+  });
   const s = story.data?.story;
   const selected = s?.characters.find((c) => c.id === cid);
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });

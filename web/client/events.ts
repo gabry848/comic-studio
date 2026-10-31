@@ -16,26 +16,57 @@ export function onChatEvent(chatId: string, fn: ChatListener): () => void {
   return () => set.delete(fn);
 }
 
+/**
+ * Tiene aperto il flusso SSE. EventSource non si ricollega da solo se il server
+ * risponde con un errore (per esempio mentre si riavvia): qui lo si riapre con
+ * attese crescenti e, a ogni riconnessione, si ricaricano i dati per recuperare
+ * gli eventi persi.
+ */
 export function useLiveEvents(): void {
   const qc = useQueryClient();
   useEffect(() => {
-    const es = new EventSource("/api/events");
+    let es: EventSource | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let attempts = 0;
+    let connectedOnce = false;
+    let stopped = false;
+
     const story = (e: MessageEvent) => {
       const data = JSON.parse(e.data) as { storyId?: string };
       if (data.storyId) void qc.invalidateQueries({ queryKey: ["story", data.storyId] });
     };
-    es.addEventListener("queue", story);
-    es.addEventListener("story", story);
-    es.addEventListener("project", (e) => {
-      const { projectId } = JSON.parse((e as MessageEvent).data) as { projectId: string };
-      void qc.invalidateQueries({ queryKey: ["project", projectId] });
-      void qc.invalidateQueries({ queryKey: ["projects"] });
-    });
-    es.addEventListener("chat", (e) => {
-      const { chatId, event } = JSON.parse((e as MessageEvent).data) as { chatId: string; event: { kind: string } };
-      for (const fn of chatListeners.get(chatId) ?? []) fn(event);
-    });
-    return () => es.close();
+
+    const connect = () => {
+      es = new EventSource("/api/events");
+      es.addEventListener("hello", () => {
+        attempts = 0;
+        if (connectedOnce) void qc.invalidateQueries();
+        connectedOnce = true;
+      });
+      es.addEventListener("queue", story);
+      es.addEventListener("story", story);
+      es.addEventListener("project", (e) => {
+        const { projectId } = JSON.parse((e as MessageEvent).data) as { projectId: string };
+        void qc.invalidateQueries({ queryKey: ["project", projectId] });
+        void qc.invalidateQueries({ queryKey: ["projects"] });
+      });
+      es.addEventListener("chat", (e) => {
+        const { chatId, event } = JSON.parse((e as MessageEvent).data) as { chatId: string; event: { kind: string } };
+        for (const fn of chatListeners.get(chatId) ?? []) fn(event);
+      });
+      es.onerror = () => {
+        if (stopped || es?.readyState !== EventSource.CLOSED) return;
+        es.close();
+        retry = setTimeout(connect, Math.min(10_000, 1000 * 2 ** attempts++));
+      };
+    };
+
+    connect();
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      es?.close();
+    };
   }, [qc]);
 }
 
