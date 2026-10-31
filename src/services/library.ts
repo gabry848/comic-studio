@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { getConfig } from "../config.js";
 import { approvedImage, usableImage } from "../prompts.js";
-import { ImageVersion, NarrativeStyle, Style, type Story } from "../schemas.js";
+import { Character, ImageVersion, NarrativeStyle, Style, type Story, type VisualAsset } from "../schemas.js";
 import { addLog, loadStory, newId, slugify, storyFile, updateStory, withLock, writeAtomic } from "../store.js";
 
 /**
@@ -12,12 +12,16 @@ import { addLog, loadStory, newId, slugify, storyFile, updateStory, withLock, wr
  * grafici e narrativi pubblicati da una storia e riusabili in un'altra.
  * Usare un template ne copia i dati nella storia (con templateRef): le modifiche
  * nella storia non toccano il template, e "aggiorna dal template" li ricopia.
+ * Un personaggio si pubblica intero: tutte le versioni della model sheet, le
+ * immagini caricate e il guardaroba (data.character).
  */
 
 export const TemplateKind = z.enum(["character", "location", "style", "narrative"]);
 export type TemplateKind = z.infer<typeof TemplateKind>;
 
-const TemplateImage = ImageVersion.extend({ role: z.enum(["sheet", "upload", "sample"]) });
+const ImageRole = z.enum(["sheet", "upload", "sample", "outfit"]);
+type ImageRole = z.infer<typeof ImageRole>;
+const TemplateImage = ImageVersion.extend({ role: ImageRole });
 
 export const LibraryTemplate = z.object({
   id: z.string(),
@@ -75,18 +79,59 @@ export async function listLibrary(kind?: TemplateKind) {
   return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-type Snapshot = { name: string; data: Record<string, unknown>; images: { version: ImageVersion; role: "sheet" | "upload" | "sample" }[]; ref?: { id: string } };
+/** local = percorso dell'immagine dentro l'elemento (es. "outfits/costume/img_x.png"), uguale nel template e nella storia */
+type SnapshotImage = { version: ImageVersion; role: ImageRole; local?: string };
+type Snapshot = { name: string; data: Record<string, unknown>; images: SnapshotImage[]; ref?: { id: string } };
+
+/** Stato stabile di un'immagine per la libreria: niente code, errori o generazioni a metà. */
+function settled(a: VisualAsset): VisualAsset {
+  const approvedId = a.approvedId && a.candidates.some((c) => c.id === a.approvedId) ? a.approvedId : undefined;
+  return { status: approvedId ? "approved" : a.candidates.length ? "ready" : "none", candidates: a.candidates, approvedId };
+}
+
+/** Percorso di un file del personaggio relativo alla sua cartella (characters/<id>/...). */
+function localPath(characterId: string, file: string): string {
+  const prefix = `characters/${characterId}/`;
+  return file.startsWith(prefix) ? file.slice(prefix.length) : `other/${path.basename(file)}`;
+}
+
+/** Ogni immagine del personaggio con il suo ruolo; la model sheet in uso per prima (è la copertina del template). */
+function characterImages(c: Character): { version: ImageVersion; role: ImageRole }[] {
+  const sheet = usableImage(c.sheet);
+  return [
+    ...(sheet ? [{ version: sheet, role: "sheet" as const }] : []),
+    ...c.sheet.candidates.filter((v) => v !== sheet).map((version) => ({ version, role: "sheet" as const })),
+    ...c.uploads.map((version) => ({ version, role: "upload" as const })),
+    ...c.outfits.flatMap((o) => o.image.candidates.map((version) => ({ version, role: "outfit" as const }))),
+  ];
+}
+
+/** Copia del personaggio per la libreria: tutto tranne id e legame col template, con i file relativi alla sua cartella. */
+function characterForLibrary(c: Character): Record<string, unknown> {
+  const rel = (v: ImageVersion) => ({ ...v, file: localPath(c.id, v.file) });
+  const asset = (a: VisualAsset) => {
+    const st = settled(a);
+    return { ...st, candidates: st.candidates.map(rel) };
+  };
+  const { id: _id, templateRef: _ref, ...rest } = c;
+  return {
+    ...rest,
+    // la versione in uso diventa quella approvata, come per i template che portavano solo la model sheet
+    sheet: asset({ ...c.sheet, approvedId: usableImage(c.sheet)?.id }),
+    uploads: c.uploads.map(rel),
+    outfits: c.outfits.map((o) => ({ ...o, image: asset(o.image) })),
+  };
+}
 
 /** Dati e immagini dell'elemento da pubblicare, letti dalla storia. */
 function snapshotOf(s: Story, kind: TemplateKind, entityId?: string): Snapshot {
   if (kind === "character") {
     const c = s.characters.find((c) => c.id === entityId);
     if (!c) throw new Error(`Personaggio ${entityId} non trovato`);
-    const sheet = usableImage(c.sheet);
     return {
       name: c.name,
-      data: { name: c.name, role: c.role, description: c.description, visual: c.visual, outfit: c.outfit, personality: c.personality, voice: c.voice },
-      images: [...(sheet ? [{ version: sheet, role: "sheet" as const }] : []), ...c.uploads.map((u) => ({ version: u, role: "upload" as const }))],
+      data: { name: c.name, role: c.role, description: c.description, visual: c.visual, outfit: c.outfit, personality: c.personality, voice: c.voice, character: characterForLibrary(c) },
+      images: characterImages(c).map((i) => ({ ...i, local: localPath(c.id, i.version.file) })),
       ref: c.templateRef,
     };
   }
@@ -124,8 +169,8 @@ export async function publishToLibrary(storyId: string, kind: TemplateKind, enti
     const prev = existingId ? await loadLibraryTemplate(existingId) : undefined;
     const version = (prev?.version ?? 0) + 1;
     const images = [];
-    for (const { version: v, role } of snap.images) {
-      const rel = `v${version}/${role}-${v.id}${path.extname(v.file) || ".png"}`;
+    for (const { version: v, role, local } of snap.images) {
+      const rel = local ? `v${version}/${local}` : `v${version}/${role}-${v.id}${path.extname(v.file) || ".png"}`;
       await fs.mkdir(path.dirname(templateFile(id, rel)), { recursive: true });
       await fs.copyFile(storyFile(storyId, v.file), templateFile(id, rel));
       images.push({ ...v, file: rel, role });
@@ -179,6 +224,25 @@ async function copyImagesIn(t: LibraryTemplate, storyId: string, dir: string) {
   return out;
 }
 
+/**
+ * Personaggio completo dal template (pubblicato con data.character): copia ogni
+ * immagine nella cartella characters/<id>/ della storia, con gli stessi id, così
+ * versioni, vestiti e vestiti principali restano collegati tra loro.
+ */
+async function characterFromTemplate(t: LibraryTemplate, storyId: string, id: string, name?: string): Promise<Character | undefined> {
+  if (!t.data.character) return undefined;
+  const c = structuredClone(t.data.character) as Record<string, unknown> & { sheet: VisualAsset; uploads: ImageVersion[]; outfits: { image: VisualAsset }[] };
+  const copy = async (v: ImageVersion) => {
+    const rel = `characters/${id}/${v.file}`;
+    const dest = storyFile(storyId, rel);
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    await fs.copyFile(templateFile(t.id, `v${t.version}/${v.file}`), dest);
+    v.file = rel;
+  };
+  for (const v of [...c.sheet.candidates, ...c.uploads, ...c.outfits.flatMap((o) => o.image.candidates)]) await copy(v);
+  return Character.parse({ ...c, id, name: name ?? c.name, templateRef: { id: t.id, version: t.version } });
+}
+
 /** Usa un template in una storia: ne copia dati e immagini. Restituisce l'id dell'elemento creato. */
 export async function useTemplate(storyId: string, templateId: string): Promise<{ kind: TemplateKind; id?: string }> {
   const t = await loadLibraryTemplate(templateId);
@@ -188,6 +252,14 @@ export async function useTemplate(storyId: string, templateId: string): Promise<
     const list: { id: string }[] = t.kind === "character" ? story.characters : story.locations;
     let id = slugify(String(t.data.name ?? t.name));
     while (list.some((x) => x.id === id)) id += "-2";
+    const full = t.kind === "character" ? await characterFromTemplate(t, storyId, id) : undefined;
+    if (full) {
+      await updateStory(storyId, (s) => {
+        s.characters.push(full);
+        addLog(s, "user", `Dalla libreria: ${t.name} (v${t.version}), con versioni e guardaroba`);
+      });
+      return { kind: t.kind, id };
+    }
     const imgs = await copyImagesIn(t, storyId, `${t.kind === "character" ? "characters" : "locations"}/${id}`);
     const sheet = imgs.find((i) => i.role === "sheet")?.version;
     const asset = { status: sheet ? ("approved" as const) : ("none" as const), candidates: sheet ? [sheet] : [], approvedId: sheet?.id };
@@ -245,7 +317,16 @@ export async function updateFromTemplate(storyId: string, kind: TemplateKind, en
   const t = await loadLibraryTemplate(snap.ref.id);
   const from = (snap.ref as { version?: number }).version ?? 0;
   const ref = { id: t.id, version: t.version };
-  if (kind === "character" || kind === "location") {
+  const current = kind === "character" ? story.characters.find((c) => c.id === entityId) : undefined;
+  const full = current ? await characterFromTemplate(t, storyId, current.id, current.name) : undefined;
+  if (full) {
+    await updateStory(storyId, (s) => {
+      const i = s.characters.findIndex((c) => c.id === entityId);
+      if (i < 0) throw new Error(`Personaggio ${entityId} non trovato`);
+      s.characters[i] = full;
+      addLog(s, "user", `${full.name} aggiornato dal template (v${from} → v${t.version}), con versioni e guardaroba`);
+    });
+  } else if (kind === "character" || kind === "location") {
     const imgs = await copyImagesIn(t, storyId, `${kind === "character" ? "characters" : "locations"}/${entityId}`);
     await updateStory(storyId, (s) => {
       const member = kind === "character" ? s.characters.find((c) => c.id === entityId) : s.locations.find((l) => l.id === entityId);

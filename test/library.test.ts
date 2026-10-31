@@ -89,6 +89,56 @@ test("libreria: pubblica, usa in un'altra storia, nuova versione e aggiornamento
   assert.equal((await core.listLibrary("character")).length, 1);
 });
 
+test("libreria: il personaggio si pubblica e si usa intero (versioni, guardaroba)", async () => {
+  const src = await core.createStory({ request: "fonte completa" });
+  await core.patchStory(src.id, { style });
+  await core.upsertCast(src.id, { characters: [{ name: "Lia", visual: "young woman, red scarf" }] });
+  await core.generateDesign(src.id, { variants: 1, autoApprove: true });
+  await core.waitForIdle(src.id, 10_000);
+  await core.generateDesign(src.id, { characterIds: ["lia"], variants: 1, autoApprove: true, keepIdentity: true } as never);
+  await core.waitForIdle(src.id, 10_000);
+  await core.upsertOutfit(src.id, "lia", { name: "Cappotto", visual: "long grey coat" });
+  await core.waitForIdle(src.id, 10_000);
+  await core.setDefaultOutfit(src.id, "lia", "cappotto");
+  await core.addUpload(src.id, "character", "lia", await png());
+  const lia = (await core.loadStory(src.id)).characters[0]!;
+  assert.equal(lia.sheet.candidates.length, 2);
+
+  const t = await core.publishToLibrary(src.id, "character", "lia");
+  const count = (role: string) => t.images.filter((i) => i.role === role).length;
+  assert.equal(count("sheet"), 2, "tutte le versioni");
+  assert.equal(count("outfit"), lia.outfits.reduce((a, o) => a + o.image.candidates.length, 0));
+  assert.equal(count("upload"), 1);
+  assert.equal(t.images[0]!.id, lia.sheet.approvedId, "la versione in uso è la copertina");
+  for (const img of t.images) assert.ok(existsSync(core.templateFile(t.id, img.file)), img.file);
+
+  const dst = await core.createStory({ request: "destinazione completa" });
+  const used = await core.useTemplate(dst.id, t.id);
+  const copy = (await core.loadStory(dst.id)).characters.find((c) => c.id === used.id)!;
+  assert.deepEqual(copy.sheet.candidates.map((v) => v.id), lia.sheet.candidates.map((v) => v.id));
+  assert.equal(copy.sheet.approvedId, lia.sheet.approvedId);
+  assert.deepEqual(copy.outfits.map((o) => o.id), lia.outfits.map((o) => o.id));
+  assert.deepEqual(copy.mainOutfits, lia.mainOutfits);
+  assert.equal(copy.uploads.length, 1);
+  assert.deepEqual(copy.templateRef, { id: t.id, version: 1 });
+  const files = [...copy.sheet.candidates, ...copy.uploads, ...copy.outfits.flatMap((o) => o.image.candidates)].map((v) => v.file);
+  for (const f of files) {
+    assert.ok(f.startsWith(`characters/${used.id}/`), f);
+    assert.ok(existsSync(core.storyFile(dst.id, f)), f);
+  }
+
+  // aggiornare dal template rimette tutto, anche il guardaroba tolto nella storia
+  await core.upsertOutfit(src.id, "lia", { name: "Impermeabile", visual: "yellow raincoat" });
+  await core.waitForIdle(src.id, 10_000);
+  const t2 = await core.publishToLibrary(src.id, "character", "lia");
+  await core.useTemplate(dst.id, t2.id);
+  const r = await core.updateFromTemplate(dst.id, "character", used.id!);
+  assert.deepEqual(r, { from: 1, to: 2 });
+  const updated = (await core.loadStory(dst.id)).characters.find((c) => c.id === used.id)!;
+  assert.ok(updated.outfits.some((o) => o.id === "impermeabile"));
+  assert.equal(updated.name, "Lia");
+});
+
 test("stile narrativo e stile grafico come template", async () => {
   const s = await core.createStory({ request: "x" });
   await core.patchStory(s.id, { style });

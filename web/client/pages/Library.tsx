@@ -32,7 +32,7 @@ interface LibraryTemplate {
   name: string;
   version: number;
   data: Record<string, unknown>;
-  images: (ImageVersion & { role: "sheet" | "upload" | "sample" })[];
+  images: (ImageVersion & { role: "sheet" | "upload" | "sample" | "outfit" })[];
   sourceStoryId?: string;
   publishedAt: string;
   updatedAt: string;
@@ -48,7 +48,21 @@ const DATA_FIELDS: [key: string, label: string][] = [
   ["notes", "Note"],
 ];
 
-const IMAGE_ROLE: Record<string, string> = { sheet: "model sheet", upload: "immagine caricata", sample: "prova di stile" };
+const IMAGE_ROLE: Record<string, string> = { sheet: "model sheet", upload: "immagine caricata", sample: "prova di stile", outfit: "guardaroba" };
+
+/** "3 versioni · 7 vestiti" per un personaggio pubblicato intero. */
+function characterContents(data: Record<string, unknown>): string | undefined {
+  const c = data.character as { sheet?: { candidates?: unknown[] }; outfits?: unknown[]; uploads?: unknown[] } | undefined;
+  if (!c) return undefined;
+  const n = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : undefined);
+  return [
+    n(c.sheet?.candidates?.length ?? 0, "versione", "versioni"),
+    n(c.outfits?.length ?? 0, "vestito", "vestiti"),
+    n(c.uploads?.length ?? 0, "immagine caricata", "immagini caricate"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("it-IT", { day: "numeric", month: "short", year: "numeric" });
 
@@ -175,6 +189,7 @@ function TemplateView({ id }: { id: string }) {
               {KIND_LABEL[t.kind]} · versione {t.version}
             </p>
             <p className="text-2xl font-semibold tracking-tight">{t.name}</p>
+            {characterContents(t.data) && <p className="text-zinc-500">Contiene: {characterContents(t.data)}</p>}
             {fields.map(([label, text]) => (
               <p key={label} className="leading-relaxed">
                 <span className="text-zinc-400">{label}: </span>
