@@ -22,6 +22,12 @@ import {
   LocationViewInput,
   orderLocationViews,
   outdatedOf,
+  outdatedSummary,
+  OutdatedTarget,
+  acceptOutdated,
+  regenerateOutdated,
+  previewImpact,
+  setLayout,
   removeLocationView,
   selectLocationViewImage,
   upsertLocationView,
@@ -72,7 +78,7 @@ import {
   z,
 } from "../core.js";
 import { body, HttpError } from "../http.js";
-import { applyStylePreset } from "../presets.js";
+import { applyStylePreset, presetStyle } from "../presets.js";
 
 /** Rotte REST di una storia: lettura, modifiche manuali, generazioni, export. */
 
@@ -101,6 +107,47 @@ stories.get("/:sid", async (c) => {
     outdated: outdatedOf(story),
     exports: await listExports(story.id),
   });
+});
+
+// --- immagini da aggiornare
+
+stories.get("/:sid/outdated", async (c) => c.json(outdatedSummary(await loadStory(c.req.param("sid")))));
+
+stories.post("/:sid/outdated/accept", async (c) => {
+  const { items } = await body(c, z.object({ items: z.array(OutdatedTarget).optional() }));
+  const r = await acceptOutdated(c.req.param("sid"), items ?? "all");
+  changed(c.req.param("sid"));
+  return c.json(r);
+});
+
+stories.post("/:sid/outdated/regenerate", async (c) => {
+  const { items } = await body(c, z.object({ items: z.array(OutdatedTarget).optional() }));
+  const r = await regenerateOutdated(c.req.param("sid"), items);
+  changed(c.req.param("sid"));
+  return c.json(r);
+});
+
+/** Cosa diventerebbe da aggiornare con una modifica fatta dall'interfaccia (niente viene salvato). */
+stories.post("/:sid/impact", async (c) => {
+  const change = await body(
+    c,
+    z.discriminatedUnion("type", [
+      z.object({ type: z.literal("style-preset"), presetId: z.string() }),
+      z.object({ type: z.literal("approve"), kind: Kind, id: z.string(), imageId: z.string() }),
+      z.object({ type: z.literal("layout"), page: z.number().int(), templateId: z.string().optional() }),
+    ]),
+  );
+  const style = change.type === "style-preset" ? presetStyle(change.presetId) : undefined;
+  return c.json(
+    await previewImpact(c.req.param("sid"), (s) => {
+      if (change.type === "style-preset") s.style = style;
+      else if (change.type === "layout") setLayout(s, change);
+      else {
+        const asset = change.kind === "character" ? s.characters.find((x) => x.id === change.id)?.sheet : s.locations.find((x) => x.id === change.id)?.image;
+        if (asset) asset.approvedId = change.imageId;
+      }
+    }),
+  );
 });
 
 /** File già esportati (PDF, CBZ) nella cartella exports/ della storia, dal più recente. */

@@ -14,6 +14,7 @@ import { LibraryPicker } from "../components/LibraryPicker";
 import { PresetPicker } from "../components/StylePresets";
 import { busy, DrawingEffect, Icon, ICON, MenuItem, OutdatedMark, OutdatedNote, OverlayButton, SmallButton } from "../components/section";
 import { askConfirm } from "../components/ConfirmDialog";
+import { confirmImpact } from "../components/Outdated";
 import { cx, ErrorNote } from "../components/ui";
 import { prefillChat } from "../events";
 
@@ -98,7 +99,7 @@ export function Characters() {
             </Link>
             .
           </p>
-          <PresetPicker storyId={sid} drawnCharacters={0} compact onApplied={refresh} />
+          <PresetPicker storyId={sid} compact onApplied={refresh} />
         </section>
       )}
       {libraryOpen && <LibraryPicker kind="character" storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
@@ -206,7 +207,7 @@ function CharacterView({ storyId, c, outdated, onChanged }: { storyId: string; c
           {c.personality && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">{c.personality}</p>}
         </div>
 
-        {!drawing(c) && <OutdatedNote item={outdated} what="La model sheet" hint="Resta com'è finché non la ridisegni: chiedi alla chat una nuova versione e poi sceglila." />}
+        {!drawing(c) && <OutdatedNote item={outdated} what="La model sheet" hint="Resta com'è finché non la ridisegni: chiedi alla chat una nuova versione e poi sceglila." accept={{ storyId, kind: "character", id: c.id }} />}
 
         <div className="flex flex-wrap gap-2">
           {["Cambia l'aspetto: ", "Fammi altre 3 versioni", "Rendilo più espressivo"].map((s) => (
@@ -283,7 +284,11 @@ function CharacterView({ storyId, c, outdated, onChanged }: { storyId: string; c
                   type="button"
                   disabled={run.isPending}
                   title={v.id === c.sheet.approvedId ? "Versione in uso" : "Usa questa versione per le vignette"}
-                  onClick={() => v.id !== c.sheet.approvedId && run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))}
+                  onClick={async () =>
+                    v.id !== c.sheet.approvedId &&
+                    (await confirmImpact(storyId, { type: "approve", kind: "character", id: c.id, imageId: v.id }, { title: "Usare questa versione?", confirmLabel: "Usa questa versione" })) &&
+                    run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))
+                  }
                   className={cx("relative w-24 shrink-0 overflow-hidden rounded-xl ring-2 transition xl:w-20", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
                 >
                   <StoryImage storyId={storyId} file={v.file} max={300} variant={v.engine === "upload" ? undefined : "figure"} alt="" className="aspect-[4/5] w-full object-cover" />

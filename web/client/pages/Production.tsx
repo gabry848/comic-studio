@@ -27,6 +27,7 @@ import {
   useStory,
 } from "../components/section";
 import { askConfirm } from "../components/ConfirmDialog";
+import { OutdatedPanel } from "../components/Outdated";
 import { cx, ErrorNote } from "../components/ui";
 
 /**
@@ -149,6 +150,7 @@ export function ProductionPage() {
         </Notice>
       )}
       <Progress s={s} costUsd={productionSpentUsd} active={active} queued={jobs.queued + jobs.running} />
+      <OutdatedPanel storyId={sid} className="mb-6" />
       <div className="mb-6">
         <ChatChips items={["Approva tutte le vignette da approvare", "Rifai le vignette con errore", "Controlla la coerenza dei personaggi"]} />
       </div>
@@ -320,7 +322,7 @@ function PanelDetail({
         </div>
 
         {p.status === "failed" && p.error && <p className="rounded-lg bg-red-50 px-3 py-2 text-red-700 dark:bg-red-950 dark:text-red-300">Non riuscita: {p.error}</p>}
-        {img && !drawing && <OutdatedNote item={outdated} what="La vignetta" hint="Resta com'è finché non la rigeneri: «Rigenera» ne disegna una nuova versione e quella attuale resta tra le versioni." />}
+        {img && !drawing && <OutdatedNote item={outdated} what="La vignetta" hint="Resta com'è finché non la rigeneri: «Rigenera» ne disegna una nuova versione e quella attuale resta tra le versioni." accept={{ storyId: s.id, kind: "panel", id: p.id }} />}
         {p.qa && (
           <div className={cx("rounded-xl px-4 py-3", p.qa.ok ? "bg-emerald-50 dark:bg-emerald-950/50" : "bg-accent-soft dark:bg-orange-950")}>
             <p className="text-xs tracking-wide text-zinc-500 uppercase">

@@ -229,3 +229,50 @@ test("impronte: le immagini nate prima prendono lo stato di prima della modifica
   await core.upsertCast(id, { characters: [{ id: "ugo", name: "Ugo", visual: "old man, beard" }] });
   assert.ok(core.outdatedOf(await core.loadStory(id)).characters.ugo, "la prima modifica dopo si vede");
 });
+
+test("da aggiornare: anteprima, va bene così e ridisegno in ordine", async () => {
+  const id = await newStory();
+  await core.upsertCast(id, { characters: [{ name: "Ada", visual: "girl, red coat" }, { name: "Bo", visual: "old man" }] });
+  await core.generateDesign(id, { variants: 2, autoApprove: true });
+  await core.waitForIdle(id, 10_000);
+  await core.saveScript(id, {
+    pages: [{ panels: [{ description: "Ada", characters: [{ characterId: "ada" }] }, { description: "Bo", characters: [{ characterId: "bo" }] }] }],
+  });
+  await core.startProduction(id);
+  await core.waitForIdle(id, 10_000);
+  let s = await core.loadStory(id);
+  const [p1, p2] = s.panels.map((p) => p.id);
+
+  // l'anteprima non salva: approvare l'altra versione di Ada farebbe invecchiare solo la sua vignetta
+  const other = s.characters[0]!.sheet.candidates[1]!.id;
+  const preview = await core.previewImpact(id, (x) => (x.characters[0]!.sheet.approvedId = other));
+  assert.deepEqual(preview.items.map((e) => e.id), [p1]);
+  assert.equal(preview.text, "1 vignetta");
+  assert.notEqual((await core.loadStory(id)).characters[0]!.sheet.approvedId, other);
+
+  await core.upsertCast(id, { characters: [{ id: "ada", name: "Ada", visual: "girl, green coat" }, { id: "bo", name: "Bo", visual: "old man, beard" }] });
+  let sum = core.outdatedSummary(await core.loadStory(id));
+  assert.equal(sum.text, "2 model sheet e 2 vignette");
+  assert.equal(sum.waiting, 2, "le vignette aspettano le nuove model sheet");
+
+  // Bo va bene così: la sua vignetta resta per la model sheet ma non aspetta più
+  await core.acceptOutdated(id, [{ kind: "character", id: "bo" }]);
+  sum = core.outdatedSummary(await core.loadStory(id));
+  assert.deepEqual(sum.items.map((e) => `${e.kind}:${e.id}:${e.ready}`), ["character:ada:true", `panel:${p1}:false`, `panel:${p2}:true`]);
+
+  // primo giro: la model sheet di Ada e la vignetta di Bo; quella di Ada aspetta
+  let r = await core.regenerateOutdated(id);
+  assert.equal(r.text, "1 model sheet e 1 vignetta");
+  assert.equal(r.waiting, 1);
+  await core.waitForIdle(id, 10_000);
+  s = await core.loadStory(id);
+  assert.equal(s.characters[0]!.sheet.candidates.length, 3, "una versione nuova, approvata subito");
+  assert.equal(s.characters[0]!.sheet.approvedId, s.characters[0]!.sheet.candidates[2]!.id);
+  sum = core.outdatedSummary(s);
+  assert.deepEqual(sum.items.map((e) => `${e.kind}:${e.id}:${e.ready}`), [`panel:${p1}:true`]);
+
+  r = await core.regenerateOutdated(id);
+  assert.equal(r.text, "1 vignetta");
+  await core.waitForIdle(id, 10_000);
+  assert.equal(core.outdatedSummary(await core.loadStory(id)).items.length, 0);
+});

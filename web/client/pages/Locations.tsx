@@ -28,6 +28,7 @@ import { BibleBar, ProjectAddCard, RemoveCastButton } from "../components/BibleB
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { askConfirm } from "../components/ConfirmDialog";
+import { confirmImpact } from "../components/Outdated";
 import { cx, ErrorNote } from "../components/ui";
 import { prefillChat } from "../events";
 
@@ -180,7 +181,7 @@ function LocationView({ storyId, story, l, outdated, onChanged }: { storyId: str
             )}
           </div>
 
-          {!drawing(l) && <OutdatedNote item={outdated} what="L'immagine dell'ambiente" hint="Resta com'è finché non la ridisegni: chiedi alla chat una nuova versione e poi sceglila." />}
+          {!drawing(l) && <OutdatedNote item={outdated} what="L'immagine dell'ambiente" hint="Resta com'è finché non la ridisegni: chiedi alla chat una nuova versione e poi sceglila." accept={{ storyId, kind: "location", id: l.id }} />}
 
           <ChatChips items={["Cambia l'atmosfera: ", "Fammi altre 2 versioni", "Di notte, con la pioggia", "Più dettagli nell'architettura"]} />
 
@@ -250,7 +251,11 @@ function LocationView({ storyId, story, l, outdated, onChanged }: { storyId: str
                 type="button"
                 disabled={run.isPending}
                 title={v.id === l.image.approvedId ? "Versione in uso" : "Usa questa versione per le vignette"}
-                onClick={() => v.id !== l.image.approvedId && run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "location", id: l.id, imageId: v.id }))}
+                onClick={async () =>
+                  v.id !== l.image.approvedId &&
+                  (await confirmImpact(storyId, { type: "approve", kind: "location", id: l.id, imageId: v.id }, { title: "Usare questa versione?", confirmLabel: "Usa questa versione" })) &&
+                  run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "location", id: l.id, imageId: v.id }))
+                }
                 className={cx("w-40 shrink-0 overflow-hidden rounded-xl ring-2 transition", v.id === l.image.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
               >
                 <StoryImage storyId={storyId} file={v.file} max={400} alt="" className="aspect-[3/2] w-full object-cover" />

@@ -5,6 +5,7 @@ import { publish } from "../bus.js";
 import { applyStylePreset, STYLE_PRESETS } from "../presets.js";
 import { BIBLE_TOOL_DEFS } from "./bibleTools.js";
 import {
+  acceptOutdated,
   addPitches,
   addStyleTest,
   addUpload,
@@ -92,7 +93,15 @@ import {
   usePageSheet,
   useTemplate,
   useUploadAsSheet,
+  outdatedCountsText,
+  outdatedDelta,
+  outdatedOf,
+  outdatedSummary,
+  OutdatedTarget,
+  outdatedText,
+  regenerateOutdated,
   z,
+  type Outdated,
   type Quality,
   type Section,
 } from "../core.js";
@@ -666,6 +675,45 @@ export const TOOL_DEFS: ToolDef[] = [
     },
   }),
   def({
+    name: "outdated_list",
+    label: "Immagini da aggiornare",
+    description:
+      "Elenca model sheet, ambienti, vignette e bozze disegnati prima di modifiche che li riguardano (stile, aspetto dei personaggi, ambienti, scene, sceneggiatura, impaginazione), con il motivo, cosa è pronto da ridisegnare e il costo stimato. Una descrizione per l'autore non conta: conta solo ciò che entra nei prompt.",
+    schema: z.object({ storyId }),
+    run: async (a) => {
+      const story = await loadStory(a.storyId);
+      const out = outdatedOf(story);
+      const sum = outdatedSummary(story, out);
+      if (!sum.items.length) return "Niente da aggiornare: le immagini in uso corrispondono alla storia.";
+      return [
+        `Da aggiornare: ${outdatedCountsText(sum.counts)}.`,
+        `Pronte da ridisegnare: ${sum.ready.length}${sum.readyCostUsd ? ` (circa ${sum.readyCostUsd.toFixed(2)} $)` : ""}${sum.waiting ? `; ${sum.waiting} vignette aspettano prima le model sheet o gli ambienti nuovi` : ""}.`,
+        outdatedText(story, out),
+      ].join("\n");
+    },
+  }),
+  def({
+    name: "outdated_update",
+    label: "Aggiorna le immagini rimaste indietro",
+    description:
+      "action=regenerate ridisegna in ordine le immagini da aggiornare pronte (model sheet e ambienti con una versione approvata subito; bozze e vignette che non aspettano altro): le vignette che usano una model sheet in rifacimento vanno rilanciate dopo, quando è pronta. action=accept le tiene come sono e non risultano più da aggiornare. items limita a quelle indicate (kind + id da outdated_list), altrimenti tutte. Rigenerare costa: fallo solo se l'utente lo chiede.",
+    schema: z.object({ storyId, action: z.enum(["regenerate", "accept"]), items: z.array(OutdatedTarget).optional() }),
+    estimate: async (a) => {
+      if (a.action !== "regenerate") return 0;
+      const sum = outdatedSummary(await loadStory(a.storyId));
+      return a.items ? sum.readyCostUsd * (sum.ready.filter((r) => a.items!.some((t) => t.kind === r.kind && t.id === r.id)).length / Math.max(1, sum.ready.length)) : sum.readyCostUsd;
+    },
+    run: async (a) => {
+      if (a.action === "accept") {
+        const r = await acceptOutdated(a.storyId, a.items ?? "all");
+        return r.accepted.length ? `Tenute così come sono: ${r.accepted.join(", ")}.` : "Niente da aggiornare.";
+      }
+      const r = await regenerateOutdated(a.storyId, a.items);
+      if (!r.queued.length) return r.waiting ? `Niente di pronto: ${r.waiting} vignette aspettano le model sheet o gli ambienti in rifacimento.` : "Niente da ridisegnare.";
+      return `In coda: ${r.text}.${r.waiting ? ` ${r.waiting} vignette aspettano le nuove model sheet o i nuovi ambienti: quando sono pronti rilancia outdated_update.` : ""}`;
+    },
+  }),
+  def({
     name: "production_status",
     label: "Stato della produzione",
     description: "Avanzamento della storia. Con waitSeconds (max 120) attende che la coda si svuoti prima di rispondere.",
@@ -925,6 +973,21 @@ function parameters(schema: z.ZodObject) {
   return Type.Unsafe(rest);
 }
 
+const outdatedNow = (storyId: string) =>
+  loadStory(storyId)
+    .then(outdatedOf)
+    .catch(() => undefined);
+
+/** Dopo un tool: le immagini che la modifica ha fatto invecchiare, così l'agente lo dice all'utente. */
+async function outdatedNote(storyId: string, before: Outdated): Promise<string> {
+  const story = await loadStory(storyId).catch(() => undefined);
+  if (!story) return "";
+  const delta = outdatedDelta(before, outdatedOf(story));
+  const { counts, items } = outdatedSummary(story, delta);
+  if (!items.length) return "";
+  return `\n\nDa aggiornare dopo questa modifica: ${outdatedCountsText(counts)}. Restano come sono finché non si ridisegnano (outdated_update):\n${outdatedText(story, delta)}`;
+}
+
 export function buildTools(names: readonly string[], ctx: ToolContext): AgentTool<any>[] {
   return names.map((name) => {
     const d = BY_NAME.get(name);
@@ -936,11 +999,14 @@ export function buildTools(names: readonly string[], ctx: ToolContext): AgentToo
       parameters: parameters(d.schema),
       execute: async (_id, params, signal): Promise<AgentToolResult<undefined>> => {
         const args = d.schema.parse(params);
+        const sid = (args as { storyId?: string }).storyId;
+        const before = sid ? await outdatedNow(sid) : undefined;
         const out = await d.run(args, ctx, signal);
         changed(args);
-        if (typeof out === "string") return { content: [{ type: "text", text: out }], details: undefined };
+        const note = before ? await outdatedNote(sid!, before) : "";
+        if (typeof out === "string") return { content: [{ type: "text", text: out + note }], details: undefined };
         return {
-          content: [{ type: "text", text: out.text }, ...(out.images ?? []).map((i) => ({ type: "image" as const, ...i }))],
+          content: [{ type: "text", text: out.text + note }, ...(out.images ?? []).map((i) => ({ type: "image" as const, ...i }))],
           details: undefined,
           ...(out.terminate ? { terminate: true } : {}),
         };

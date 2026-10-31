@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api, get, type Style } from "../api";
-import { askConfirm } from "./ConfirmDialog";
+import { confirmImpact } from "./Outdated";
 import { cx, ErrorNote } from "./ui";
 
 /** Preset di stile grafico e le loro anteprime, disegnate qui (niente immagini generate). */
@@ -251,9 +251,9 @@ export function PresetArt({ id, className }: { id?: string; className?: string }
 
 /**
  * Griglia dei preset: un clic imposta lo stile della storia. Se ci sono
- * personaggi già disegnati chiede conferma, perché restano nello stile vecchio.
+ * immagini già disegnate chiede conferma, perché restano nello stile vecchio.
  */
-export function PresetPicker({ storyId, current, drawnCharacters, compact, onApplied }: { storyId: string; current?: Style; drawnCharacters: number; compact?: boolean; onApplied?: (presetId: string) => void }) {
+export function PresetPicker({ storyId, current, compact, onApplied }: { storyId: string; current?: Style; compact?: boolean; onApplied?: (presetId: string) => void }) {
   const qc = useQueryClient();
   const presets = useStylePresets();
   const apply = useMutation({
@@ -265,7 +265,7 @@ export function PresetPicker({ storyId, current, drawnCharacters, compact, onApp
   });
   const choose = async (p: StylePreset) => {
     if (current?.preset === p.id) return;
-    if (current && drawnCharacters > 0 && !(await askConfirm({ title: `Passare allo stile «${p.label}»?`, message: "I personaggi già disegnati restano nello stile di prima finché non li ridisegni.", confirmLabel: "Cambia stile" }))) return;
+    if (current && !(await confirmImpact(storyId, { type: "style-preset", presetId: p.id }, { title: `Passare allo stile «${p.label}»?`, confirmLabel: "Cambia stile" }))) return;
     apply.mutate(p.id);
   };
 

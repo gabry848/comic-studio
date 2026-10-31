@@ -20,6 +20,10 @@ const { registerProvider } = await import("../server/agent/models.js");
 const { subscribe } = await import("../server/bus.js");
 const { ChatSession } = await import("../server/agent/session.js");
 const core = await import("../server/core.js");
+const { buildTools } = await import("../server/agent/tools.js");
+const { STYLE_PRESETS } = await import("../server/presets.js");
+const [STYLE_PRESET, OTHER_PRESET] = STYLE_PRESETS.map((p) => p.id);
+
 
 const app = createApp();
 const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: false }] });
@@ -107,6 +111,49 @@ test("REST: la storia dice quali immagini sono da aggiornare e perché", async (
   await api("POST", `/stories/${sid}/cast`, { characters: [{ id: "ivo", name: "Ivo", visual: "old fisherman, yellow raincoat" }] });
   const { outdated } = await api("GET", `/stories/${sid}`);
   assert.deepEqual(outdated.characters.ivo.reasons.map((r: { text: string }) => r.text), ["Nome, aspetto, vestito o carattere sono cambiati"]);
+});
+
+test("REST e agente: impatto prima di cambiare, va bene così, ridisegno e avviso dopo un tool", async () => {
+  const pid = (await api("POST", "/projects", { name: "Impatto", brief: "" })).id;
+  const sid = (await api("POST", `/projects/${pid}/stories`, { request: "impatto" })).id;
+  await api("POST", `/stories/${sid}/style/preset`, { presetId: STYLE_PRESET });
+  await api("POST", `/stories/${sid}/cast`, { characters: [{ name: "Ivo", visual: "old fisherman" }] });
+  await api("POST", `/stories/${sid}/design`, { characterIds: ["ivo"], variants: 2 });
+  await core.waitForIdle(sid, 10_000);
+  let { story } = await api("GET", `/stories/${sid}`);
+  const [v1, v2] = story.characters[0].sheet.candidates.map((v: { id: string }) => v.id);
+  await api("POST", `/stories/${sid}/design/approve`, { kind: "character", id: "ivo", imageId: v1 });
+  await api("POST", `/stories/${sid}/script`, { pages: [{ panels: [{ description: "Ivo fishing", characters: [{ characterId: "ivo" }] }, { description: "sea" }] }] });
+  await api("POST", `/stories/${sid}/production`, {});
+  await core.waitForIdle(sid, 10_000);
+
+  // anteprime: niente viene salvato
+  const approve = await api("POST", `/stories/${sid}/impact`, { type: "approve", kind: "character", id: "ivo", imageId: v2 });
+  assert.equal(approve.text, "1 vignetta");
+  const preset = await api("POST", `/stories/${sid}/impact`, { type: "style-preset", presetId: OTHER_PRESET });
+  assert.equal(preset.text, "1 model sheet e 2 vignette");
+  ({ story } = await api("GET", `/stories/${sid}`));
+  assert.equal(story.characters[0].sheet.approvedId, v1);
+  assert.equal(story.style.preset, STYLE_PRESET);
+
+  // dopo un tool l'agente sa cosa è rimasto indietro
+  const ctx = { attachment: () => ({ file: "", name: "" }), gate: () => ({ wait: false }), delegate: async () => "", confirm: async () => true };
+  const [upsert] = buildTools(["cast_upsert"], ctx);
+  const res = await upsert!.execute("t1", { storyId: sid, characters: [{ id: "ivo", name: "Ivo", visual: "old fisherman, yellow raincoat" }] }, undefined as never);
+  const text = (res.content[0] as { text: string }).text;
+  assert.match(text, /Da aggiornare dopo questa modifica: 1 model sheet e 1 vignetta/);
+  const desc = await upsert!.execute("t2", { storyId: sid, characters: [{ id: "ivo", name: "Ivo", description: "Un pescatore" }] }, undefined as never);
+  assert.doesNotMatch((desc.content[0] as { text: string }).text, /Da aggiornare/, "una nota per l'autore non fa invecchiare niente");
+
+  let sum = await api("GET", `/stories/${sid}/outdated`);
+  assert.equal(sum.text, "1 model sheet e 1 vignetta");
+  assert.equal(sum.waiting, 1);
+  await api("POST", `/stories/${sid}/outdated/regenerate`, {});
+  await core.waitForIdle(sid, 10_000);
+  sum = await api("GET", `/stories/${sid}/outdated`);
+  assert.deepEqual(sum.items.map((e: { kind: string; ready: boolean }) => `${e.kind}:${e.ready}`), ["panel:true"], "ora la vignetta è pronta");
+  await api("POST", `/stories/${sid}/outdated/accept`, {});
+  assert.equal((await api("GET", `/stories/${sid}/outdated`)).items.length, 0);
 });
 
 test("modelli: il faux provider compare nell'elenco", async () => {

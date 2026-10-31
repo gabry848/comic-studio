@@ -1,9 +1,17 @@
 import type { Outdated, OutdatedItem } from "../../src/deps";
+import type { OutdatedSummary, previewImpact } from "../../src/services/outdated";
 import type { Character, ImageVersion, Location, NarrativeStyle, Story, Style } from "../../src/schemas";
 
 /** Chiamate al servizio web e tipi condivisi con il core. */
 
-export type { Character, ImageVersion, Location, NarrativeStyle, Outdated, OutdatedItem, Story, Style };
+export type { Character, ImageVersion, Location, NarrativeStyle, Outdated, OutdatedItem, OutdatedSummary, Story, Style };
+
+/** Modifica di cui chiedere l'impatto prima di farla (POST /stories/:sid/impact). */
+export type ImpactChange =
+  | { type: "style-preset"; presetId: string }
+  | { type: "approve"; kind: "character" | "location"; id: string; imageId: string }
+  | { type: "layout"; page: number; templateId?: string };
+export type ImpactPreview = Awaited<ReturnType<typeof previewImpact>>;
 
 export async function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${url}`, {

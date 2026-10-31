@@ -160,3 +160,49 @@ export function stampMissingBasis(story: Story): void {
     stamp([p.thumb], () => panelBasis(story, p, p.thumb!, true));
   }
 }
+
+export type OutdatedKind = "character" | "location" | "panel" | "thumb";
+export const OUTDATED_GROUP = { character: "characters", location: "locations", panel: "panels", thumb: "thumbs" } as const satisfies Record<OutdatedKind, keyof Outdated>;
+
+/** Ciò che è invecchiato passando da `before` ad `after`: elementi nuovi, o vecchi con motivi in più (solo quelli nuovi). */
+export function outdatedDelta(before: Outdated, after: Outdated): Outdated {
+  const out: Outdated = { characters: {}, locations: {}, panels: {}, thumbs: {} };
+  for (const group of Object.values(OUTDATED_GROUP)) {
+    for (const [id, item] of Object.entries(after[group])) {
+      const known = new Set(before[group][id]?.reasons.map((r) => r.text));
+      const reasons = item.reasons.filter((r) => !known.has(r.text));
+      if (reasons.length) out[group][id] = { ...item, reasons };
+    }
+  }
+  return out;
+}
+
+/** Cosa farebbe invecchiare una modifica, provata su una copia della storia (niente viene salvato). */
+export function impactOf(story: Story, change: (s: Story) => void): Outdated {
+  const s = structuredClone(story);
+  // come in updateStory: le immagini senza impronta la prendono prima della modifica
+  stampMissingBasis(s);
+  const before = outdatedOf(s);
+  change(s);
+  return outdatedDelta(before, outdatedOf(s));
+}
+
+/** "Va bene così": l'immagine in uso prende l'impronta dello stato attuale, senza ridisegnarla. */
+export function acceptImage(story: Story, kind: OutdatedKind, id: string): boolean {
+  if (kind === "character") {
+    const c = story.characters.find((x) => x.id === id);
+    const v = c && generated(usableImage(c.sheet));
+    if (v) v.basis = sheetBasis(story, c!);
+    return Boolean(v);
+  }
+  if (kind === "location") {
+    const l = story.locations.find((x) => x.id === id);
+    const v = l && generated(usableImage(l.image));
+    if (v) v.basis = locationBasis(story, l!);
+    return Boolean(v);
+  }
+  const p = story.panels.find((x) => x.id === id);
+  const v = p && generated(kind === "thumb" ? p.thumb : selectedVersion(p));
+  if (v) v.basis = panelBasis(story, p!, v, kind === "thumb");
+  return Boolean(v);
+}

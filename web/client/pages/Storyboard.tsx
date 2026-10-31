@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { api, get, storyImage, type Outdated, type OutdatedItem, type Story, type StoryView } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
+import { confirmImpact } from "../components/Outdated";
 import { Lightbox } from "../components/Lightbox";
 import { PageSheet, PanelScript, PanelSketch, panelLabel, scenesLabel, storyPages, type Panel } from "../components/PageSheet";
 import { SectionLayout } from "../components/Shell";
@@ -179,7 +180,13 @@ function PageCard({
           </SmallButton>
         ) : (
           next && (
-            <SmallButton disabled={layout.isPending} title={`Prova «${next.description}»`} onClick={() => layout.mutate(next.id)}>
+            <SmallButton
+              disabled={layout.isPending}
+              title={`Prova «${next.description}»`}
+              onClick={async () =>
+                (await confirmImpact(storyId, { type: "layout", page: pg.number, templateId: next.id }, { title: "Cambiare impaginazione?", confirmLabel: "Cambia impaginazione" })) && layout.mutate(next.id)
+              }
+            >
               Altra impaginazione
             </SmallButton>
           )
@@ -262,7 +269,7 @@ function PanelDetail({ s, p, drawing, outdated, pending, onRedraw, error }: { s:
           {p.beat && <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">Il senso: {p.beat}</p>}
           {(p.mood || p.lighting) && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">{[p.mood, p.lighting].filter(Boolean).join(" · ")}</p>}
         </div>
-        {!drawing && <OutdatedNote item={outdated} what="La bozza" hint="Resta com'è finché non la rifai: usa «Rifai la bozza» sull'immagine." />}
+        {!drawing && <OutdatedNote item={outdated} what="La bozza" hint="Resta com'è finché non la rifai: usa «Rifai la bozza» sull'immagine." accept={{ storyId: s.id, kind: "thumb", id: p.id }} />}
         <ChatChips items={["Cambia l'inquadratura: ", "Rifai la bozza", "Cambia i dialoghi: ", "Sposta la vignetta "]} />
         <PanelScript s={s} p={p} />
         {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}

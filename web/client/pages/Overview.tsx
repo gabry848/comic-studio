@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { coverOf, storyImage, type Story, type StoryView } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
+import { OutdatedPanel } from "../components/Outdated";
 import { Lightbox } from "../components/Lightbox";
 import { finalImage, PageSheet, PanelSketch, storyPages } from "../components/PageSheet";
 import { SectionLayout } from "../components/Shell";
@@ -205,6 +206,8 @@ export function OverviewPage() {
         <Stat label="Ambienti" value={s.locations.length} />
         <Stat label="Speso" value={usd(v.spentUsd)} hint={`vignette ${usd(v.productionSpentUsd)}`} />
       </div>
+
+      <OutdatedPanel storyId={sid} className="mb-10" />
 
       {/* a che punto siamo */}
       <section className="mb-10">

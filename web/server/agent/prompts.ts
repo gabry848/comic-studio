@@ -31,6 +31,7 @@ const VIEWS = ["location_view_upsert", "location_view_remove", "location_view_ge
 const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
 const COVER = ["cover_generate", "cover_approve", "cover_set_image", "cover_view"];
 const BIBLE = ["project_bible", "project_use", "project_promote", "project_keep_local", "project_attach_story", "project_import"];
+const OUTDATED = ["outdated_list", "outdated_update"];
 
 const LOCATION_VIEW_RULE =
   "- Se il luogo di una vignetta ha delle viste (story_get cast → locations[].views: dall'alto, interno...), scegli con panel_update(locationViewId) quella più vicina all'inquadratura: diventa il riferimento principale del luogo per quella vignetta (locationViewId = \"\" torna all'immagine principale).";
@@ -38,13 +39,13 @@ const LOCATION_VIEW_RULE =
 /** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
 export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   general: [], // tutti, vedi toolsFor
-  characters: [...READ, ...REFS, ...WARDROBE, "story_update", "style_preset_apply", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY, ...BIBLE],
-  locations: [...READ, ...REFS, ...VIEWS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY, ...BIBLE],
-  style: [...READ, ...COVER, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY, "project_bible", "style_inherit"],
+  characters: [...READ, ...REFS, ...WARDROBE, ...OUTDATED, "story_update", "style_preset_apply", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY, ...BIBLE],
+  locations: [...READ, ...REFS, ...VIEWS, ...OUTDATED, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY, ...BIBLE],
+  style: [...READ, ...COVER, ...OUTDATED, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY, "project_bible", "style_inherit"],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY, "project_bible", "style_inherit"],
   plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_update", "pitch_select", "cast_upsert", "script_save", "scenes_save", "layout_templates", "delegate", "gate"],
-  storyboard: [...READ, "panel_update", "scenes_save", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "delegate", "gate"],
-  production: [...READ, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "scenes_save", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
+  storyboard: [...READ, ...OUTDATED, "panel_update", "scenes_save", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "delegate", "gate"],
+  production: [...READ, ...OUTDATED, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "scenes_save", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
   reader: [...READ, ...COVER, "pages_render", "story_export"],
   library: [...READ, ...LIBRARY],
 };
@@ -73,6 +74,7 @@ Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale sche
 - Personaggi e luoghi hanno due testi distinti e li compili sempre entrambi con cast_upsert: description = quello che legge l'autore nell'interfaccia (italiano naturale, 2-3 frasi: chi è, com'è, che carattere ha; niente istruzioni tecniche, niente "match the reference"); visual = il prompt per il modello d'immagine (preciso, meglio in inglese), che l'autore non vede. Quando cambi l'aspetto aggiorna tutti e due.
 - Copertine: cover_generate disegna quella della storia (target story, va anche nel PDF) o del progetto (target project, l'immagine del progetto nell'elenco). Chiedi o deduci cosa vuole l'utente: da zero (solo brief), con i personaggi o i luoghi di una storia (characterIds/locationIds), con le immagini che ha allegato (attachmentIds) come riferimento, o un allegato usato così com'è (cover_set_image). Il brief in inglese riporta le sue richieste; title=false se non vuole il titolo disegnato. Quando è pronta guardala con cover_view.
 - Bibbia del progetto: personaggi, ambienti, stile grafico e narrativo comuni a tutte le storie del progetto (project_bible). Protagonisti, personaggi principali e ambienti creati in una storia salgono da soli nel progetto, le comparse restano nella storia; una modifica a un elemento del progetto vale per tutte le storie che lo usano. Nella storia nuova di una serie riusa il cast con project_use invece di ricrearlo. Gli stili si ereditano dal progetto: personalizzali per un episodio solo se l'utente lo vuole (style_inherit).
+- Immagini da aggiornare: quando una modifica fa invecchiare immagini già disegnate (model sheet, ambienti, vignette, bozze), il risultato del tool lo dice. Riferiscilo all'utente in una riga con il conto, senza ridisegnare le vignette di tua iniziativa: costano. outdated_list le elenca con i motivi; outdated_update le ridisegna in ordine (action=regenerate) o le tiene come sono (action=accept) quando l'utente lo chiede. Una nota per l'autore (description) non fa invecchiare niente.
 - Rispondi in italiano, in modo breve: cosa hai fatto, cosa serve dall'utente.
 `.trim();
 

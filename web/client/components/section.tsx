@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { get, type OutdatedItem, type StoryView } from "../api";
+import { api, get, type OutdatedItem, type StoryView } from "../api";
 import { prefillChat } from "../events";
 import { SectionLayout } from "./Shell";
 import { cx, ErrorNote } from "./ui";
@@ -231,8 +231,16 @@ export function OutdatedMark({ item, compact }: { item?: OutdatedItem; compact?:
   );
 }
 
-/** Riquadro ambra nella scheda: che cosa è cambiato dopo il disegno. what = "La model sheet", "La bozza"... */
-export function OutdatedNote({ item, what, hint }: { item?: OutdatedItem; what: string; hint: string }) {
+/**
+ * Riquadro ambra nella scheda: che cosa è cambiato dopo il disegno. what = "La model sheet", "La bozza"...
+ * accept = l'immagine a cui si riferisce: "Va bene così" la tiene com'è.
+ */
+export function OutdatedNote({ item, what, hint, accept }: { item?: OutdatedItem; what: string; hint: string; accept?: { storyId: string; kind: "character" | "location" | "panel" | "thumb"; id: string } }) {
+  const qc = useQueryClient();
+  const keep = useMutation({
+    mutationFn: () => api("POST", `/stories/${accept!.storyId}/outdated/accept`, { items: [{ kind: accept!.kind, id: accept!.id }] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["story", accept!.storyId] }),
+  });
   if (!item) return null;
   return (
     <section className="rounded-xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-900">
@@ -247,7 +255,15 @@ export function OutdatedNote({ item, what, hint }: { item?: OutdatedItem; what: 
         ))}
       </ul>
       {item.first && <p className="mt-2 text-zinc-600 dark:text-zinc-400">Prima conviene ridisegnare {item.first.join(", ")}.</p>}
-      <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{hint}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="flex-1 text-xs text-zinc-500 dark:text-zinc-400">{hint}</p>
+        {accept && (
+          <SmallButton disabled={keep.isPending} title="Non risulterà più da aggiornare" onClick={() => keep.mutate()}>
+            Va bene così
+          </SmallButton>
+        )}
+      </div>
+      <ErrorNote error={keep.error} />
     </section>
   );
 }

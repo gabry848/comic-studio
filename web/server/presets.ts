@@ -117,9 +117,16 @@ export const presetLabels = () => STYLE_PRESETS.map((p) => p.label).join(", ");
 
 /** Applica un preset come stile della storia; notes aggiunge richieste dell'autore al prompt. */
 export async function applyStylePreset(storyId: string, presetId: string, notes?: string): Promise<Style> {
+  const style = presetStyle(presetId, notes);
+  await patchStory(storyId, { style, actor: "user", note: `Stile grafico: ${STYLE_PRESETS.find((x) => x.id === presetId)!.label}` });
+  return style;
+}
+
+/** Lo stile grafico che un preset dà alla storia (notes = richieste in più, in inglese). */
+export function presetStyle(presetId: string, notes?: string): Style {
   const p = STYLE_PRESETS.find((x) => x.id === presetId);
   if (!p) throw new Error(`Preset ${presetId} non trovato: ${STYLE_PRESETS.map((x) => x.id).join(", ")}`);
-  const style: Style = {
+  return {
     name: p.name,
     kind: p.kind,
     basePrompt: notes?.trim() ? `${p.basePrompt}, ${notes.trim()}` : p.basePrompt,
@@ -127,6 +134,4 @@ export async function applyStylePreset(storyId: string, presetId: string, notes?
     avoid: p.avoid,
     preset: p.id,
   };
-  await patchStory(storyId, { style, actor: "user", note: `Stile grafico: ${p.label}` });
-  return style;
 }

@@ -246,19 +246,22 @@ export function listTemplates(panels?: number) {
 }
 
 /** Imposta il template di una tavola, o ricalcola tutto se mancano page/templateId. */
-export async function applyLayout(storyId: string, { page, templateId }: { page?: number; templateId?: string }) {
-  const { result } = await updateStory(storyId, (s) => {
-    if (page !== undefined) {
-      const pg = s.pages.find((p) => p.number === page);
-      if (!pg) throw new Error(`Tavola ${page} non trovata`);
-      if (templateId) {
-        const t = getTemplate(templateId);
-        const n = panelsOfPage(s, page).length;
-        if (t.cells.length !== n) throw new Error(`Il template ${templateId} ha ${t.cells.length} vignette, la tavola ne ha ${n}`);
-      }
-      pg.templateId = templateId;
-    }
-    return layoutStory(s);
-  });
+export async function applyLayout(storyId: string, layout: { page?: number; templateId?: string }) {
+  const { result } = await updateStory(storyId, (s) => setLayout(s, layout));
   return result;
+}
+
+/** Impagina la storia, con il template indicato per una tavola (senza salvare: serve anche alle anteprime). */
+export function setLayout(s: Story, { page, templateId }: { page?: number; templateId?: string }) {
+  if (page !== undefined) {
+    const pg = s.pages.find((p) => p.number === page);
+    if (!pg) throw new Error(`Tavola ${page} non trovata`);
+    if (templateId) {
+      const t = getTemplate(templateId);
+      const n = panelsOfPage(s, page).length;
+      if (t.cells.length !== n) throw new Error(`Il template ${templateId} ha ${t.cells.length} vignette, la tavola ne ha ${n}`);
+    }
+    pg.templateId = templateId;
+  }
+  return layoutStory(s);
 }
