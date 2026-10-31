@@ -37,10 +37,11 @@ misc.get("/import/mcp", async (c) => {
     ),
   );
 });
+/** Senza projectId ogni storia diventa un progetto nuovo, con il suo titolo. */
 misc.post("/import/mcp", async (c) => {
-  const { storyIds, projectId } = await body(c, z.object({ storyIds: z.array(z.string()).min(1), projectId: z.string() }));
+  const { storyIds, projectId } = await body(c, z.object({ storyIds: z.array(z.string()).min(1), projectId: z.string().optional() }));
   const r = await importStories(storyIds, projectId);
-  publish({ type: "project", projectId });
+  for (const pid of new Set(Object.values(r.projects))) publish({ type: "project", projectId: pid });
   return c.json(r);
 });
 

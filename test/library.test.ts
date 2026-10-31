@@ -183,6 +183,21 @@ test("importatore: copia le storie MCP senza toccare l'originale", async () => {
     assert.ok(existsSync(path.join(sourceDir, orig.id, "bible.json")), "l'originale resta");
     const again = await core.importStories([orig.id], p.id, sourceDir);
     assert.deepEqual(again.skipped, [orig.id]);
+
+    // senza progetto: ogni storia diventa un progetto nuovo con il suo titolo
+    process.env.COMIC_DATA_DIR = mcpDir;
+    const other = await core.createStory({ request: "un cowboy sull'oceano", title: "Polvere e Oceano" });
+    process.env.COMIC_DATA_DIR = dataDir;
+    const before = (await core.listProjects()).length;
+    const fresh = await core.importStories([other.id], undefined, sourceDir);
+    assert.deepEqual(fresh.imported, [other.id]);
+    const np = await core.loadProject(fresh.projects[other.id]!);
+    assert.equal(np.name, "Polvere e Oceano");
+    assert.equal(np.brief, "un cowboy sull'oceano");
+    assert.deepEqual(np.storyIds, [other.id]);
+    assert.equal((await core.loadStory(other.id)).projectId, np.id);
+    assert.equal((await core.listProjects()).length, before + 1);
+    assert.deepEqual((await core.loadProject(p.id)).storyIds, [orig.id], "il progetto esistente non cambia");
   } finally {
     process.env.COMIC_DATA_DIR = dataDir;
     rmSync(mcpDir, { recursive: true, force: true });

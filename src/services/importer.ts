@@ -4,7 +4,7 @@ import path from "node:path";
 import { PROJECT_ROOT } from "../config.js";
 import { Story } from "../schemas.js";
 import { storyDir } from "../store.js";
-import { attachStory } from "./projects.js";
+import { attachStory, createProject, loadProject } from "./projects.js";
 
 /**
  * Importa nella web app le storie create con il server MCP. Le cartelle vengono
@@ -32,10 +32,20 @@ export async function listImportable(sourceDir = mcpStoriesDir()) {
   return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** Copia le storie scelte (senza la cache delle anteprime) e le assegna al progetto. */
-export async function importStories(storyIds: string[], projectId: string, sourceDir = mcpStoriesDir()): Promise<{ imported: string[]; skipped: string[] }> {
+/**
+ * Copia le storie scelte (senza la cache delle anteprime) e le assegna a un progetto:
+ * quello indicato, oppure, senza projectId, un progetto nuovo per ogni storia, con
+ * il titolo della storia. `projects` dice in quale progetto è finita ogni storia.
+ */
+export async function importStories(
+  storyIds: string[],
+  projectId?: string,
+  sourceDir = mcpStoriesDir(),
+): Promise<{ imported: string[]; skipped: string[]; projects: Record<string, string> }> {
+  if (projectId) await loadProject(projectId);
   const imported: string[] = [];
   const skipped: string[] = [];
+  const projects: Record<string, string> = {};
   for (const id of storyIds) {
     const src = path.join(sourceDir, id);
     const dest = storyDir(id);
@@ -43,9 +53,18 @@ export async function importStories(storyIds: string[], projectId: string, sourc
       skipped.push(id);
       continue;
     }
+    let story: Story;
+    try {
+      story = Story.parse(JSON.parse(await fs.readFile(path.join(src, "bible.json"), "utf8")));
+    } catch {
+      skipped.push(id);
+      continue;
+    }
     await fs.cp(src, dest, { recursive: true, filter: (f) => !f.startsWith(path.join(src, "cache")) });
-    await attachStory(projectId, id);
+    const target = projectId ?? (await createProject({ name: story.title, brief: story.request })).id;
+    await attachStory(target, id);
     imported.push(id);
+    projects[id] = target;
   }
-  return { imported, skipped };
+  return { imported, skipped, projects };
 }

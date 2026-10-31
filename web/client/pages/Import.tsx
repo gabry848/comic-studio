@@ -8,7 +8,8 @@ import { Badge, Button, cx, Empty, ErrorNote, Label } from "../components/ui";
 
 /**
  * Importa dall'MCP: le storie create con il server MCP di Comic Studio (fuori
- * dalla web app) si copiano in un progetto, con immagini e Bibbia.
+ * dalla web app) si copiano con immagini e Bibbia. Di default ogni storia
+ * diventa un progetto nuovo; si può anche scegliere un progetto esistente.
  */
 
 interface Importable {
@@ -42,69 +43,52 @@ export function ImportPage() {
   const list = useQuery({ queryKey: ["import", "mcp"], queryFn: () => get<Importable[]>("/import/mcp") });
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => get<ProjectSummary[]>("/projects") });
   const active = projects.data?.filter((p) => !p.archived) ?? [];
-  const [chosen, setChosen] = useState<string>();
-  const projectId = chosen ?? active[0]?.id;
+  /** Progetto scelto; vuoto = un progetto nuovo per ogni storia. */
+  const [projectId, setProjectId] = useState("");
   /** Storie importate in questa visita: id → progetto. */
   const [done, setDone] = useState<Record<string, string>>({});
 
-  const createProject = useMutation({
-    mutationFn: () => api<{ id: string }>("POST", "/projects", { name: "Storie dall'MCP" }),
-    onSuccess: (p) => {
-      setChosen(p.id);
-      void qc.invalidateQueries({ queryKey: ["projects"] });
-    },
-  });
   const importer = useMutation({
-    mutationFn: ({ ids, to }: { ids: string[]; to: string }) => api<{ imported: string[]; skipped: string[] }>("POST", "/import/mcp", { storyIds: ids, projectId: to }),
-    onSuccess: (r, { to }) => {
-      setDone((d) => ({ ...d, ...Object.fromEntries(r.imported.map((id) => [id, to])) }));
+    mutationFn: ({ ids, to }: { ids: string[]; to?: string }) =>
+      api<{ imported: string[]; skipped: string[]; projects: Record<string, string> }>("POST", "/import/mcp", { storyIds: ids, projectId: to }),
+    onSuccess: (r) => {
+      setDone((d) => ({ ...d, ...r.projects }));
       void qc.invalidateQueries({ queryKey: ["import", "mcp"] });
       void qc.invalidateQueries({ queryKey: ["projects"] });
-      void qc.invalidateQueries({ queryKey: ["project", to] });
+      for (const pid of new Set(Object.values(r.projects))) void qc.invalidateQueries({ queryKey: ["project", pid] });
     },
   });
 
   const pending = list.data?.filter((s) => !s.alreadyImported && !done[s.id]) ?? [];
   const target = active.find((p) => p.id === projectId);
+  const to = target?.id;
 
   return (
     <SectionLayout title="Importa dall'MCP" chat={null}>
       <p className="mb-8 max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
-        Le storie fatte con Comic Studio da un'altra app (il server MCP) si possono portare qui: vengono copiate in un progetto con tutte le immagini, e l'originale resta dov'è.
+        Le storie fatte con Comic Studio da un'altra app (il server MCP) si possono portare qui: ogni storia diventa un progetto nuovo, con tutte le immagini, e l'originale resta dov'è.
       </p>
 
       <section className={cx(cardClass, "mb-10 max-w-2xl space-y-3 p-5")}>
         <p className="text-xs tracking-wide text-zinc-400 uppercase">Dove importarle</p>
-        {projects.error ? (
-          <ErrorNote error={projects.error} />
-        ) : !projects.data ? (
-          <p className="text-sm text-zinc-500">Carico i progetti…</p>
-        ) : active.length === 0 ? (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <span className="text-zinc-600 dark:text-zinc-400">Non hai ancora progetti.</span>
-            <Button variant="primary" disabled={createProject.isPending} onClick={() => createProject.mutate()}>
-              {createProject.isPending ? "Creo…" : "Crea il progetto «Storie dall'MCP»"}
-            </Button>
-          </div>
-        ) : (
-          <label className="block">
-            <Label hint="le storie importate compaiono tra le sue storie">Progetto</Label>
-            <select value={projectId} onChange={(e) => setChosen(e.target.value)} className={select}>
-              {active.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} · {p.stories} {p.stories === 1 ? "storia" : "storie"}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <ErrorNote error={createProject.error} />
+        <label className="block">
+          <Label hint={target ? "le storie importate compaiono tra le sue storie" : "ogni storia diventa un progetto con il suo titolo"}>Progetto</Label>
+          <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={select}>
+            <option value="">Un progetto nuovo per ogni storia</option>
+            {active.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {p.stories} {p.stories === 1 ? "storia" : "storie"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ErrorNote error={projects.error} />
       </section>
 
       <section>
         <SectionHeading title="Storie dell'MCP" hint={list.data?.length ? `${list.data.length} trovate` : undefined}>
-          {pending.length > 1 && projectId && (
-            <Button size="sm" disabled={importer.isPending} onClick={() => importer.mutate({ ids: pending.map((s) => s.id), to: projectId })}>
+          {pending.length > 1 && (
+            <Button size="sm" disabled={importer.isPending} onClick={() => importer.mutate({ ids: pending.map((s) => s.id), to })}>
               Importa tutte ({pending.length})
             </Button>
           )}
@@ -149,9 +133,9 @@ export function ImportPage() {
                     <Button
                       size="sm"
                       variant="primary"
-                      disabled={!projectId || importer.isPending}
-                      title={target ? `Importa in «${target.name}»` : "Scegli prima un progetto"}
-                      onClick={() => projectId && importer.mutate({ ids: [s.id], to: projectId })}
+                      disabled={importer.isPending}
+                      title={target ? `Importa in «${target.name}»` : `Importa in un progetto nuovo «${s.title}»`}
+                      onClick={() => importer.mutate({ ids: [s.id], to })}
                     >
                       {importing ? "Importo…" : "Importa"}
                     </Button>
