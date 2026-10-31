@@ -57,7 +57,7 @@ bible.get("/stories/:sid/bible", async (c) => {
     characters: b.characters.map((x) => ({ id: x.id, name: x.name, role: x.role, file: thumb(x), used: l.enabled && l.characters.includes(x.id) })),
     locations: b.locations.map((x) => ({ id: x.id, name: x.name, file: thumb(x), used: l.enabled && l.locations.includes(x.id) })),
     linked: { characters: l.enabled ? l.characters : [], locations: l.enabled ? l.locations : [] },
-    style: { inherit: l.enabled && l.style, project: b.style?.name },
+    style: { inherit: l.enabled && l.style, project: b.style?.name, file: usableImage(b.styleSamples)?.file, preset: b.style?.preset },
     narrative: { inherit: l.enabled && l.narrative, project: Boolean(b.narrativeStyle) },
   });
 });

@@ -5,6 +5,7 @@ import { api, get } from "../api";
 import { askConfirm } from "./ConfirmDialog";
 import { useStory } from "./section";
 import { StoryImage } from "./StoryImage";
+import { PresetArt } from "./StylePresets";
 import { cx, ErrorNote } from "./ui";
 
 /**
@@ -31,7 +32,7 @@ export interface StoryBible {
   enabled?: boolean;
   characters?: Item[];
   locations?: Item[];
-  style?: { inherit: boolean; project?: string };
+  style?: { inherit: boolean; project?: string; file?: string; preset?: string };
   narrative?: { inherit: boolean; project: boolean };
 }
 
@@ -196,6 +197,8 @@ interface Pickable {
   name: string;
   file?: string;
   hint?: string;
+  /** al posto dell'immagine (es. il disegno di un preset di stile) */
+  art?: React.ReactNode;
 }
 
 /**
@@ -253,12 +256,18 @@ function SplitAddCard({
   );
 }
 
-/** Finestra per scegliere cosa importare dalla Bibbia del progetto. */
+/**
+ * Finestra per scegliere cosa importare dalla Bibbia del progetto: le stesse
+ * card delle sezioni (immagine grande, nome, ruolo), bordo arancione e spunta
+ * su quelle scelte. Esc o clic fuori la chiudono.
+ */
 function ImportDialog({
   title,
+  subtitle,
   items,
   multiple,
   bibleId,
+  aspect,
   figure,
   confirmLabel,
   pending,
@@ -267,9 +276,11 @@ function ImportDialog({
   onImport,
 }: {
   title: string;
+  subtitle: string;
   items: Pickable[];
   multiple: boolean;
   bibleId?: string;
+  aspect: string;
   figure?: boolean;
   confirmLabel: (n: number) => string;
   pending: boolean;
@@ -284,37 +295,74 @@ function ImportDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const all = picked.length === items.length;
   return (
     <div onClick={onClose} className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]">
-      <div role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="flex max-h-[80vh] w-full max-w-md flex-col rounded-2xl bg-white p-5 shadow-2xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700">
-        <p className="text-base font-semibold">{title}</p>
-        <p className="mt-1 text-sm text-zinc-500">Restano collegati al progetto: una modifica fatta in questa storia vale per tutte.</p>
-        <div className="-mx-2 mt-4 min-h-0 flex-1 space-y-1 overflow-y-auto px-2">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="import-title"
+        onClick={(e) => e.stopPropagation()}
+        className={cx(
+          "flex max-h-[85vh] w-full flex-col overflow-hidden rounded-2xl bg-paper shadow-2xl ring-1 ring-zinc-200 dark:bg-zinc-950 dark:ring-zinc-800",
+          items.length > 2 ? "max-w-3xl" : "max-w-lg",
+        )}
+      >
+        <div className="flex items-start gap-3 px-6 pt-5 pb-4">
+          <div className="min-w-0 flex-1">
+            <p id="import-title" className="text-2xl font-semibold tracking-tight">
+              {title}
+            </p>
+            <p className="mt-1 text-sm text-zinc-500">{subtitle}</p>
+          </div>
+          {multiple && items.length > 1 && (
+            <button type="button" onClick={() => setPicked(all ? [] : items.map((i) => i.id))} className="mt-1 shrink-0 rounded-lg px-2.5 py-1 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-ink dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
+              {all ? "Nessuno" : "Tutti"}
+            </button>
+          )}
+        </div>
+
+        <div className={cx("grid min-h-0 flex-1 gap-5 overflow-y-auto px-6 pt-1 pb-6", items.length > 2 ? "grid-cols-2 sm:grid-cols-3 md:grid-cols-4" : "grid-cols-2")}>
           {items.map((it) => {
             const on = picked.includes(it.id);
             return (
-              <button
-                key={it.id}
-                type="button"
-                onClick={() => (multiple ? toggle(it.id) : undefined)}
-                className={cx("flex w-full items-center gap-3 rounded-xl p-2 text-left ring-1 transition", on ? "bg-accent-soft ring-accent dark:bg-orange-950" : "ring-zinc-200 hover:ring-accent dark:ring-zinc-700")}
-              >
-                {it.file && bibleId ? (
-                  <StoryImage storyId={bibleId} file={it.file} max={160} variant={figure ? "figure" : undefined} alt="" className="size-11 shrink-0 rounded-lg bg-zinc-100 object-cover object-top" />
-                ) : (
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-zinc-200 text-sm dark:bg-zinc-700">{it.name.charAt(0)}</span>
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{it.name}</span>
-                  {it.hint && <span className="block truncate text-xs text-zinc-500">{it.hint}</span>}
-                </span>
-                {multiple && <span className={cx("flex size-5 shrink-0 items-center justify-center rounded-md text-xs ring-1", on ? "bg-accent text-white ring-accent" : "ring-zinc-300 dark:ring-zinc-600")}>{on ? "✓" : ""}</span>}
+              <button key={it.id} type="button" onClick={() => multiple && toggle(it.id)} aria-pressed={on} className="group block text-left">
+                <div
+                  className={cx(
+                    "relative overflow-hidden rounded-2xl bg-zinc-100 transition dark:bg-zinc-800",
+                    aspect,
+                    on ? "ring-2 ring-accent" : "ring-1 ring-zinc-200 group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800",
+                  )}
+                >
+                  {it.art ? (
+                    it.art
+                  ) : it.file && bibleId ? (
+                    <StoryImage storyId={bibleId} file={it.file} max={500} variant={figure ? "figure" : undefined} alt={it.name} className="size-full object-cover" />
+                  ) : (
+                    <div className="flex size-full items-center justify-center font-display text-6xl text-zinc-300 dark:text-zinc-600">{it.name.charAt(0)}</div>
+                  )}
+                  {multiple && (
+                    <span
+                      className={cx(
+                        "absolute top-2 right-2 flex size-6 items-center justify-center rounded-full text-xs font-bold shadow-sm transition",
+                        on ? "bg-accent text-white" : "bg-white/90 text-transparent ring-1 ring-zinc-300 dark:bg-zinc-900/90 dark:ring-zinc-600",
+                      )}
+                    >
+                      ✓
+                    </span>
+                  )}
+                </div>
+                <p className="mt-2 truncate font-medium">{it.name}</p>
+                {it.hint && <p className="truncate text-xs text-zinc-500">{it.hint}</p>}
               </button>
             );
           })}
         </div>
-        <ErrorNote error={error} />
-        <div className="mt-5 flex justify-end gap-2">
+
+        <div className="flex items-center justify-end gap-2 border-t border-zinc-200 px-6 py-3 dark:border-zinc-800">
+          <div className="mr-auto min-w-0">
+            <ErrorNote error={error} />
+          </div>
           <button type="button" onClick={onClose} className="rounded-lg px-3.5 py-2 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800">
             Annulla
           </button>
@@ -351,10 +399,12 @@ export function ProjectAddCard({ sid, kind, label, prompt, className }: { sid: s
     <SplitAddCard label={label} prompt={prompt} className={className} importable={available.length > 0} onOpenImport={() => setOpen(true)}>
       {open && (
         <ImportDialog
-          title={kind === "character" ? "Importa personaggi dalla Bibbia del progetto" : "Importa ambienti dalla Bibbia del progetto"}
+          title={kind === "character" ? "Personaggi del progetto" : "Ambienti del progetto"}
+          subtitle="Scegli quali usare in questa storia. Restano collegati al progetto: una modifica fatta qui vale per tutte le storie."
           items={available.map((x) => ({ id: x.id, name: x.name, file: x.file, hint: x.role ? ROLE_LABEL[x.role] : undefined }))}
           multiple
           bibleId={bible?.bibleId}
+          aspect={kind === "character" ? "aspect-[4/5]" : "aspect-[3/2]"}
           figure={kind === "character"}
           confirmLabel={(n) => (n ? `Importa ${n}` : "Importa")}
           pending={run.isPending}
@@ -387,9 +437,20 @@ export function StyleAddCard({ sid, what, label, prompt, className }: { sid: str
     <SplitAddCard label={label} prompt={prompt} className={className} importable={importable} onOpenImport={() => setOpen(true)}>
       {open && projectName && (
         <ImportDialog
-          title={what === "style" ? "Usa lo stile grafico del progetto" : "Usa lo stile narrativo del progetto"}
-          items={[{ id: what, name: projectName, hint: "Sostituisce quello personalizzato di questa storia" }]}
+          title={what === "style" ? "Stile grafico del progetto" : "Stile narrativo del progetto"}
+          subtitle="Sostituisce quello personalizzato di questa storia, che da qui in poi segue il progetto."
+          items={[
+            {
+              id: what,
+              name: projectName,
+              hint: what === "style" ? "Stile grafico" : "Voce, tono, ritmo e dialoghi",
+              file: what === "style" ? bible?.style?.file : undefined,
+              art: what === "style" && !bible?.style?.file ? <PresetArt id={bible?.style?.preset} /> : undefined,
+            },
+          ]}
           multiple={false}
+          bibleId={bible?.bibleId}
+          aspect={what === "style" ? "aspect-[4/5]" : "aspect-[4/3]"}
           confirmLabel={() => "Usa quello del progetto"}
           pending={run.isPending}
           error={run.error}
