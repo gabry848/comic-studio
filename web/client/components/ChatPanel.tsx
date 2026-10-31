@@ -498,9 +498,6 @@ function Composer(p: {
             <Icon d="M4 5h16v11H8l-4 4z" />
           </IconButton>
         )}
-        <IconButton label="Nuova conversazione (/new)" onClick={p.onNewChat}>
-          <Icon d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />
-        </IconButton>
         <textarea
           ref={ref}
           rows={1}
