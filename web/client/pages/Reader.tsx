@@ -31,6 +31,8 @@ export interface Leaf {
   key: string;
   file: string;
   label: string;
+  /** Le tavole si ricompongono nello stesso file: la data della composizione cambia l'URL (vedi storyImage) */
+  version?: string;
 }
 
 /** Le pagine dell'albo in ordine: la copertina (se c'è), poi le tavole composte. */
@@ -38,7 +40,7 @@ export function readerLeaves(s: StoryView["story"]): Leaf[] {
   const cover = coverOf(s.cover);
   return [
     ...(cover ? [{ key: "cover", file: cover.file, label: "Copertina" }] : []),
-    ...s.pages.filter((p) => p.rendered).map((p) => ({ key: `p${p.number}`, file: p.rendered!, label: `Tavola ${p.number}` })),
+    ...s.pages.filter((p) => p.rendered).map((p) => ({ key: `p${p.number}`, file: p.rendered!, label: `Tavola ${p.number}`, version: p.renderedAt })),
   ];
 }
 
@@ -52,7 +54,7 @@ export function ReaderPage() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
   const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "reader" }} variant="float" />;
 
-  const render = useMutation({ mutationFn: () => api("POST", `/stories/${sid}/render`, {}), onSuccess: refresh });
+  const render = useMutation({ mutationFn: () => api<{ page: number; file: string }[]>("POST", `/stories/${sid}/render`, {}), onSuccess: refresh });
   const exporter = useMutation({
     mutationFn: (format: "pdf" | "cbz") => api<{ file: string; pages: number; bytes: number }>("POST", `/stories/${sid}/export`, { format }),
     onSuccess: refresh,
@@ -65,6 +67,9 @@ export function ReaderPage() {
   const rendered = s.pages.filter((p) => p.rendered);
   const leaves = readerLeaves(s);
   const exports = view?.exports ?? [];
+  const stale = view?.stalePages ?? [];
+  // l'ultima composizione: i file esportati prima non hanno le tavole di adesso
+  const lastRender = rendered.reduce((max, p) => (p.renderedAt && p.renderedAt > max ? p.renderedAt : max), "");
   const working = render.isPending || exporter.isPending;
 
   return (
@@ -90,12 +95,33 @@ export function ReaderPage() {
             </Link>
           )}
           {s.pages.length > 0 && (
-            <SmallButton disabled={working} onClick={() => render.mutate()} title="Rimonta le tavole con le vignette e le nuvolette attuali">
+            <SmallButton disabled={working} onClick={() => render.mutate()} title="Rimonta tutte le tavole con le ultime immagini delle vignette e le nuvolette attuali">
               {render.isPending ? "Compongo…" : rendered.length ? "Ricomponi le tavole" : "Componi le tavole"}
             </SmallButton>
           )}
         </SectionHeading>
         <ErrorNote error={render.error} />
+        {stale.length > 0 && (
+          <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-900">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 font-medium text-amber-900 dark:text-amber-200">
+                <Icon d={ICON.clock} className="size-4" />
+                {stale.length === 1 ? `Tavola ${stale[0]} da ricomporre` : `Tavole da ricomporre: ${stale.join(", ")}`}
+              </p>
+              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                Dopo l'ultima composizione sono cambiate le immagini delle vignette: qui {stale.length === 1 ? "la vedi" : "le vedi"} ancora con quelle di prima.
+              </p>
+            </div>
+            <PrimaryButton disabled={working} onClick={() => render.mutate()}>
+              {render.isPending ? "Compongo le tavole…" : "Ricomponi con le ultime immagini"}
+            </PrimaryButton>
+          </div>
+        )}
+        {render.isSuccess && !render.isPending && stale.length === 0 && (
+          <p className="mb-3 text-sm text-emerald-600 dark:text-emerald-400">
+            {render.data.length === 1 ? "Tavola ricomposta" : `${render.data.length} tavole ricomposte`} con le ultime immagini.
+          </p>
+        )}
 
         {rendered.length === 0 ? (
           <Notice title="Ancora nessuna tavola composta">
@@ -163,6 +189,14 @@ export function ReaderPage() {
                   <li key={f.file} className="flex items-center gap-3 py-2">
                     <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 uppercase dark:bg-zinc-800 dark:text-zinc-300">{f.file.split(".").pop()}</span>
                     <span className="mr-auto min-w-0 truncate">{f.file.replace(/^exports\//, "")}</span>
+                    {(f.at < lastRender || stale.length > 0) && (
+                      <span
+                        title="Esportato prima dell'ultima composizione delle tavole: esportalo di nuovo per avere le immagini di adesso"
+                        className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                      >
+                        tavole vecchie
+                      </span>
+                    )}
                     <span className="shrink-0 text-xs text-zinc-400">
                       {sizeLabel(f.bytes)} · {new Date(f.at).toLocaleString("it-IT", { dateStyle: "short", timeStyle: "short" })}
                     </span>
@@ -321,7 +355,7 @@ function PageReader({ storyId, leaves, rtl }: { storyId: string; leaves: Leaf[];
           aria-label={`Ingrandisci ${leaf.label}`}
           className="relative overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800"
         >
-          <StoryImage key={leaf.key} storyId={storyId} file={leaf.file} max={1600} alt={leaf.label} className="max-h-[78vh] w-auto" />
+          <StoryImage key={`${leaf.key}-${leaf.version}`} storyId={storyId} file={leaf.file} version={leaf.version} max={1600} alt={leaf.label} className="max-h-[78vh] w-auto" />
         </button>
         {rtl ? prev : next}
       </div>
@@ -339,12 +373,12 @@ function PageReader({ storyId, leaves, rtl }: { storyId: string; leaves: Leaf[];
             onClick={() => setIndex(n)}
             className={cx("w-16 shrink-0 overflow-hidden rounded-lg ring-2 transition", n === i ? "ring-accent" : "ring-transparent opacity-70 hover:opacity-100 hover:ring-zinc-300")}
           >
-            <StoryImage storyId={storyId} file={l.file} max={200} alt="" className="aspect-[2/3] w-full bg-ink object-contain" />
+            <StoryImage key={l.version} storyId={storyId} file={l.file} version={l.version} max={200} alt="" className="aspect-[2/3] w-full bg-ink object-contain" />
           </button>
         ))}
       </div>
 
-      {zoom && <Lightbox src={storyImage(storyId, leaf.file, 2048)} label={leaf.label} onClose={() => setZoom(false)} />}
+      {zoom && <Lightbox src={storyImage(storyId, leaf.file, 2048, undefined, leaf.version)} label={leaf.label} onClose={() => setZoom(false)} />}
     </div>
   );
 }

@@ -15,7 +15,7 @@ export { outdatedDelta, outdatedOf, type Outdated, type OutdatedItem, type Outda
 export { getConfig, loadEnvFiles, PROJECT_ROOT, type Config, type EngineId, type Quality } from "./config.js";
 export { ENGINE_IDS, getEngine } from "./engines/index.js";
 export { cachedPreview, figureFile, imageForModel, previewDataUrl, previewFile, saveImageVersion, SHEET_VIEWS, sheetViewFile, type SheetView } from "./images.js";
-export { renderStory } from "./render.js";
+export { renderStory, stalePages } from "./render.js";
 export { baseOutfitOf, mainOutfitFor, outfitImageFor, usableImage } from "./prompts.js";
 export * from "./wardrobe.js";
 export { exportCbz, exportPdf, renderCover } from "./export.js";

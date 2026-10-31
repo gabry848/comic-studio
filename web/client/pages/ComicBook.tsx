@@ -126,7 +126,7 @@ export function ComicBookPage() {
 function Book({ storyId, leaves, rtl, onClose }: { storyId: string; leaves: Leaf[]; rtl: boolean; onClose: () => void }) {
   const spreads = buildSpreads(leaves, rtl);
   const { loaded, ratio } = usePreload(
-    leaves.map((l) => storyImage(storyId, l.file, IMAGE_MAX)),
+    leaves.map((l) => storyImage(storyId, l.file, IMAGE_MAX, undefined, l.version)),
     leaves[0]?.key === "cover" && leaves.length > 1 ? 1 : 0,
   );
   const [index, setIndex] = useState(0);
@@ -281,7 +281,7 @@ function Face({ storyId, leaf, spine, flipped }: { storyId: string; leaf?: Leaf;
 function PageImage({ storyId, leaf, spine }: { storyId: string; leaf: Leaf; spine: "left" | "right" }) {
   return (
     <>
-      <img src={storyImage(storyId, leaf.file, IMAGE_MAX)} alt={leaf.label} draggable={false} decoding="sync" className="size-full bg-white object-contain" />
+      <img src={storyImage(storyId, leaf.file, IMAGE_MAX, undefined, leaf.version)} alt={leaf.label} draggable={false} decoding="sync" className="size-full bg-white object-contain" />
       {leaf.key !== "cover" && (
         <span
           className={cx(

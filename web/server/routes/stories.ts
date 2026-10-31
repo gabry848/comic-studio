@@ -54,6 +54,7 @@ import {
   SHEET_VIEWS,
   sheetViewFile,
   type SheetView,
+  stalePages,
   productionSummary,
   QualityEnum,
   regeneratePanel,
@@ -105,6 +106,7 @@ stories.get("/:sid", async (c) => {
     spentUsd: await storySpend(story.id),
     production: productionSummary(story),
     outdated: outdatedOf(story),
+    stalePages: stalePages(story),
     exports: await listExports(story.id),
   });
 });

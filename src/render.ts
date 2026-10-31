@@ -2,7 +2,7 @@ import sharp, { type OverlayOptions } from "sharp";
 import { letterPanel } from "./lettering.js";
 import { layoutStory, panelsOfPage } from "./layout.js";
 import { selectedVersion } from "./prompts.js";
-import type { Page, Story } from "./schemas.js";
+import type { Page, Panel, Story } from "./schemas.js";
 import { readStoryFile, updateStory, writeStoryFile } from "./store.js";
 
 /**
@@ -20,6 +20,39 @@ export interface RenderOptions {
   lettering?: boolean;
   /** usa i thumbnail quando manca la vignetta finale */
   allowThumbs?: boolean;
+}
+
+/** L'immagine che la composizione monta per una vignetta: la versione scelta o, in mancanza, il thumbnail. */
+function panelImage(p: Panel, opts: RenderOptions) {
+  return selectedVersion(p) ?? (opts.allowThumbs !== false ? p.thumb : undefined);
+}
+
+/** Le immagini che una composizione della tavola userebbe adesso. */
+export function pageSources(story: Story, page: Page, opts: RenderOptions = {}): string[] {
+  if (page.useSheet && page.sheet) return [page.sheet.file];
+  return panelsOfPage(story, page.number).flatMap((p) => {
+    const v = page.slots[p.id] && panelImage(p, opts);
+    return v ? [v.file] : [];
+  });
+}
+
+/**
+ * Tavole composte con immagini diverse da quelle in uso adesso (vignette
+ * ridisegnate o scelte, tavola intera attivata o tolta): vanno ricomposte.
+ * Per le tavole composte prima che si registrassero le immagini si guarda
+ * solo se ce n'è qualcuna più recente della composizione.
+ */
+export function stalePages(story: Story): number[] {
+  return story.pages
+    .filter((page) => {
+      if (!page.rendered) return false;
+      const now = pageSources(story, page);
+      if (page.renderedFrom) return now.join("\n") !== page.renderedFrom.join("\n");
+      if (!page.renderedAt) return true;
+      const versions = page.useSheet && page.sheet ? [page.sheet] : panelsOfPage(story, page.number).map((p) => panelImage(p, {}));
+      return versions.some((v) => v && v.createdAt > page.renderedAt!);
+    })
+    .map((p) => p.number);
 }
 
 export async function renderPage(story: Story, page: Page, opts: RenderOptions = {}): Promise<Buffer> {
@@ -40,7 +73,7 @@ export async function renderPage(story: Story, page: Page, opts: RenderOptions =
     for (const p of panels) {
       const slot = page.slots[p.id];
       if (!slot) continue;
-      const v = selectedVersion(p) ?? (opts.allowThumbs !== false ? p.thumb : undefined);
+      const v = panelImage(p, opts);
       if (v) {
         const buf = await readStoryFile(story.id, v.file);
         composites.push({
@@ -109,13 +142,13 @@ export async function renderStory(storyId: string, pageNumbers?: number[], opts:
   const { story } = await updateStory(storyId, (s) => {
     if (s.pages.some((p) => Object.keys(p.slots).length === 0)) layoutStory(s);
   });
-  const results: { page: number; file: string }[] = [];
+  const results: { page: number; file: string; sources: string[] }[] = [];
   for (const page of story.pages) {
     if (pageNumbers && !pageNumbers.includes(page.number)) continue;
     const png = await renderPage(story, page, opts);
     const file = `pages/${page.number}/page.png`;
     await writeStoryFile(storyId, file, png);
-    results.push({ page: page.number, file });
+    results.push({ page: page.number, file, sources: pageSources(story, page, opts) });
   }
   await updateStory(storyId, (s) => {
     const now = new Date().toISOString();
@@ -124,8 +157,9 @@ export async function renderStory(storyId: string, pageNumbers?: number[], opts:
       if (p) {
         p.rendered = r.file;
         p.renderedAt = now;
+        p.renderedFrom = r.sources;
       }
     }
   });
-  return results;
+  return results.map(({ page, file }) => ({ page, file }));
 }

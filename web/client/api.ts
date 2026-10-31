@@ -29,8 +29,12 @@ export const get = <T,>(url: string) => api<T>("GET", url);
 export type ImageVariant = "figure";
 
 /** variant "figure" = figura frontale 4:5 ritagliata dalla model sheet. */
-export function storyImage(storyId: string, file: string, max = 512, variant?: ImageVariant): string {
-  return `/api/stories/${storyId}/image?file=${encodeURIComponent(file)}&max=${max}${variant ? `&variant=${variant}` : ""}`;
+/**
+ * Il server le serve come immutabili: per un file riscritto sul posto (la
+ * tavola composta, pages/N/page.png) passa `version`, che cambia l'URL.
+ */
+export function storyImage(storyId: string, file: string, max = 512, variant?: ImageVariant, version?: string): string {
+  return `/api/stories/${storyId}/image?file=${encodeURIComponent(file)}&max=${max}${variant ? `&variant=${variant}` : ""}${version ? `&v=${encodeURIComponent(version)}` : ""}`;
 }
 
 export function libraryImage(templateId: string, file: string, max = 512): string {
@@ -91,6 +95,8 @@ export interface StoryView {
   spentUsd: number;
   /** Immagini in uso disegnate prima di modifiche a stile, personaggi, ambienti o sceneggiatura */
   outdated: Outdated;
+  /** Tavole composte con immagini diverse da quelle in uso adesso: da ricomporre */
+  stalePages: number[];
   exports?: { file: string; bytes: number; at: string }[];
 }
 

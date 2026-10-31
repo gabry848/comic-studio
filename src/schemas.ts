@@ -347,6 +347,7 @@ export const Page = z.object({
   useSheet: z.boolean().default(false),
   rendered: z.string().optional().describe("PNG della tavola letterata"),
   renderedAt: z.string().optional(),
+  renderedFrom: z.array(z.string()).optional().describe("Immagini montate nell'ultima composizione (vignette o tavola intera)"),
 });
 export type Page = z.infer<typeof Page>;
 

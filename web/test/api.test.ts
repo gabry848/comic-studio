@@ -156,6 +156,37 @@ test("REST e agente: impatto prima di cambiare, va bene così, ridisegno e avvis
   assert.equal((await api("GET", `/stories/${sid}/outdated`)).items.length, 0);
 });
 
+test("lettura: le tavole con vignette ridisegnate o scelte dopo la composizione sono da ricomporre", async () => {
+  const pid = (await api("POST", "/projects", { name: "Ricomporre", brief: "" })).id;
+  const sid = (await api("POST", `/projects/${pid}/stories`, { request: "ricomporre" })).id;
+  await api("POST", `/stories/${sid}/style/preset`, { presetId: STYLE_PRESET });
+  await api("POST", `/stories/${sid}/script`, { pages: [{ panels: [{ description: "sea" }, { description: "boat" }] }, { panels: [{ description: "harbor" }] }] });
+  await api("POST", `/stories/${sid}/production`, {});
+  await core.waitForIdle(sid, 10_000);
+  await api("POST", `/stories/${sid}/render`, {});
+  let view = await api("GET", `/stories/${sid}`);
+  assert.deepEqual(view.stalePages, []);
+  assert.equal(view.story.pages[0].renderedFrom.length, 2);
+
+  const panel = view.story.panels.find((p: { page: number }) => p.page === 1);
+  const old = panel.versions.at(-1).id;
+  await api("POST", `/stories/${sid}/panels/${panel.id}/regenerate`, {});
+  await core.waitForIdle(sid, 10_000);
+  view = await api("GET", `/stories/${sid}`);
+  assert.deepEqual(view.stalePages, [1], "solo la tavola con la vignetta ridisegnata");
+
+  const before = view.story.pages[0].renderedAt;
+  const [r] = await api("POST", `/stories/${sid}/render`, { pages: [1] });
+  assert.equal(r.page, 1);
+  view = await api("GET", `/stories/${sid}`);
+  assert.deepEqual(view.stalePages, []);
+  assert.notEqual(view.story.pages[0].renderedAt, before, "la data della composizione cambia l'URL dell'immagine nel lettore");
+
+  // tornare alla versione di prima conta come immagine cambiata
+  await api("PATCH", `/stories/${sid}/panels/${panel.id}`, { selectedVersionId: old });
+  assert.deepEqual((await api("GET", `/stories/${sid}`)).stalePages, [1]);
+});
+
 test("modelli: il faux provider compare nell'elenco", async () => {
   const m = await api("GET", "/chats/models");
   assert.ok(m.providers.some((p: { provider: string }) => p.provider === "faux"));
