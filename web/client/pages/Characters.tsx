@@ -185,7 +185,7 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
 
   return (
     <div className="space-y-10">
-    <div className="grid gap-8 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+    <div className="grid gap-8 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)_auto]">
       <Portrait storyId={storyId} c={c} max={1000} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 dark:ring-zinc-800" />
 
       <aside className="space-y-5 text-sm">
@@ -261,6 +261,31 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
         </div>
         <ErrorNote error={run.error} />
       </aside>
+        {versions.length > 1 && (
+          <section className="md:col-span-2 xl:col-span-1">
+            <p className="text-xs tracking-wide text-zinc-400 uppercase">Versioni</p>
+            <p className="mb-2 text-[11px] text-zinc-500">tocca per sceglierla</p>
+            <div className="-m-1 flex gap-3 overflow-x-auto p-1 xl:max-h-[27.5rem] xl:flex-col xl:overflow-x-visible xl:overflow-y-auto">
+              {[...versions].reverse().map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  disabled={run.isPending}
+                  title={v.id === c.sheet.approvedId ? "Versione in uso" : "Usa questa versione per le vignette"}
+                  onClick={() => v.id !== c.sheet.approvedId && run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))}
+                  className={cx("w-24 shrink-0 overflow-hidden rounded-xl ring-2 transition xl:w-20", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
+                >
+                  <StoryImage storyId={storyId} file={v.file} max={300} variant={v.engine === "upload" ? undefined : "figure"} alt="" className="aspect-[4/5] w-full object-cover" />
+                  {v.refs.some((r) => r.includes("/uploads/")) && (
+                    <span className="block bg-zinc-50 px-1 py-0.5 text-center text-[10px] leading-tight text-zinc-500 dark:bg-zinc-900">
+                      dalle tue foto
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
     </div>
 
       <section>
@@ -308,31 +333,6 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
           </button>
         </div>
       </section>
-
-      {versions.length > 1 && (
-        <section>
-          <h2 className="mb-1 text-lg font-semibold">Versioni</h2>
-          <p className="mb-3 text-xs text-zinc-500">Tocca quella che preferisci: diventa il riferimento per le vignette.</p>
-          <div className="flex gap-3 overflow-x-auto pb-1">
-            {[...versions].reverse().map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                disabled={run.isPending}
-                onClick={() => v.id !== c.sheet.approvedId && run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))}
-                className={cx("w-24 shrink-0 overflow-hidden rounded-xl ring-2 transition", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
-              >
-                <StoryImage storyId={storyId} file={v.file} max={300} variant={v.engine === "upload" ? undefined : "figure"} alt="" className="aspect-[4/5] w-full object-cover" />
-                {v.refs.some((r) => r.includes("/uploads/")) && (
-                  <span className="block bg-zinc-50 py-0.5 text-center text-[10px] text-zinc-500 dark:bg-zinc-900">
-                    dalle tue foto
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
 
       {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}
     </div>
