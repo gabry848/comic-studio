@@ -27,6 +27,8 @@ export interface Job {
   n?: number;
   /** pagine: "none" | "model"; vignette: "code" | "model" (default da storia/config) */
   lettering?: "none" | "model" | "code";
+  /** personaggi e luoghi: approva subito la prima immagine generata */
+  autoApprove?: boolean;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
   error?: string;
   attempts: number;
@@ -316,6 +318,7 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
         const ch = s.characters.find((x) => x.id === c.id);
         if (!ch) return;
         ch.sheet.candidates.push(...versions);
+        if (job.autoApprove && versions[0]) ch.sheet.approvedId = versions[0].id;
         ch.sheet.status = ch.sheet.approvedId ? "approved" : "ready";
         ch.sheet.error = undefined;
         addLog(s, "studio", `Model sheet di ${ch.name}: ${versions.length} proposte`);
@@ -337,6 +340,7 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
         const loc = s.locations.find((x) => x.id === l.id);
         if (!loc) return;
         loc.image.candidates.push(...versions);
+        if (job.autoApprove && versions[0]) loc.image.approvedId = versions[0].id;
         loc.image.status = loc.image.approvedId ? "approved" : "ready";
         loc.image.error = undefined;
         addLog(s, "studio", `Luogo ${loc.name}: ${versions.length} proposte`);
@@ -394,6 +398,7 @@ export async function resumePending(): Promise<number> {
     model: w?.model,
     lettering: w?.lettering,
     n: w?.n ?? fallbackN,
+    autoApprove: w?.autoApprove,
   });
   for (const s of await listStories()) {
     const story = await loadStory(s.id).catch(() => undefined);

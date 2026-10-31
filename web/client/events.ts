@@ -38,3 +38,8 @@ export function useLiveEvents(): void {
     return () => es.close();
   }, [qc]);
 }
+
+/** Mette un testo nell'input della chat aperta (es. "Aggiungi un personaggio: "). */
+export function prefillChat(text: string): void {
+  window.dispatchEvent(new CustomEvent("chat:prefill", { detail: text }));
+}

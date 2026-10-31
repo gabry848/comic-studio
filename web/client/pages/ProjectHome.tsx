@@ -66,7 +66,9 @@ export function ProjectHome() {
         <ErrorNote error={create.error} />
       </section>
       <div className="min-h-0">
-        <ChatPanel ctx={{ projectId: pid, section: "general" }} variant="full" title="Chat generale · regista" initialPrompt={firstPrompt.current} />
+        <div className="h-full rounded-2xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+          <ChatPanel ctx={{ projectId: pid, section: "general" }} variant="page" initialPrompt={firstPrompt.current} />
+        </div>
       </div>
     </div>
   );

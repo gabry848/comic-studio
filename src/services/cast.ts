@@ -70,6 +70,8 @@ export interface DesignOptions {
   engine?: EngineId;
   quality?: Quality;
   model?: string;
+  /** approva subito la prima immagine generata (modifiche fatte dalla chat) */
+  autoApprove?: boolean;
 }
 
 /**
@@ -95,13 +97,13 @@ export async function generateDesign(storyId: string, opts: DesignOptions = {}) 
     if (missingVisual) throw new Error(`Il personaggio ${missingVisual.name} non ha una descrizione visiva`);
     for (const c of chars) {
       c.sheet.status = "queued";
-      c.sheet.queuedWith = { engine, quality, model: opts.model, n: variants };
+      c.sheet.queuedWith = { engine, quality, model: opts.model, n: variants, autoApprove: opts.autoApprove };
       jobs.push({ kind: "character", targetId: c.id, n: variants });
       queued.push(`personaggio ${c.name}`);
     }
     for (const l of locs) {
       l.image.status = "queued";
-      l.image.queuedWith = { engine, quality, model: opts.model, n: 1 };
+      l.image.queuedWith = { engine, quality, model: opts.model, n: 1, autoApprove: opts.autoApprove };
       jobs.push({ kind: "location", targetId: l.id, n: 1 });
       queued.push(`luogo ${l.name}`);
     }
@@ -110,7 +112,7 @@ export async function generateDesign(storyId: string, opts: DesignOptions = {}) 
       addLog(s, "character-designer", `In coda: ${queued.join(", ")}`);
     }
   });
-  for (const j of jobs) enqueue({ storyId, ...j, engine, quality, model: opts.model });
+  for (const j of jobs) enqueue({ storyId, ...j, engine, quality, model: opts.model, autoApprove: opts.autoApprove });
   return { queued, engine, quality };
 }
 

@@ -77,7 +77,7 @@ function info(m: Model<any>): ModelInfo {
     name: m.name ?? m.id,
     reasoning: Boolean(m.reasoning),
     vision: m.input.includes("image"),
-    thinkingLevels: m.reasoning ? ["off", ...getSupportedThinkingLevels(m)] : ["off"],
+    thinkingLevels: m.reasoning ? [...new Set(["off", ...getSupportedThinkingLevels(m)])] : ["off"],
   };
 }
 

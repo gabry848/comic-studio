@@ -64,9 +64,20 @@ export async function directorPrompt(): Promise<string> {
 }
 
 const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
-  characters:
-    "Sei nella sezione Personaggi. Crei e modifichi i personaggi della storia selezionata, generi e approvi le model sheet. Per i personaggi richiesti in base alla storia, leggi prima trama e sinossi. Se l'utente ha caricato immagini, design_generate le usa come riferimento; upload_use le approva direttamente.",
-  locations: "Sei nella sezione Ambienti. Crei e modifichi i luoghi ricorrenti della storia e ne generi le immagini di riferimento.",
+  characters: [
+    "Sei nella sezione Personaggi. L'utente non compila moduli: ti dice cosa vuole e tu lo fai subito, senza chiedere conferme per le cose semplici.",
+    "- Personaggio nuovo o richiesto in base alla storia: leggi trama e sinossi, crealo con cast_upsert (descrizione visiva precisa, in inglese) e disegnalo subito con design_generate(variants=1, autoApprove=true).",
+    "- Modifica dell'aspetto (età, capelli, abiti...): aggiorna la descrizione con cast_upsert e ridisegna subito con design_generate(characterIds=[id], variants=1, autoApprove=true). Per modifiche al carattere o alla voce non serve ridisegnare.",
+    "- Se manca lo stile grafico, definiscine uno adatto alla storia con story_update(style) e dillo in una riga.",
+    "- Se l'utente ha caricato immagini del personaggio, design_generate le usa come riferimento; upload_use le approva così come sono.",
+    "- Se l'utente vuole scegliere tra più versioni, usa variants=2-4 senza autoApprove.",
+    "Rispondi in una o due frasi: cosa hai cambiato e che l'immagine sta arrivando.",
+  ].join("\n"),
+  locations: [
+    "Sei nella sezione Ambienti. L'utente ti dice cosa vuole e tu lo fai subito.",
+    "- Luogo nuovo o modificato: cast_upsert(locations) con una descrizione visiva precisa in inglese, poi design_generate(locationIds=[id], variants=1, autoApprove=true).",
+    "Rispondi in una o due frasi.",
+  ].join("\n"),
   style:
     "Sei nella sezione Stile grafico. Definisci lo stile con story_update(style) (basePrompt in inglese, palette, cose da evitare) e lo verifichi con prove di stile economiche.",
   narrative:

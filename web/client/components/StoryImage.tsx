@@ -3,7 +3,7 @@ import { storyImage } from "../api";
 import { cx } from "./ui";
 
 /** Immagine della storia servita ridotta dal server; segnaposto finché non c'è. */
-export function StoryImage({ storyId, file, max = 512, alt, className }: { storyId: string; file?: string; max?: number; alt: string; className?: string }) {
+export function StoryImage({ storyId, file, max = 512, alt, className, variant }: { storyId: string; file?: string; max?: number; alt: string; className?: string; variant?: "figure" }) {
   const [broken, setBroken] = useState(false);
   if (!file || broken) {
     return (
@@ -12,5 +12,5 @@ export function StoryImage({ storyId, file, max = 512, alt, className }: { story
       </div>
     );
   }
-  return <img src={storyImage(storyId, file, max)} alt={alt} loading="lazy" onError={() => setBroken(true)} className={cx("object-contain", className)} />;
+  return <img src={storyImage(storyId, file, max, variant)} alt={alt} loading="lazy" onError={() => setBroken(true)} className={cx("object-contain", className)} />;
 }

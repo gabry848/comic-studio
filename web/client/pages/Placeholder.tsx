@@ -12,7 +12,7 @@ export function Placeholder() {
   return (
     <SectionLayout
       title={label.charAt(0).toUpperCase() + label.slice(1)}
-      chat={pid && sid && section ? <ChatPanel ctx={{ projectId: pid, storyId: sid, section: section as ChatSection }} variant="dock" title={`Chat · ${label}`} /> : null}
+      chat={pid && sid && section ? <ChatPanel ctx={{ projectId: pid, storyId: sid, section: section as ChatSection }} variant="float" /> : null}
     >
       <Empty title="Questa schermata arriva dopo la revisione del prototipo">
         Per ora c'è la schermata Personaggi. {pid && sid ? "La chat qui sotto lavora già su questa sezione." : ""}

@@ -17,8 +17,9 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
 
 export const get = <T,>(url: string) => api<T>("GET", url);
 
-export function storyImage(storyId: string, file: string, max = 512): string {
-  return `/api/stories/${storyId}/image?file=${encodeURIComponent(file)}&max=${max}`;
+/** variant "figure": la figura frontale ritagliata da una model sheet. */
+export function storyImage(storyId: string, file: string, max = 512, variant?: "figure"): string {
+  return `/api/stories/${storyId}/image?file=${encodeURIComponent(file)}&max=${max}${variant ? `&variant=${variant}` : ""}`;
 }
 
 export function libraryImage(templateId: string, file: string, max = 512): string {

@@ -55,6 +55,57 @@ export async function previewFile(storyId: string, file: string, maxSide = 512):
   return cache;
 }
 
+/**
+ * Figura intera di un personaggio ritagliata dalla sua model sheet: la vista
+ * frontale è la prima in alto a sinistra (vedi characterSheetPrompt). Il taglio
+ * in basso cade sulla prima riga vuota sotto la figura, prima dei primi piani;
+ * poi la figura viene centrata su sfondo uguale a quello della sheet, in 4:5.
+ */
+export async function figureFile(storyId: string, file: string, maxSide = 600): Promise<string> {
+  const src = storyFile(storyId, file);
+  const cache = storyFile(storyId, `cache/figure-${maxSide}/${file.replace(/[\\/]/g, "__")}.jpg`);
+  const srcStat = await fs.stat(src);
+  if (existsSync(cache) && (await fs.stat(cache)).mtimeMs >= srcStat.mtimeMs) return cache;
+
+  const { width = 0, height = 0 } = await sharp(src).metadata();
+  const colW = Math.round(width * 0.27);
+  const { data, info } = await sharp(src).extract({ left: 0, top: 0, width: colW, height }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const px = (x: number, y: number) => (y * info.width + x) * info.channels;
+  const bg = [data[px(2, 2)]!, data[px(2, 2) + 1]!, data[px(2, 2) + 2]!];
+  const inked = (y: number) => {
+    let n = 0;
+    for (let x = 0; x < info.width; x += 2) {
+      const i = px(x, y);
+      if (Math.abs(data[i]! - bg[0]!) + Math.abs(data[i + 1]! - bg[1]!) + Math.abs(data[i + 2]! - bg[2]!) > 45) n++;
+    }
+    return n;
+  };
+  let cut = Math.round(height * 0.7);
+  for (let y = Math.round(height * 0.4); y < Math.round(height * 0.85); y++) {
+    if (inked(y) === 0) {
+      cut = y;
+      break;
+    }
+  }
+  const background = { r: bg[0]!, g: bg[1]!, b: bg[2]! };
+  const region = await sharp(src).extract({ left: 0, top: 0, width: colW, height: cut }).toBuffer();
+  const fig = await sharp(region).trim({ background, threshold: 18 }).toBuffer({ resolveWithObject: true });
+  const w = fig.info.width;
+  const h = fig.info.height;
+  const H = Math.round(h * 1.12);
+  const W = Math.max(Math.round(H * 0.8), w + 24);
+  const top = Math.round((H - h) / 2);
+  const left = Math.round((W - w) / 2);
+  const padded = await sharp(fig.data).extend({ top, bottom: H - h - top, left, right: W - w - left, background }).toBuffer();
+  const out = await sharp(padded)
+    .resize({ width: Math.round(maxSide * 0.8), height: maxSide, fit: "cover" })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+  await fs.mkdir(path.dirname(cache), { recursive: true });
+  await fs.writeFile(cache, out);
+  return cache;
+}
+
 /** Anteprima JPEG come data URL, con cache su disco. */
 export async function previewDataUrl(storyId: string, file: string, maxSide = 512): Promise<string> {
   const buf = await fs.readFile(await previewFile(storyId, file, maxSide));

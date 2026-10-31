@@ -71,6 +71,7 @@ export const QueuedWith = z.object({
   model: z.string().optional(),
   lettering: z.enum(["none", "model", "code"]).optional(),
   n: z.number().int().optional(),
+  autoApprove: z.boolean().optional().describe("Approva subito la prima immagine generata"),
 });
 export type QueuedWith = z.infer<typeof QueuedWith>;
 

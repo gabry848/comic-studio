@@ -1,12 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { api, get, type ChatMeta, type ChatSection, type ChatView, type ModelsResponse, type UiMessage, type UiToolCall } from "../api";
 import { onChatEvent } from "../events";
-import { Button, cx, Spinner } from "./ui";
+import { cx } from "./ui";
 
 /**
- * Chat con l'agent. "dock" = pannello in fondo a una sezione (chat contestuale),
- * "full" = colonna intera (chat generale del progetto).
+ * Chat con l'agent. "float" = input fluttuante in fondo a una sezione, con la
+ * risposta sopra e lo storico a richiesta; "page" = conversazione a tutta
+ * colonna (chat generale del progetto). L'agent esegue le modifiche da solo.
  */
 
 export interface ChatContext {
@@ -27,14 +30,68 @@ interface Live {
 const EMPTY_LIVE: Live = { stream: "", tools: {} };
 
 const PLACEHOLDER: Partial<Record<ChatSection, string>> = {
-  general: "Scrivi cosa vuoi fare: «un fumetto di 4 tavole su un faro che si riaccende»…",
-  characters: "Es. «crea i personaggi della storia» oppure «rendi Lia più grande di età»",
-  locations: "Es. «crea il porto e il faro come luoghi ricorrenti»",
-  style: "Es. «stile ligne claire, colori pastello, prova con una scena al porto»",
-  narrative: "Es. «voce narrante in prima persona, ironica; scrivi una prova»",
+  general: "Dimmi cosa vuoi fare: «un fumetto di 4 tavole su un faro che si riaccende»",
+  characters: "Es. «crea i personaggi della storia» o «Lia ha i capelli lunghi»",
+  locations: "Es. «aggiungi il porto al tramonto»",
+  style: "Es. «ligne claire, colori pastello»",
+  narrative: "Es. «voce narrante ironica in prima persona»",
 };
 
-export function ChatPanel({ ctx, variant, title, initialPrompt }: { ctx: ChatContext; variant: "dock" | "full"; title: string; initialPrompt?: string }) {
+/** Cosa sta facendo l'agent, detto in modo umano. */
+const ACTIVITY: Record<string, string> = {
+  story_get: "Leggo la storia",
+  story_list: "Guardo le storie",
+  story_update: "Aggiorno la storia",
+  story_create: "Creo la storia",
+  cast_upsert: "Aggiorno i personaggi",
+  cast_remove: "Tolgo dal cast",
+  design_generate: "Preparo le immagini",
+  design_approve: "Scelgo l'immagine",
+  upload_use: "Uso la tua immagine",
+  style_samples_generate: "Disegno una prova di stile",
+  style_sample_approve: "Fisso lo stile",
+  narrative_style_set: "Aggiorno lo stile narrativo",
+  narrative_test_save: "Scrivo una prova",
+  narrative_test_analysis: "Analizzo la prova",
+  pitches_add: "Scrivo i soggetti",
+  pitches_review: "Valuto i soggetti",
+  pitch_select: "Scelgo il soggetto",
+  script_save: "Scrivo la sceneggiatura",
+  panel_update: "Modifico la vignetta",
+  layout_templates: "Guardo le impaginazioni",
+  layout_apply: "Impagino",
+  thumbnails_generate: "Disegno le bozze",
+  production_start: "Avvio la produzione",
+  production_status: "Seguo la produzione",
+  production_cancel: "Fermo la produzione",
+  panel_regenerate: "Ridisegno la vignetta",
+  panel_review: "Controllo la vignetta",
+  image_view: "Guardo l'immagine",
+  page_sheet_generate: "Disegno la tavola intera",
+  page_sheet_use: "Imposto la tavola",
+  pages_render: "Compongo le tavole",
+  story_export: "Esporto il fumetto",
+  budget_status: "Controllo il budget",
+  library_list: "Guardo la libreria",
+  library_publish: "Pubblico nella libreria",
+  library_use: "Prendo dalla libreria",
+  library_update: "Aggiorno dal template",
+  gate: "Ti chiedo una decisione",
+  delegate: "Passo il lavoro a un collaboratore",
+};
+
+const ROLE: Record<string, string> = {
+  "pitch-writer": "Soggettista",
+  "pitch-critic": "Critico",
+  screenwriter: "Sceneggiatore",
+  "page-director": "Impaginatore",
+  "character-designer": "Character designer",
+  "panel-qa": "Controllo qualità",
+};
+
+const activity = (t: UiToolCall) => `${t.role ? `${ROLE[t.role] ?? t.role}: ` : ""}${ACTIVITY[t.name] ?? t.label}`;
+
+export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string }) {
   const qc = useQueryClient();
   const key = ["chat", ctx.projectId, ctx.section === "general" ? "" : (ctx.storyId ?? ""), ctx.section];
   const chat = useQuery({
@@ -42,26 +99,16 @@ export function ChatPanel({ ctx, variant, title, initialPrompt }: { ctx: ChatCon
     queryFn: () => api<ChatView>("POST", "/chats", { projectId: ctx.projectId, storyId: ctx.storyId, section: ctx.section, reuse: true }),
     staleTime: Infinity,
   });
-  const models = useQuery({ queryKey: ["models"], queryFn: () => get<ModelsResponse>("/chats/models"), staleTime: 60_000 });
-  const [open, setOpen] = useState(variant === "full");
   const [live, setLive] = useState<Live>(EMPTY_LIVE);
   const [running, setRunning] = useState(false);
   const [text, setText] = useState("");
   const [sendError, setSendError] = useState<string>();
-  const listRef = useRef<HTMLDivElement>(null);
+  const [history, setHistory] = useState(variant === "page");
+  const [hiddenReplyAt, setHiddenReplyAt] = useState(0);
   const view = chat.data;
   const chatId = view?.meta.id;
 
   useEffect(() => setRunning(Boolean(view?.running)), [view?.running]);
-
-  // primo messaggio scritto alla creazione del progetto: parte da solo, una volta
-  const sentInitial = useRef(false);
-  useEffect(() => {
-    if (!initialPrompt || sentInitial.current || !view || view.transcript.length > 0 || view.running) return;
-    sentInitial.current = true;
-    void send(initialPrompt);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialPrompt, view]);
 
   const patchView = (fn: (v: ChatView) => ChatView) => qc.setQueryData<ChatView>(key, (v) => (v ? fn(v) : v));
 
@@ -113,9 +160,14 @@ export function ChatPanel({ ctx, variant, title, initialPrompt }: { ctx: ChatCon
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId]);
 
+  // primo messaggio scritto alla creazione del progetto: parte da solo, una volta
+  const sentInitial = useRef(false);
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-  }, [view?.transcript.length, live.stream, Object.keys(live.tools).length, open]);
+    if (!initialPrompt || sentInitial.current || !view || view.transcript.length > 0 || view.running) return;
+    sentInitial.current = true;
+    void send(initialPrompt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPrompt, view]);
 
   async function send(preset?: string) {
     const t = (preset ?? text).trim();
@@ -128,6 +180,7 @@ export function ChatPanel({ ctx, variant, title, initialPrompt }: { ctx: ChatCon
       } else {
         patchView((v) => ({ ...v, meta: { ...v.meta, pendingGate: undefined }, transcript: [...v.transcript, { role: "user", text: t, tools: [], at: Date.now() }] }));
         setRunning(true);
+        setHiddenReplyAt(0);
         await api("POST", `/chats/${chatId}/messages`, {
           text: t,
           view: { storyId: ctx.storyId, section: ctx.section, entityKind: ctx.entityKind, entityId: ctx.entityId },
@@ -152,183 +205,325 @@ export function ChatPanel({ ctx, variant, title, initialPrompt }: { ctx: ChatCon
     setLive(EMPTY_LIVE);
   }
 
-  // tool non ancora in un messaggio della conversazione: quelli dei sub-agent
   const inTranscript = new Set(view?.transcript.flatMap((m) => m.tools.map((t) => t.id)) ?? []);
-  const orphanTools = Object.values(live.tools).filter((t) => !inTranscript.has(t.id));
+  const liveTools = Object.values(live.tools);
+  const current = [...liveTools].reverse().find((t) => t.running);
+  const status = running ? (current ? activity(current) : live.stream ? "Scrivo la risposta" : "Ci penso") : undefined;
+  const transcript = view?.transcript ?? [];
+  const lastUser = [...transcript].reverse().find((m) => m.role === "user");
+  const lastReply = transcript.at(-1)?.role === "assistant" ? transcript.at(-1) : undefined;
+  const subTools = liveTools.filter((t) => !inTranscript.has(t.id));
 
-  const modelInfo = useMemo(
-    () => models.data?.providers.flatMap((p) => p.models).find((m) => m.ref === view?.meta.model),
-    [models.data, view?.meta.model],
+  const composer = (
+    <Composer
+      text={text}
+      setText={setText}
+      onSend={() => void send()}
+      running={running}
+      status={status}
+      placeholder={running ? "Aggiungi un'indicazione mentre lavora…" : (PLACEHOLDER[ctx.section] ?? "Dimmi cosa cambiare")}
+      onStop={() => chatId && void api("POST", `/chats/${chatId}/abort`)}
+      historyCount={variant === "float" ? transcript.length : undefined}
+      historyOpen={history}
+      onToggleHistory={() => setHistory((h) => !h)}
+      meta={view?.meta}
+      onPatch={patch}
+      onNewChat={() => void newChat()}
+      disabled={!chatId}
+    />
   );
 
-  const header = (
-    <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-      <button type="button" onClick={() => variant === "dock" && setOpen((o) => !o)} className="mr-auto flex items-center gap-2 text-sm font-semibold">
-        {variant === "dock" && <span className={cx("transition", open ? "rotate-90" : "")}>▸</span>}
-        {title}
-        {running && <Spinner className="text-accent" />}
-        {view?.meta.pendingGate && <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-white">aspetta te</span>}
-      </button>
-      {view && (open || variant === "full") && (
-        <>
-          <ModeSwitch autonomous={view.meta.autonomous} onChange={(autonomous) => void patch({ autonomous })} />
-          <select
-            aria-label="Modello"
-            value={view.meta.model}
-            onChange={(e) => void patch({ model: e.target.value })}
-            className="h-7 max-w-52 rounded-md bg-white px-1.5 text-xs ring-1 ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700"
-          >
-            {models.data?.providers.map((p) => (
-              <optgroup key={p.provider} label={p.configured ? p.provider : `${p.provider} (manca la chiave)`}>
-                {p.configured && p.models.map((m) => <option key={m.ref} value={m.ref}>{m.name}</option>)}
-              </optgroup>
-            ))}
-            {!models.data && <option value={view.meta.model}>{view.meta.model}</option>}
-          </select>
-          <select
-            aria-label="Effort"
-            value={view.meta.effort}
-            onChange={(e) => void patch({ effort: e.target.value })}
-            disabled={!modelInfo?.reasoning}
-            className="h-7 rounded-md bg-white px-1.5 text-xs ring-1 ring-zinc-300 disabled:opacity-50 dark:bg-zinc-900 dark:ring-zinc-700"
-          >
-            {(modelInfo?.thinkingLevels ?? [view.meta.effort]).map((l) => (
-              <option key={l} value={l}>
-                effort {l}
-              </option>
-            ))}
-          </select>
-          <Button size="sm" variant="ghost" onClick={() => void newChat()} title="Nuova conversazione">
-            Nuova
-          </Button>
-          {running && (
-            <Button size="sm" variant="danger" onClick={() => chatId && void api("POST", `/chats/${chatId}/abort`)}>
-              Ferma
-            </Button>
-          )}
-        </>
-      )}
-    </div>
-  );
-
-  const body = (
+  const notes = (
     <>
-      <div ref={listRef} className={cx("flex-1 space-y-3 overflow-y-auto px-3 py-3", variant === "dock" && "max-h-[38vh] min-h-40")}>
-        {chat.isLoading && <p className="text-sm text-zinc-500">Apro la chat…</p>}
-        {chat.error && <p className="text-sm text-red-600">{(chat.error as Error).message}</p>}
-        {view?.transcript.length === 0 && !running && <p className="text-sm text-zinc-500">{PLACEHOLDER[ctx.section] ?? "Chiedi all'agent di lavorare su questa sezione."}</p>}
-        {view?.transcript.map((m, i) => <Message key={i} m={m} live={live.tools} />)}
-        {running && (live.stream || orphanTools.length > 0) && (
-          <Message m={{ role: "assistant", text: live.stream, tools: orphanTools, at: Date.now() }} live={live.tools} streaming />
-        )}
-        {running && !live.stream && !Object.values(live.tools).some((t) => t.running) && (
-          <p className="flex items-center gap-2 text-xs text-zinc-500">
-            <Spinner /> sta pensando…
-          </p>
-        )}
-        {live.error && <p className="text-sm text-red-600">{live.error}</p>}
-        {view?.meta.pendingGate && !running && (
-          <div className="rounded-xl bg-accent-soft p-3 text-sm dark:bg-orange-950">
-            <p className="font-medium text-accent">L'agent aspetta la tua decisione</p>
-            <p className="mt-1">{view.meta.pendingGate.message}</p>
-            <p className="mt-1 text-xs text-zinc-500">Decidi nella sezione o rispondi qui sotto.</p>
-          </div>
-        )}
-      </div>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send();
-        }}
-        className="flex items-end gap-2 border-t border-zinc-200 p-2 dark:border-zinc-800"
-      >
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          rows={variant === "full" ? 3 : 2}
-          placeholder={running ? "Scrivi per correggerlo mentre lavora…" : (PLACEHOLDER[ctx.section] ?? "Scrivi all'agent…")}
-          className="min-h-10 flex-1 resize-none rounded-lg bg-white px-3 py-2 text-sm ring-1 ring-zinc-300 outline-none focus:ring-2 focus:ring-accent dark:bg-zinc-900 dark:ring-zinc-700"
-        />
-        <Button type="submit" variant="primary" disabled={!text.trim() || !chatId}>
-          {running ? "Correggi" : "Invia"}
-        </Button>
-      </form>
-      {sendError && <p className="px-3 pb-2 text-xs text-red-600">{sendError}</p>}
+      {chat.error && <Note tone="bad">{(chat.error as Error).message}</Note>}
+      {live.error && <Note tone="bad">{live.error}</Note>}
+      {sendError && <Note tone="bad">{sendError}</Note>}
+      {view?.meta.pendingGate && !running && (
+        <Note tone="accent">
+          <span className="font-medium">Aspetto la tua decisione.</span> {view.meta.pendingGate.message}
+        </Note>
+      )}
     </>
   );
 
-  if (variant === "full") {
+  if (variant === "page") {
     return (
-      <section className="flex h-full min-h-0 flex-col rounded-xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-        {header}
-        {body}
+      <section className="flex h-full min-h-0 flex-col">
+        <Conversation messages={transcript} live={live} running={running} subTools={subTools} empty={PLACEHOLDER.general!} className="flex-1" />
+        <div className="mx-auto w-full max-w-3xl space-y-2 px-4 pt-2 pb-4">
+          {notes}
+          {composer}
+        </div>
       </section>
     );
   }
-  return (
-    <section className="border-t border-zinc-200 bg-white/95 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
-      {header}
-      {open && <div className="flex flex-col">{body}</div>}
-    </section>
-  );
-}
 
-function ModeSwitch({ autonomous, onChange }: { autonomous: boolean; onChange: (v: boolean) => void }) {
+  const showReply = !history && (running ? Boolean(live.stream) : Boolean(lastReply && lastReply.at > hiddenReplyAt));
   return (
-    <div className="flex h-7 items-center rounded-md bg-zinc-100 p-0.5 text-xs dark:bg-zinc-800" role="group" aria-label="Modalità">
-      {[
-        { v: false, label: "Per parti" },
-        { v: true, label: "Autonoma" },
-      ].map((o) => (
-        <button
-          key={o.label}
-          type="button"
-          onClick={() => onChange(o.v)}
-          className={cx("h-6 rounded px-2", autonomous === o.v ? "bg-white font-medium shadow-sm dark:bg-zinc-700" : "text-zinc-500")}
-        >
-          {o.label}
-        </button>
-      ))}
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-4">
+      <div className="pointer-events-auto w-full max-w-2xl space-y-2">
+        {history && (
+          <div className="rounded-2xl bg-white/95 shadow-xl ring-1 ring-zinc-200 backdrop-blur dark:bg-zinc-900/95 dark:ring-zinc-800">
+            <Conversation messages={transcript} live={live} running={running} subTools={subTools} empty="Ancora nessun messaggio." className="max-h-[50vh]" />
+          </div>
+        )}
+        {showReply && (
+          <div className="relative rounded-2xl bg-white/95 px-4 py-3 shadow-xl ring-1 ring-zinc-200 backdrop-blur dark:bg-zinc-900/95 dark:ring-zinc-800">
+            {lastUser && <p className="mb-1 truncate pr-6 text-xs text-zinc-400">Tu: {lastUser.text}</p>}
+            <div className="max-h-44 overflow-y-auto pr-6 text-sm">
+              <Prose text={running ? live.stream : (lastReply?.text ?? "")} />
+            </div>
+            {!running && (
+              <button type="button" aria-label="Nascondi" onClick={() => setHiddenReplyAt(Date.now())} className="absolute top-2 right-2 rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-ink dark:hover:bg-zinc-800">
+                <Icon d="M6 6l12 12M18 6L6 18" />
+              </button>
+            )}
+          </div>
+        )}
+        {notes}
+        {composer}
+      </div>
     </div>
   );
 }
 
-function Message({ m, live, streaming }: { m: UiMessage; live: Record<string, UiToolCall>; streaming?: boolean }) {
-  if (m.role === "user") {
-    return (
-      <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-ink px-3 py-2 text-sm whitespace-pre-wrap text-white dark:bg-zinc-700">{m.text}</div>
-    );
-  }
+function Composer(p: {
+  text: string;
+  setText: (t: string) => void;
+  onSend: () => void;
+  running: boolean;
+  status?: string;
+  placeholder: string;
+  onStop: () => void;
+  historyCount?: number;
+  historyOpen: boolean;
+  onToggleHistory: () => void;
+  meta?: ChatMeta;
+  onPatch: (p: Partial<Pick<ChatMeta, "autonomous" | "model" | "effort">>) => void;
+  onNewChat: () => void;
+  disabled: boolean;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const [menu, setMenu] = useState(false);
+  const { setText } = p;
+  useEffect(() => {
+    const onPrefill = (e: Event) => {
+      setText((e as CustomEvent<string>).detail);
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        el?.focus();
+        el?.setSelectionRange(el.value.length, el.value.length);
+      });
+    };
+    window.addEventListener("chat:prefill", onPrefill);
+    return () => window.removeEventListener("chat:prefill", onPrefill);
+  }, [setText]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [p.text]);
+
   return (
-    <div className="max-w-[92%] space-y-1.5">
-      {m.tools.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {m.tools.map((base) => ({ ...base, ...live[base.id] })).map((t) => (
-            <span
-              key={t.id}
-              title={t.text}
-              className={cx(
-                "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px]",
-                t.isError ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300",
-              )}
-            >
-              {t.running ? <Spinner /> : t.isError ? "✕" : "✓"}
-              {t.role && <span className="text-zinc-400">{t.role} ·</span>}
-              {t.label}
-            </span>
-          ))}
+    <div className="relative rounded-2xl bg-white shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700">
+      {p.status && (
+        <div className="flex items-center gap-2 border-b border-zinc-100 px-4 py-2 text-xs text-zinc-500 dark:border-zinc-800">
+          <span className="relative flex size-2">
+            <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
+            <span className="relative inline-flex size-2 rounded-full bg-accent" />
+          </span>
+          <span className="truncate">{p.status}…</span>
+          <button type="button" onClick={p.onStop} className="ml-auto rounded-md px-2 py-0.5 font-medium text-zinc-500 hover:bg-zinc-100 hover:text-ink dark:hover:bg-zinc-800">
+            Ferma
+          </button>
         </div>
       )}
-      {m.text && (
-        <div className={cx("rounded-2xl rounded-bl-sm bg-zinc-100 px-3 py-2 text-sm whitespace-pre-wrap dark:bg-zinc-800", streaming && "opacity-90")}>{m.text}</div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          p.onSend();
+        }}
+        className="flex items-end gap-1 p-2"
+      >
+        {p.historyCount !== undefined && (
+          <IconButton label={p.historyOpen ? "Nascondi la conversazione" : "Mostra la conversazione"} active={p.historyOpen} onClick={p.onToggleHistory}>
+            <Icon d="M4 5h16v11H8l-4 4z" />
+          </IconButton>
+        )}
+        <textarea
+          ref={ref}
+          rows={1}
+          value={p.text}
+          onChange={(e) => p.setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              p.onSend();
+            }
+          }}
+          placeholder={p.placeholder}
+          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-zinc-400"
+        />
+        <IconButton label="Impostazioni della chat" active={menu} onClick={() => setMenu((m) => !m)}>
+          <Icon d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6" />
+        </IconButton>
+        <button
+          type="submit"
+          aria-label={p.running ? "Invia l'indicazione" : "Invia"}
+          disabled={!p.text.trim() || p.disabled}
+          className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white transition hover:brightness-110 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
+        >
+          <Icon d="M12 19V5M5 12l7-7 7 7" />
+        </button>
+      </form>
+      {menu && p.meta && <ChatMenu meta={p.meta} onPatch={p.onPatch} onNewChat={() => (p.onNewChat(), setMenu(false))} onClose={() => setMenu(false)} />}
+    </div>
+  );
+}
+
+function ChatMenu({ meta, onPatch, onNewChat, onClose }: { meta: ChatMeta; onPatch: (p: Partial<Pick<ChatMeta, "autonomous" | "model" | "effort">>) => void; onNewChat: () => void; onClose: () => void }) {
+  const models = useQuery({ queryKey: ["models"], queryFn: () => get<ModelsResponse>("/chats/models"), staleTime: 60_000 });
+  const info = useMemo(() => models.data?.providers.flatMap((p) => p.models).find((m) => m.ref === meta.model), [models.data, meta.model]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const select = "h-8 w-full rounded-lg bg-zinc-50 px-2 text-sm ring-1 ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-700";
+  return (
+    <div className="absolute right-2 bottom-full mb-2 w-72 space-y-3 rounded-xl bg-white p-3 text-sm shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700">
+      <div>
+        <p className="mb-1 text-xs text-zinc-500">Come lavora</p>
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-800">
+          {[
+            { v: false, label: "Per parti", hint: "si ferma ai passaggi chiave" },
+            { v: true, label: "Da solo", hint: "fa tutto senza chiedere" },
+          ].map((o) => (
+            <button
+              key={o.label}
+              type="button"
+              title={o.hint}
+              onClick={() => onPatch({ autonomous: o.v })}
+              className={cx("rounded-md px-2 py-1 text-xs", meta.autonomous === o.v ? "bg-white font-medium shadow-sm dark:bg-zinc-700" : "text-zinc-500")}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="block">
+        <span className="mb-1 block text-xs text-zinc-500">Modello</span>
+        <select value={meta.model} onChange={(e) => onPatch({ model: e.target.value })} className={select}>
+          {models.data?.providers
+            .filter((p) => p.configured)
+            .map((p) => (
+              <optgroup key={p.provider} label={p.provider}>
+                {p.models.map((m) => (
+                  <option key={m.ref} value={m.ref}>
+                    {m.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          {!models.data && <option value={meta.model}>{meta.model}</option>}
+        </select>
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs text-zinc-500">Ragionamento</span>
+        <select value={meta.effort} disabled={!info?.reasoning} onChange={(e) => onPatch({ effort: e.target.value })} className={cx(select, "disabled:opacity-50")}>
+          {(info?.thinkingLevels ?? [meta.effort]).map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" onClick={onNewChat} className="w-full rounded-lg px-2 py-1.5 text-left text-xs text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800">
+        Nuova conversazione
+      </button>
+    </div>
+  );
+}
+
+function Conversation({ messages, live, running, subTools, empty, className }: { messages: UiMessage[]; live: Live; running: boolean; subTools: UiToolCall[]; empty: string; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollTo({ top: ref.current.scrollHeight });
+  }, [messages.length, live.stream, subTools.length]);
+  return (
+    <div ref={ref} className={cx("overflow-y-auto", className)}>
+      <div className="mx-auto max-w-3xl space-y-4 px-4 py-4">
+        {messages.length === 0 && !running && <p className="py-8 text-center text-sm text-zinc-400">{empty}</p>}
+        {messages.map((m, i) => (
+          <Message key={i} m={m} live={live.tools} />
+        ))}
+        {running && live.stream && <Prose text={live.stream} />}
+        {running && subTools.length > 0 && <p className="text-xs text-zinc-400">{subTools.map(activity).join(" · ")}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Message({ m, live }: { m: UiMessage; live: Record<string, UiToolCall> }) {
+  if (m.role === "user") {
+    return <div className="ml-auto w-fit max-w-[85%] rounded-2xl bg-zinc-100 px-3.5 py-2 text-sm whitespace-pre-wrap dark:bg-zinc-800">{m.text}</div>;
+  }
+  const tools = m.tools.map((t) => ({ ...t, ...live[t.id] }));
+  const failed = tools.filter((t) => t.isError);
+  return (
+    <div className="space-y-1">
+      {m.text && <Prose text={m.text} />}
+      {tools.length > 0 && (
+        <p className="text-xs text-zinc-400" title={tools.map((t) => `${activity(t)}${t.text ? `: ${t.text}` : ""}`).join("\n")}>
+          {[...new Set(tools.map((t) => ACTIVITY[t.name] ?? t.label))].join(" · ")}
+          {failed.length > 0 && <span className="text-red-500"> · {failed.length === 1 ? "un'azione non è riuscita" : `${failed.length} azioni non riuscite`}</span>}
+        </p>
       )}
       {m.error && <p className="text-xs text-red-600">{m.error}</p>}
     </div>
+  );
+}
+
+function Prose({ text }: { text: string }) {
+  return (
+    <div className="space-y-2 text-sm leading-relaxed [&_a]:underline [&_code]:rounded [&_code]:bg-zinc-100 [&_code]:px-1 dark:[&_code]:bg-zinc-800 [&_li]:ml-4 [&_ol]:list-decimal [&_strong]:font-semibold [&_ul]:list-disc">
+      <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+    </div>
+  );
+}
+
+function Note({ tone, children }: { tone: "bad" | "accent"; children: React.ReactNode }) {
+  return (
+    <div
+      className={cx(
+        "rounded-xl px-3 py-2 text-sm shadow-sm",
+        tone === "bad" ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-accent-soft text-ink dark:bg-orange-950 dark:text-orange-100",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+function IconButton({ label, active, onClick, children }: { label: string; active?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cx("flex size-9 shrink-0 items-center justify-center rounded-xl text-zinc-500 transition hover:bg-zinc-100 hover:text-ink dark:hover:bg-zinc-800", active && "bg-zinc-100 text-ink dark:bg-zinc-800")}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={d} />
+    </svg>
   );
 }

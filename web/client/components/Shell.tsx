@@ -97,14 +97,14 @@ export function Shell() {
   );
 }
 
-/** Pagina di sezione: contenuto che scorre sopra, chat contestuale fissa in fondo. */
+/** Pagina di sezione: contenuto che scorre, chat fluttuante sopra in fondo. */
 export function SectionLayout({ title, actions, children, chat }: { title: string; actions?: React.ReactNode; children: React.ReactNode; chat: React.ReactNode }) {
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-6xl px-6 py-5">
-          <div className="mb-5 flex flex-wrap items-center gap-3">
-            <h1 className="mr-auto text-xl font-semibold">{title}</h1>
+    <div className="relative h-full min-h-0">
+      <div className="h-full overflow-y-auto">
+        <div className="mx-auto max-w-6xl px-6 pt-6 pb-48">
+          <div className="mb-6 flex flex-wrap items-center gap-3">
+            <h1 className="mr-auto text-2xl font-semibold tracking-tight">{title}</h1>
             {actions}
           </div>
           {children}

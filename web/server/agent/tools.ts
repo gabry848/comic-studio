@@ -234,6 +234,7 @@ export const TOOL_DEFS: ToolDef[] = [
       characterIds: z.array(z.string()).optional(),
       locationIds: z.array(z.string()).optional(),
       variants: z.number().int().min(1).max(4).default(2),
+      autoApprove: z.boolean().default(false).describe("Approva subito la prima immagine generata: usalo con variants=1 per le modifiche chieste in chat"),
       engine: EngineEnum.optional(),
       quality: QualityEnum.optional(),
     }),
@@ -429,7 +430,8 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "image_view",
     label: "Guarda un'immagine",
-    description: "Restituisce un'immagine da guardare: vignetta, model sheet, luogo o tavola composta.",
+    description:
+      "Restituisce un'immagine da guardare: vignetta, model sheet, luogo o tavola composta. Per le immagini caricate dall'utente passa characterId/locationId e imageId = id dell'upload (story_get cast le elenca in uploads).",
     schema: z.object({
       storyId,
       panelId: z.string().optional(),

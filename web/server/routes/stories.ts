@@ -25,6 +25,7 @@ import {
   patchStory,
   Phase,
   Preferences,
+  figureFile,
   previewFile,
   productionSummary,
   QualityEnum,
@@ -98,7 +99,13 @@ stories.delete("/:sid/cast/:kind/:id", async (c) => {
 stories.post("/:sid/design", async (c) => {
   const opts = await body(
     c,
-    z.object({ characterIds: z.array(z.string()).optional(), locationIds: z.array(z.string()).optional(), variants: z.number().int().min(1).max(4).optional(), ...ImageOpts }),
+    z.object({
+      characterIds: z.array(z.string()).optional(),
+      locationIds: z.array(z.string()).optional(),
+      variants: z.number().int().min(1).max(4).optional(),
+      autoApprove: z.boolean().optional(),
+      ...ImageOpts,
+    }),
   );
   const r = await generateDesign(c.req.param("sid"), opts);
   changed(c.req.param("sid"));
@@ -290,13 +297,18 @@ stories.post("/:sid/export", async (c) => {
 
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".pdf": "application/pdf", ".cbz": "application/vnd.comicbook+zip" };
 
-/** Immagine della storia: ridotta e in cache (max = lato lungo), oppure l'originale con max=0. */
+/**
+ * Immagine della storia: ridotta e in cache (max = lato lungo), l'originale con
+ * max=0, oppure con variant=figure la figura frontale ritagliata da una model sheet.
+ */
 stories.get("/:sid/image", async (c) => {
   const sid = c.req.param("sid");
   const file = c.req.query("file");
   if (!file) throw new HttpError(400, "Manca il parametro file");
   const max = Number(c.req.query("max") ?? 512);
-  const full = max > 0 ? await previewFile(sid, file, Math.min(2048, Math.max(128, max))) : storyFile(sid, file);
+  const side = Math.min(2048, Math.max(128, max));
+  const full =
+    c.req.query("variant") === "figure" ? await figureFile(sid, file, side) : max > 0 ? await previewFile(sid, file, side) : storyFile(sid, file);
   const type = MIME[path.extname(full).toLowerCase()] ?? "application/octet-stream";
   return c.body(new Uint8Array(await fs.readFile(full)), 200, { "content-type": type, "cache-control": "private, max-age=31536000, immutable" });
 });

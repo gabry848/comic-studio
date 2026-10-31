@@ -133,3 +133,16 @@ test("onQueueChange riceve storyId e stato del job", async () => {
   off();
   assert.deepEqual([...new Set(events)], ["queued", "running", "done"]);
 });
+
+test("resolveImage trova anche le immagini caricate dall'autore", async () => {
+  const sharp = (await import("sharp")).default;
+  const id = await newStory();
+  await core.upsertCast(id, { characters: [{ name: "Eva", visual: "girl" }] });
+  const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: "#123" } }).png().toBuffer();
+  const up = await core.addUpload(id, "character", "eva", png);
+  const byId = await core.resolveImage(id, { characterId: "eva", imageId: up.id });
+  assert.equal(byId.file, up.file);
+  assert.match(byId.label, /caricata dall'autore/);
+  const fallback = await core.resolveImage(id, { characterId: "eva" });
+  assert.equal(fallback.file, up.file, "senza model sheet mostra l'ultima immagine caricata");
+});

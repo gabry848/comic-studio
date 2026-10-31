@@ -29,15 +29,20 @@ export async function resolveImage(storyId: string, t: ImageTarget): Promise<{ f
   } else if (t.characterId) {
     const c = s.characters.find((c) => c.id === t.characterId);
     if (!c) throw new Error(`Personaggio ${t.characterId} non trovato`);
-    const v = t.imageId ? c.sheet.candidates.find((v) => v.id === t.imageId) : usableImage(c.sheet);
+    const upload = t.imageId ? c.uploads.find((u) => u.id === t.imageId) : undefined;
+    const v = upload ?? (t.imageId ? c.sheet.candidates.find((v) => v.id === t.imageId) : (usableImage(c.sheet) ?? c.uploads.at(-1)));
     file = v?.file;
-    label = `Model sheet di ${c.name}${v ? ` (${v.id}${v.id === c.sheet.approvedId ? ", approvata" : ""})` : ""}`;
+    label =
+      v?.engine === "upload"
+        ? `Immagine di riferimento caricata dall'autore per ${c.name} (${v.id})`
+        : `Model sheet di ${c.name}${v ? ` (${v.id}${v.id === c.sheet.approvedId ? ", approvata" : ""})` : ""}`;
   } else if (t.locationId) {
     const l = s.locations.find((l) => l.id === t.locationId);
     if (!l) throw new Error(`Luogo ${t.locationId} non trovato`);
-    const v = t.imageId ? l.image.candidates.find((v) => v.id === t.imageId) : usableImage(l.image);
+    const upload = t.imageId ? l.uploads.find((u) => u.id === t.imageId) : undefined;
+    const v = upload ?? (t.imageId ? l.image.candidates.find((v) => v.id === t.imageId) : (usableImage(l.image) ?? l.uploads.at(-1)));
     file = v?.file;
-    label = `Luogo ${l.name}`;
+    label = v?.engine === "upload" ? `Immagine di riferimento caricata dall'autore per ${l.name} (${v.id})` : `Luogo ${l.name}`;
   } else if (t.page !== undefined) {
     const pg = s.pages.find((p) => p.number === t.page);
     file = pg?.rendered ?? pg?.sheet?.file;

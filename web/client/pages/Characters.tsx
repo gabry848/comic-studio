@@ -1,18 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, coverOf, get, libraryImage, type Character, type LibraryItem, type StoryView } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
-import { AssetStatus, Badge, Button, cx, Empty, ErrorNote, Input, Label, Textarea } from "../components/ui";
+import { cx, ErrorNote, Spinner } from "../components/ui";
+import { prefillChat } from "../events";
 
 /**
- * Sezione Personaggi: griglia dei personaggi della storia; clic su un
- * personaggio per la sua scheda. La chat in fondo lavora su ciò che si vede.
+ * Sezione Personaggi: le immagini dei personaggi in primo piano, niente
+ * moduli. Si modifica tutto parlando con la chat fluttuante in fondo; qui
+ * restano solo i gesti visivi (scegliere una versione, caricare un'immagine).
  */
 
 const ROLE_LABEL: Record<Character["role"], string> = { protagonist: "protagonista", main: "principale", secondary: "secondario", extra: "comparsa" };
+
+const drawing = (c: Character) => c.sheet.status === "queued" || c.sheet.status === "generating";
 
 export function Characters() {
   const { pid, sid, cid } = useParams() as { pid: string; sid: string; cid?: string };
@@ -21,364 +25,279 @@ export function Characters() {
   const s = story.data?.story;
   const selected = s?.characters.find((c) => c.id === cid);
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
-
-  const generateMissing = useMutation({ mutationFn: () => api("POST", `/stories/${sid}/design`, {}), onSuccess: refresh });
-  const [adding, setAdding] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
 
-  const chat = (
-    <ChatPanel
-      ctx={{ projectId: pid, storyId: sid, section: "characters", entityKind: selected ? "character" : undefined, entityId: selected?.id }}
-      variant="dock"
-      title={selected ? `Chat · ${selected.name}` : "Chat · Personaggi"}
-    />
-  );
+  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "characters", entityKind: selected ? "character" : undefined, entityId: selected?.id }} variant="float" />;
 
-  if (story.error) return <SectionLayout title="Personaggi" chat={null}><ErrorNote error={story.error} /></SectionLayout>;
-  if (!s) return <SectionLayout title="Personaggi" chat={null}><p className="text-sm text-zinc-500">Carico…</p></SectionLayout>;
+  if (story.error)
+    return (
+      <SectionLayout title="Personaggi" chat={null}>
+        <ErrorNote error={story.error} />
+      </SectionLayout>
+    );
+  if (!s)
+    return (
+      <SectionLayout title="Personaggi" chat={null}>
+        <p className="text-sm text-zinc-500">Carico…</p>
+      </SectionLayout>
+    );
 
   if (selected) {
     return (
       <SectionLayout
         title={selected.name}
         actions={
-          <Link to={`/p/${pid}/s/${sid}/characters`} className="text-sm text-zinc-500 hover:text-ink">
-            ← tutti i personaggi
+          <Link to={`/p/${pid}/s/${sid}/characters`} className="rounded-lg px-2 py-1 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-ink dark:hover:bg-zinc-800">
+            ← Tutti i personaggi
           </Link>
         }
         chat={chat}
       >
-        <CharacterDetail storyId={sid} c={selected} styleMissing={!s.style} onChanged={refresh} />
+        <CharacterView storyId={sid} c={selected} onChanged={refresh} />
       </SectionLayout>
     );
   }
 
-  const missing = s.characters.filter((c) => c.role !== "extra" && c.sheet.candidates.length === 0).length;
   return (
     <SectionLayout
-      title={`Personaggi · ${s.title}`}
+      title="Personaggi"
       actions={
-        <>
-          <Button size="sm" onClick={() => setLibraryOpen(true)}>
-            Dalla libreria
-          </Button>
-          <Button size="sm" disabled={!missing || !s.style || generateMissing.isPending} onClick={() => generateMissing.mutate()} title={!s.style ? "Serve prima lo stile grafico" : undefined}>
-            Disegna i mancanti{missing ? ` (${missing})` : ""}
-          </Button>
-          <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
-            Nuovo personaggio
-          </Button>
-        </>
+        <button type="button" onClick={() => setLibraryOpen((o) => !o)} className="rounded-lg px-2.5 py-1 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-ink dark:hover:bg-zinc-800">
+          Dalla libreria
+        </button>
       }
       chat={chat}
     >
-      {!s.style && <StyleBanner storyId={sid} pid={pid} onSaved={refresh} />}
-      <ErrorNote error={generateMissing.error} />
-      {libraryOpen && <LibraryPicker storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
-      {s.characters.length === 0 && !adding ? (
-        <Empty title="Nessun personaggio">Aggiungine uno, oppure chiedi alla chat qui sotto: «crea i personaggi della storia».</Empty>
-      ) : (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
-          {s.characters.map((c) => (
-            <CharacterCard key={c.id} storyId={sid} c={c} to={`/p/${pid}/s/${sid}/characters/${c.id}`} />
-          ))}
-          {adding && <NewCharacter storyId={sid} onDone={() => (setAdding(false), void refresh())} />}
-        </div>
+      {!s.style && (
+        <button
+          type="button"
+          onClick={() => prefillChat("Scegli uno stile grafico adatto alla storia e disegna i personaggi")}
+          className="mb-6 w-full rounded-2xl bg-accent-soft px-4 py-3 text-left text-sm dark:bg-orange-950"
+        >
+          <span className="font-medium">Manca lo stile grafico.</span> Dillo alla chat (es. «stile ligne claire, colori pastello») o lascia che lo scelga lei.
+        </button>
       )}
+      {libraryOpen && <LibraryPicker storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
+      <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
+        {s.characters.map((c) => (
+          <CharacterCard key={c.id} storyId={sid} c={c} to={`/p/${pid}/s/${sid}/characters/${c.id}`} />
+        ))}
+        <button
+          type="button"
+          onClick={() => prefillChat(s.characters.length ? "Aggiungi un personaggio: " : "Crea i personaggi principali della storia")}
+          className="flex aspect-[4/5] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 text-sm text-zinc-500 transition hover:border-accent hover:text-accent dark:border-zinc-700"
+        >
+          <span className="text-3xl leading-none">+</span>
+          {s.characters.length ? "Nuovo personaggio" : "Crea i personaggi"}
+        </button>
+      </div>
     </SectionLayout>
   );
 }
 
-function CharacterCard({ storyId, c, to }: { storyId: string; c: Character; to: string }) {
-  const cover = coverOf(c.sheet) ?? c.uploads.at(-1);
+/** Figura del personaggio: ritagliata dalla model sheet, oppure la sua immagine caricata. */
+function Portrait({ storyId, c, max = 700, className }: { storyId: string; c: Character; max?: number; className?: string }) {
+  const sheet = coverOf(c.sheet);
+  const cover = sheet ?? c.uploads.at(-1);
+  const isSheet = Boolean(sheet && sheet.engine !== "upload");
   return (
-    <Link to={to} className="group overflow-hidden rounded-xl bg-white ring-1 ring-zinc-200 transition hover:ring-accent dark:bg-zinc-900 dark:ring-zinc-800">
-      <StoryImage storyId={storyId} file={cover?.file} alt={c.name} className="aspect-[3/2] w-full bg-zinc-50 dark:bg-zinc-950" />
-      <div className="space-y-1.5 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <p className="truncate font-medium">{c.name}</p>
-          {c.templateRef && <Badge tone="accent">template</Badge>}
+    <div className={cx("relative overflow-hidden bg-zinc-100 dark:bg-zinc-800", className)}>
+      {cover ? (
+        <StoryImage
+          storyId={storyId}
+          file={cover.file}
+          max={max}
+          variant={isSheet ? "figure" : undefined}
+          alt={c.name}
+          className={cx("size-full object-cover transition", drawing(c) && "opacity-40 blur-[1px]")}
+        />
+      ) : (
+        <div className="flex size-full items-center justify-center font-display text-6xl text-zinc-300 dark:text-zinc-600">{c.name.charAt(0)}</div>
+      )}
+      {drawing(c) && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-medium shadow dark:bg-zinc-900/90">
+            <Spinner className="text-accent" /> Sto disegnando…
+          </span>
         </div>
-        <div className="flex flex-wrap gap-1">
-          <Badge>{ROLE_LABEL[c.role]}</Badge>
-          {c.role !== "extra" && <AssetStatus status={c.sheet.status} />}
-        </div>
-        {c.visual && <p className="line-clamp-2 text-xs text-zinc-500">{c.visual}</p>}
-      </div>
-    </Link>
-  );
-}
-
-function NewCharacter({ storyId, onDone }: { storyId: string; onDone: () => void }) {
-  const [name, setName] = useState("");
-  const [visual, setVisual] = useState("");
-  const save = useMutation({ mutationFn: () => api("POST", `/stories/${storyId}/cast`, { characters: [{ name: name.trim(), visual: visual.trim() || undefined }] }), onSuccess: onDone });
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (name.trim()) save.mutate();
-      }}
-      className="space-y-2 rounded-xl bg-white p-3 ring-2 ring-accent dark:bg-zinc-900"
-    >
-      <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome" />
-      <Textarea rows={3} value={visual} onChange={(e) => setVisual(e.target.value)} placeholder="Aspetto: età, corporatura, viso, capelli, segni particolari" />
-      <div className="flex gap-2">
-        <Button type="submit" size="sm" variant="primary" disabled={!name.trim() || save.isPending}>
-          Aggiungi
-        </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onDone}>
-          Annulla
-        </Button>
-      </div>
-      <ErrorNote error={save.error} />
-    </form>
-  );
-}
-
-function StyleBanner({ storyId, pid, onSaved }: { storyId: string; pid: string; onSaved: () => void }) {
-  const [name, setName] = useState("");
-  const [basePrompt, setBasePrompt] = useState("");
-  const save = useMutation({
-    mutationFn: () => api("PATCH", `/stories/${storyId}`, { style: { name: name.trim() || "Stile", kind: "comic", basePrompt: basePrompt.trim() } }),
-    onSuccess: onSaved,
-  });
-  return (
-    <div className="mb-5 rounded-xl bg-accent-soft p-4 text-sm dark:bg-orange-950">
-      <p className="font-medium">Per disegnare i personaggi serve lo stile grafico.</p>
-      <p className="mt-1 text-zinc-600 dark:text-zinc-400">
-        Scrivilo qui in breve, chiedilo alla chat, oppure apri la sezione{" "}
-        <Link to={`/p/${pid}/s/${storyId}/style`} className="underline">
-          Stile grafico
-        </Link>
-        .
-      </p>
-      <form
-        className="mt-3 flex flex-wrap gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (basePrompt.trim()) save.mutate();
-        }}
-      >
-        <Input className="w-48" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome (es. Ligne claire)" />
-        <Input className="min-w-64 flex-1" value={basePrompt} onChange={(e) => setBasePrompt(e.target.value)} placeholder="Prompt in inglese: clean ligne claire lines, flat pastel colors…" />
-        <Button type="submit" size="md" variant="primary" disabled={!basePrompt.trim() || save.isPending}>
-          Salva stile
-        </Button>
-      </form>
-      <ErrorNote error={save.error} />
+      )}
+      {c.sheet.status === "failed" && (
+        <div className="absolute inset-x-2 bottom-2 rounded-lg bg-red-50/95 px-2 py-1 text-xs text-red-700 dark:bg-red-950/95 dark:text-red-300">Immagine non riuscita: chiedi alla chat di riprovare.</div>
+      )}
     </div>
   );
 }
 
-function CharacterDetail({ storyId, c, styleMissing, onChanged }: { storyId: string; c: Character; styleMissing: boolean; onChanged: () => void }) {
+function CharacterCard({ storyId, c, to }: { storyId: string; c: Character; to: string }) {
+  return (
+    <Link to={to} className="group block">
+      <Portrait storyId={storyId} c={c} max={600} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800" />
+      <p className="mt-2 font-medium">{c.name}</p>
+      <p className="text-xs text-zinc-500">{ROLE_LABEL[c.role]}</p>
+    </Link>
+  );
+}
+
+function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Character; onChanged: () => void }) {
   const nav = useNavigate();
-  const [form, setForm] = useState({ name: c.name, role: c.role, visual: c.visual, outfit: c.outfit, personality: c.personality, voice: c.voice });
-  const [variants, setVariants] = useState(2);
-  useEffect(() => setForm({ name: c.name, role: c.role, visual: c.visual, outfit: c.outfit, personality: c.personality, voice: c.voice }), [c.id, c.name, c.role, c.visual, c.outfit, c.personality, c.voice]);
-  const dirty = JSON.stringify(form) !== JSON.stringify({ name: c.name, role: c.role, visual: c.visual, outfit: c.outfit, personality: c.personality, voice: c.voice });
-
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged });
-  const save = () => run.mutate(() => api("POST", `/stories/${storyId}/cast`, { characters: [{ id: c.id, ...form }] }));
-  const busy = c.sheet.status === "queued" || c.sheet.status === "generating";
-  const main = coverOf(c.sheet);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [menu, setMenu] = useState(false);
+  const versions = c.sheet.candidates;
+  const sheet = coverOf(c.sheet);
+  const [allViews, setAllViews] = useState(false);
 
-  async function upload(files: FileList | null) {
-    for (const f of Array.from(files ?? [])) {
-      const fd = new FormData();
-      fd.append("file", f);
-      await api("POST", `/stories/${storyId}/cast/character/${c.id}/uploads`, fd);
-    }
-    onChanged();
-  }
+  const upload = (files: FileList | null) =>
+    run.mutate(async () => {
+      for (const f of Array.from(files ?? [])) {
+        const fd = new FormData();
+        fd.append("file", f);
+        await api("POST", `/stories/${storyId}/cast/character/${c.id}/uploads`, fd);
+      }
+    });
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
-      <div className="space-y-5">
-        <div className="overflow-hidden rounded-xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-          <StoryImage storyId={storyId} file={main?.file} max={1400} alt={`Model sheet di ${c.name}`} className="aspect-[3/2] w-full bg-zinc-50 dark:bg-zinc-950" />
-          <div className="flex flex-wrap items-center gap-2 border-t border-zinc-200 p-3 dark:border-zinc-800">
-            <AssetStatus status={c.sheet.status} />
-            {c.sheet.error && <span className="text-xs text-red-600">{c.sheet.error}</span>}
-            <span className="ml-auto flex items-center gap-2 text-xs text-zinc-500">
-              proposte
-              <select value={variants} onChange={(e) => setVariants(Number(e.target.value))} className="h-7 rounded-md bg-white px-1 ring-1 ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700">
-                {[1, 2, 3, 4].map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </span>
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={busy || styleMissing || !c.visual || run.isPending}
-              title={styleMissing ? "Serve prima lo stile grafico" : !c.visual ? "Serve la descrizione dell'aspetto" : undefined}
-              onClick={() => run.mutate(() => api("POST", `/stories/${storyId}/design`, { characterIds: [c.id], variants }))}
-            >
-              {c.sheet.candidates.length ? "Nuove proposte" : "Disegna model sheet"}
-            </Button>
+    <div className="grid gap-8 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+      <div>
+        <Portrait storyId={storyId} c={c} max={1000} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 dark:ring-zinc-800" />
+        {sheet && sheet.engine !== "upload" && (
+          <div className="mt-3">
+            <button type="button" onClick={() => setAllViews((v) => !v)} className="text-xs text-zinc-500 hover:text-ink">
+              {allViews ? "Nascondi le altre viste" : "Mostra tutte le viste"}
+            </button>
+            {allViews && <StoryImage storyId={storyId} file={sheet.file} max={1600} alt={`Tutte le viste di ${c.name}`} className="mt-2 w-full rounded-xl ring-1 ring-zinc-200 dark:ring-zinc-800" />}
           </div>
-        </div>
-
-        <Strip title="Proposte" empty="Ancora nessuna proposta.">
-          {c.sheet.candidates.map((v) => (
-            <Thumb key={v.id} storyId={storyId} file={v.file} active={v.id === c.sheet.approvedId}>
-              {v.id === c.sheet.approvedId ? (
-                <Badge tone="ok">approvata</Badge>
-              ) : (
-                <Button size="sm" onClick={() => run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))}>
-                  Approva
-                </Button>
-              )}
-            </Thumb>
-          ))}
-        </Strip>
-
-        <Strip
-          title="Immagini tue"
-          hint="Riferimenti per le prossime proposte"
-          empty="Carica foto o disegni del personaggio: verranno usati come riferimento."
-          action={
-            <label className="inline-flex h-7 cursor-pointer items-center rounded-lg px-2.5 text-xs font-medium ring-1 ring-zinc-300 hover:bg-zinc-50 dark:ring-zinc-700 dark:hover:bg-zinc-800">
-              Carica
-              <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => void upload(e.target.files).catch((err) => alert(err.message))} />
-            </label>
-          }
-        >
-          {c.uploads.map((u) => (
-            <Thumb key={u.id} storyId={storyId} file={u.file} active={u.id === c.sheet.approvedId}>
-              <Button size="sm" onClick={() => run.mutate(() => api("POST", `/stories/${storyId}/cast/character/${c.id}/uploads/${u.id}/use`))}>
-                Usa come sheet
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => run.mutate(() => api("DELETE", `/stories/${storyId}/cast/character/${c.id}/uploads/${u.id}`))}>
-                Togli
-              </Button>
-            </Thumb>
-          ))}
-        </Strip>
+        )}
+        {versions.length > 1 && (
+          <div className="mt-4">
+            <p className="mb-2 text-xs text-zinc-500">Versioni: tocca quella che preferisci</p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {[...versions].reverse().map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  disabled={run.isPending}
+                  onClick={() => v.id !== c.sheet.approvedId && run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))}
+                  className={cx("w-20 shrink-0 overflow-hidden rounded-xl ring-2 transition", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
+                >
+                  <StoryImage storyId={storyId} file={v.file} max={300} variant={v.engine === "upload" ? undefined : "figure"} alt="" className="aspect-[4/5] w-full object-cover" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      <aside className="space-y-4">
-        <div className="space-y-3 rounded-xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-          <label className="block">
-            <Label>Nome</Label>
-            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </label>
-          <label className="block">
-            <Label>Ruolo</Label>
-            <select
-              value={form.role}
-              onChange={(e) => setForm({ ...form, role: e.target.value as Character["role"] })}
-              className="h-9 w-full rounded-lg bg-white px-2 text-sm ring-1 ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700"
-            >
-              {Object.entries(ROLE_LABEL).map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </select>
-          </label>
-          {(
-            [
-              ["visual", "Aspetto", 4],
-              ["outfit", "Abiti", 2],
-              ["personality", "Carattere", 2],
-              ["voice", "Come parla", 2],
-            ] as const
-          ).map(([k, l, rows]) => (
-            <label key={k} className="block">
-              <Label>{l}</Label>
-              <Textarea rows={rows} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
-            </label>
+      <aside className="space-y-5 text-sm">
+        <div className="space-y-2">
+          <p className="text-xs tracking-wide text-zinc-400 uppercase">{ROLE_LABEL[c.role]}</p>
+          {c.visual ? <p className="leading-relaxed">{c.visual}</p> : <p className="text-zinc-400">Nessuna descrizione: dilla alla chat.</p>}
+          {c.outfit && <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">{c.outfit}</p>}
+          {c.personality && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">{c.personality}</p>}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {["Cambia l'aspetto: ", "Fammi altre 3 versioni", "Rendilo più espressivo"].map((s) => (
+            <button key={s} type="button" onClick={() => prefillChat(s)} className="rounded-full bg-zinc-100 px-3 py-1 text-xs text-zinc-600 hover:bg-accent-soft hover:text-accent dark:bg-zinc-800 dark:text-zinc-300">
+              {s.replace(/: $/, "…")}
+            </button>
           ))}
-          <Button variant="primary" className="w-full" disabled={!dirty || run.isPending} onClick={save}>
-            Salva modifiche
-          </Button>
-          {dirty && c.sheet.approvedId && (form.visual !== c.visual || form.outfit !== c.outfit) && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">Cambiando l'aspetto la model sheet approvata potrebbe non corrispondere più.</p>
+        </div>
+
+        <div>
+          <p className="mb-2 text-xs text-zinc-500">Le tue immagini di riferimento</p>
+          <div className="flex flex-wrap gap-2">
+            {c.uploads.map((u) => (
+              <div key={u.id} className="group relative size-16 overflow-hidden rounded-lg ring-1 ring-zinc-200 dark:ring-zinc-800">
+                <StoryImage storyId={storyId} file={u.file} max={200} alt="" className="size-full object-cover" />
+                <button
+                  type="button"
+                  aria-label="Togli"
+                  onClick={() => run.mutate(() => api("DELETE", `/stories/${storyId}/cast/character/${c.id}/uploads/${u.id}`))}
+                  className="absolute top-0.5 right-0.5 hidden size-5 items-center justify-center rounded-full bg-black/60 text-xs text-white group-hover:flex"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex size-16 items-center justify-center rounded-lg border-2 border-dashed border-zinc-300 text-xl text-zinc-400 hover:border-accent hover:text-accent dark:border-zinc-700"
+              aria-label="Carica un'immagine"
+            >
+              +
+            </button>
+            <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
+          </div>
+          {c.uploads.length > 0 && <p className="mt-2 text-xs text-zinc-400">La chat le usa come riferimento quando ridisegna {c.name}.</p>}
+        </div>
+
+        <div className="relative">
+          <button type="button" onClick={() => setMenu((m) => !m)} className="rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+            Altro…
+          </button>
+          {menu && (
+            <div className="absolute left-0 z-10 mt-1 w-56 rounded-xl bg-white p-1 text-sm shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700">
+              <MenuItem onClick={() => (setMenu(false), run.mutate(() => api("POST", "/library/publish", { storyId, kind: "character", entityId: c.id })))}>
+                {c.templateRef ? "Pubblica una nuova versione nella libreria" : "Pubblica nella libreria"}
+              </MenuItem>
+              {c.templateRef && (
+                <MenuItem
+                  onClick={() =>
+                    (setMenu(false), confirm("Riprendere l'ultima versione dal template? Le modifiche fatte qui verranno sostituite.") && run.mutate(() => api("POST", "/library/update", { storyId, kind: "character", entityId: c.id })))
+                  }
+                >
+                  Aggiorna dal template
+                </MenuItem>
+              )}
+              <MenuItem
+                danger
+                onClick={() =>
+                  (setMenu(false),
+                  confirm(`Togliere ${c.name} dalla storia? Le immagini restano su disco.`) &&
+                    run.mutate(async () => {
+                      await api("DELETE", `/stories/${storyId}/cast/character/${c.id}`);
+                      nav("..", { relative: "path" });
+                    }))
+                }
+              >
+                Togli dalla storia
+              </MenuItem>
+            </div>
           )}
         </div>
-        <div className="space-y-2 rounded-xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-          <p className="text-sm font-medium">Libreria</p>
-          <p className="text-xs text-zinc-500">
-            {c.templateRef ? `Viene dal template ${c.templateRef.id} (v${c.templateRef.version}).` : "Pubblicalo per riusarlo in tutti i progetti."}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={run.isPending} onClick={() => run.mutate(() => api("POST", "/library/publish", { storyId, kind: "character", entityId: c.id }))}>
-              {c.templateRef ? "Pubblica nuova versione" : "Pubblica come template"}
-            </Button>
-            {c.templateRef && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={run.isPending}
-                onClick={() => confirm("Sovrascrivere i campi con l'ultima versione del template?") && run.mutate(() => api("POST", "/library/update", { storyId, kind: "character", entityId: c.id }))}
-              >
-                Aggiorna dal template
-              </Button>
-            )}
-          </div>
-        </div>
-        <Button
-          variant="danger"
-          size="sm"
-          onClick={() =>
-            confirm(`Togliere ${c.name} dalla storia? Le immagini restano su disco.`) &&
-            run.mutate(async () => {
-              await api("DELETE", `/stories/${storyId}/cast/character/${c.id}`);
-              nav("..", { relative: "path" });
-            })
-          }
-        >
-          Togli dalla storia
-        </Button>
         <ErrorNote error={run.error} />
       </aside>
     </div>
   );
 }
 
-function Strip({ title, hint, empty, action, children }: { title: string; hint?: string; empty: string; action?: React.ReactNode; children: React.ReactNode[] }) {
+function MenuItem({ children, onClick, danger }: { children: React.ReactNode; onClick: () => void; danger?: boolean }) {
   return (
-    <section>
-      <div className="mb-2 flex items-center gap-2">
-        <h3 className="text-sm font-medium">{title}</h3>
-        {hint && <span className="text-xs text-zinc-400">{hint}</span>}
-        <span className="ml-auto">{action}</span>
-      </div>
-      {children.length === 0 ? <p className="text-xs text-zinc-500">{empty}</p> : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{children}</div>}
-    </section>
-  );
-}
-
-function Thumb({ storyId, file, active, children }: { storyId: string; file: string; active?: boolean; children: React.ReactNode }) {
-  return (
-    <div className={cx("overflow-hidden rounded-lg bg-white ring-1 dark:bg-zinc-900", active ? "ring-2 ring-emerald-500" : "ring-zinc-200 dark:ring-zinc-800")}>
-      <StoryImage storyId={storyId} file={file} max={400} alt="" className="aspect-[3/2] w-full bg-zinc-50 dark:bg-zinc-950" />
-      <div className="flex flex-wrap gap-1 p-2">{children}</div>
-    </div>
+    <button type="button" onClick={onClick} className={cx("block w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800", danger && "text-red-600")}>
+      {children}
+    </button>
   );
 }
 
 function LibraryPicker({ storyId, onClose, onUsed }: { storyId: string; onClose: () => void; onUsed: () => void }) {
   const items = useQuery({ queryKey: ["library", "character"], queryFn: () => get<LibraryItem[]>("/library?kind=character") });
   const use = useMutation({ mutationFn: (tid: string) => api("POST", `/library/${tid}/use`, { storyId }), onSuccess: () => (onUsed(), onClose()) });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
-    <div className="mb-5 rounded-xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-      <div className="mb-3 flex items-center">
-        <p className="mr-auto font-medium">Personaggi dalla libreria</p>
-        <Button size="sm" variant="ghost" onClick={onClose}>
-          Chiudi
-        </Button>
-      </div>
-      {items.data?.length === 0 && <p className="text-sm text-zinc-500">La libreria è vuota: pubblica un personaggio dalla sua scheda.</p>}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="mb-6 rounded-2xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+      <p className="mb-3 text-sm font-medium">Personaggi dalla libreria</p>
+      {items.data?.length === 0 && <p className="text-sm text-zinc-500">La libreria è vuota: pubblica un personaggio dalla sua pagina (Altro…).</p>}
+      <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
         {items.data?.map((t) => (
-          <button key={t.id} type="button" disabled={use.isPending} onClick={() => use.mutate(t.id)} className="overflow-hidden rounded-lg text-left ring-1 ring-zinc-200 hover:ring-accent dark:ring-zinc-800">
-            {t.cover ? <img src={libraryImage(t.id, t.cover, 300)} alt="" className="aspect-[3/2] w-full object-contain" /> : <div className="aspect-[3/2] bg-zinc-50" />}
-            <p className="p-2 text-sm font-medium">
-              {t.name} <span className="text-xs font-normal text-zinc-400">v{t.version}</span>
-            </p>
+          <button key={t.id} type="button" disabled={use.isPending} onClick={() => use.mutate(t.id)} className="text-left">
+            {t.cover ? <img src={libraryImage(t.id, t.cover, 300)} alt="" className="aspect-[4/5] w-full rounded-xl object-cover ring-1 ring-zinc-200 hover:ring-2 hover:ring-accent" /> : <div className="aspect-[4/5] rounded-xl bg-zinc-100" />}
+            <p className="mt-1 text-sm">{t.name}</p>
           </button>
         ))}
       </div>
