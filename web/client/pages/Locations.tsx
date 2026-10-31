@@ -19,6 +19,7 @@ import {
   SectionLoading,
   useStory,
 } from "../components/section";
+import { BibleBar } from "../components/BibleBar";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { askConfirm } from "../components/ConfirmDialog";
@@ -77,6 +78,7 @@ export function Locations() {
       }
       chat={chat}
     >
+      <BibleBar pid={pid} sid={sid} section="locations" />
       {libraryOpen && <LibraryPicker kind="location" storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {s.locations.map((l) => (

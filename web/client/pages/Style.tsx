@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api, coverOf, storyImage, type ImageVersion, type Style } from "../api";
+import { BibleBar } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { LibraryPicker } from "../components/LibraryPicker";
 import { Lightbox } from "../components/Lightbox";
@@ -79,6 +80,7 @@ export function StylePage() {
   if (!style) {
     return (
       <SectionLayout title="Stile grafico" actions={fromLibrary} chat={chat}>
+        <BibleBar pid={pid} sid={sid} section="style" />
         <p className="mb-6 max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
           Scegli lo stile prima dei personaggi: ogni immagine della storia lo segue. Parti da un preset e rifiniscilo con la chat.
         </p>
@@ -117,6 +119,7 @@ export function StylePage() {
 
   return (
     <SectionLayout title="Stile grafico" actions={fromLibrary} chat={chat}>
+      <BibleBar pid={pid} sid={sid} section="style" />
       {library}
       {changed && drawn > 0 && (
         <Notice title={drawn === 1 ? "Un personaggio è ancora disegnato nello stile di prima" : `${drawn} personaggi sono ancora disegnati nello stile di prima`}>

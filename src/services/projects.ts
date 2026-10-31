@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import { getConfig } from "../config.js";
 import { CoverSpec, EngineEnum, QualityEnum, VisualAsset, type Story } from "../schemas.js";
+import { setupProjectStory } from "./bible.js";
 import { addLog, createStory, listStories, slugify, updateStory, withLock, writeAtomic } from "../store.js";
 
 /**
@@ -19,6 +20,7 @@ export const Project = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   storyIds: z.array(z.string()).default([]).describe("Ordine delle storie"),
+  bibleId: z.string().optional().describe("Storia nascosta con la Bibbia del progetto: cast, ambienti e stili comuni"),
   archived: z.boolean().default(false),
   defaults: z
     .object({
@@ -107,11 +109,11 @@ export async function createProjectStory(
   input: { request: string; title?: string; language?: string; preferences?: Story["preferences"] },
 ): Promise<Story> {
   await loadProject(projectId);
-  const story = await createStory({ ...input, projectId });
+  const created = await createStory({ ...input, projectId });
   await updateProject(projectId, (p) => {
-    p.storyIds.push(story.id);
+    p.storyIds.push(created.id);
   });
-  return story;
+  return setupProjectStory(created.id);
 }
 
 /** Sposta una storia esistente (anche importata) nel progetto indicato. */

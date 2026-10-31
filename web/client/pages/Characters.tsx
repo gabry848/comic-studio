@@ -5,6 +5,7 @@ import { api, coverOf, get, storyImage, type Character, type StoryView } from ".
 
 type Outfit = Character["outfits"][number];
 
+import { BibleBar } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { Lightbox } from "../components/Lightbox";
@@ -85,6 +86,7 @@ export function Characters() {
       }
       chat={chat}
     >
+      <BibleBar pid={pid} sid={sid} section="characters" />
       {!s.style && (
         <section className="mb-8 rounded-2xl bg-accent-soft/60 p-5 dark:bg-orange-950/40">
           <p className="font-medium">Prima scegli lo stile grafico</p>

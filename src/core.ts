@@ -30,3 +30,4 @@ export * from "./services/projects.js";
 export * from "./services/covers.js";
 export * from "./services/library.js";
 export * from "./services/importer.js";
+export * from "./services/bible.js";

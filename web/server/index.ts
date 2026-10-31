@@ -8,6 +8,7 @@ import { listProjects, listStories, loadStory, migrateWardrobe, resumePending, r
 import { publish } from "./bus.js";
 import { errorStatus } from "./http.js";
 import { ChatSession } from "./agent/session.js";
+import { bible } from "./routes/bible.js";
 import { chats } from "./routes/chats.js";
 import { library } from "./routes/library.js";
 import { misc } from "./routes/misc.js";
@@ -32,6 +33,7 @@ export function createApp() {
   api.route("/stories", stories);
   api.route("/library", library);
   api.route("/chats", chats);
+  api.route("/", bible);
   api.route("/", misc);
   app.route("/api", api);
 

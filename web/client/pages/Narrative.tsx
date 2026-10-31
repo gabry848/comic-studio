@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api, get, type LibraryItem, type NarrativeStyle, type Story } from "../api";
+import { BibleBar } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { AskChat, cardClass, ChatAddCard, ChatChips, headerButtonClass, Icon, ICON, MenuItem, OverlayActions, OverlayButton, SectionHeading, SectionLoading, useStory } from "../components/section";
@@ -78,6 +79,7 @@ export function NarrativePage() {
       }
       chat={chat}
     >
+      <BibleBar pid={pid} sid={sid} section="narrative" />
       <ErrorNote error={run.error} />
       {libraryOpen && <LibraryPicker storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
 

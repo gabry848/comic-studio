@@ -3,6 +3,7 @@ import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import fs from "node:fs/promises";
 import { publish } from "../bus.js";
 import { applyStylePreset, STYLE_PRESETS } from "../presets.js";
+import { BIBLE_TOOL_DEFS } from "./bibleTools.js";
 import {
   addPitches,
   addStyleTest,
@@ -766,6 +767,7 @@ export const TOOL_DEFS: ToolDef[] = [
   }),
 ];
 
+TOOL_DEFS.push(...BIBLE_TOOL_DEFS);
 const BY_NAME = new Map(TOOL_DEFS.map((d) => [d.name, d]));
 
 export function toolDef(name: string): ToolDef | undefined {

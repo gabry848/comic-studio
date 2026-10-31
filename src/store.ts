@@ -90,17 +90,34 @@ async function saveStoryUnlocked(story: Story): Promise<void> {
   await writeAtomic(path.join(storyDir(story.id), "bible.json"), JSON.stringify(valid, null, 2));
 }
 
+type SavedListener = (story: Story) => void;
+const savedListeners = new Set<SavedListener>();
+
+/** Avvisa dopo ogni salvataggio di una storia (fuori dal lock): la usa la Bibbia del progetto. */
+export function onStorySaved(fn: SavedListener): () => void {
+  savedListeners.add(fn);
+  return () => savedListeners.delete(fn);
+}
+
 /** Legge, modifica e salva la storia in modo atomico. */
 export async function updateStory<T>(
   storyId: string,
   fn: (story: Story) => T | Promise<T>,
 ): Promise<{ story: Story; result: T }> {
-  return withLock(storyId, async () => {
+  const out = await withLock(storyId, async () => {
     const story = await loadStory(storyId);
     const result = await fn(story);
     await saveStoryUnlocked(story);
     return { story, result };
   });
+  for (const l of savedListeners) {
+    try {
+      l(out.story);
+    } catch (e) {
+      console.error("onStorySaved:", e);
+    }
+  }
+  return out;
 }
 
 export async function createStory(input: {
@@ -141,6 +158,7 @@ export async function listStories(): Promise<
     if (!e.isDirectory()) continue;
     try {
       const s = await loadStory(e.name);
+      if (s.kind === "bible") continue;
       out.push({
         id: s.id,
         title: s.title,

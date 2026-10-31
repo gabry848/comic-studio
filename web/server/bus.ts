@@ -1,4 +1,4 @@
-import { onQueueChange, type QueueEvent } from "./core.js";
+import { loadStory, onBibleSync, onQueueChange, type QueueEvent } from "./core.js";
 
 /**
  * Eventi verso il browser (via SSE): cambi della coda di generazione, storie
@@ -30,3 +30,11 @@ export function publish(e: AppEvent): void {
 }
 
 onQueueChange((e) => publish({ type: "queue", ...e }));
+
+// la Bibbia del progetto ha allineato delle storie: le pagine aperte si aggiornano
+onBibleSync((storyIds) => {
+  for (const storyId of storyIds) publish({ type: "story", storyId });
+  void loadStory(storyIds[0]!)
+    .then((s) => s.projectId && publish({ type: "project", projectId: s.projectId }))
+    .catch(() => undefined);
+});

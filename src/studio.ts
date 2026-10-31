@@ -1,5 +1,6 @@
 import { isBuilding, MCPServer } from "mcp-use";
 import { resumePending } from "./jobs.js";
+import "./services/bible.js"; // allinea le storie dei progetti anche quando le modifica l'MCP
 
 export const server = new MCPServer({
   name: "comic-studio",

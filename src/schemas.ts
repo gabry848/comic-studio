@@ -328,6 +328,21 @@ export const Preferences = z.object({
 
 export const LogEntry = z.object({ at: z.string(), actor: z.string(), msg: z.string() });
 
+/**
+ * Legami della storia con la Bibbia del progetto: personaggi e ambienti usati
+ * (stesso id, tenuti allineati in entrambe le direzioni) e stili ereditati.
+ */
+export const ProjectLinks = z.object({
+  enabled: z.boolean().default(false).describe("La storia usa la Bibbia del progetto"),
+  characters: z.array(z.string()).default([]).describe("Personaggi del progetto usati in questa storia"),
+  locations: z.array(z.string()).default([]).describe("Ambienti del progetto usati in questa storia"),
+  localOnly: z.array(z.string()).default([]).describe("Elementi solo di questa storia ('c:<id>' / 'l:<id>')"),
+  style: z.boolean().default(true).describe("Stile grafico ereditato dal progetto (false = personalizzato)"),
+  narrative: z.boolean().default(true).describe("Stile narrativo ereditato dal progetto (false = personalizzato)"),
+  synced: z.record(z.string(), z.string()).default({}).describe("Impronta di ogni elemento all'ultima sincronizzazione"),
+});
+export type ProjectLinks = z.infer<typeof ProjectLinks>;
+
 export const Story = z.object({
   id: z.string(),
   title: z.string(),
@@ -355,6 +370,8 @@ export const Story = z.object({
   templateRefs: z.object({ style: TemplateRef.optional(), narrative: TemplateRef.optional() }).default({}),
   cover: VisualAsset.default({ status: "none", candidates: [] }).describe("Copertina della storia"),
   coverSpec: CoverSpec.optional(),
+  kind: z.enum(["story", "bible"]).default("story").describe("bible = Bibbia del progetto: cast, ambienti e stili comuni a tutte le storie"),
+  projectLinks: ProjectLinks.default({ enabled: false, characters: [], locations: [], localOnly: [], style: true, narrative: true, synced: {} }),
 });
 export type Story = z.infer<typeof Story>;
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useParams } from "react-router";
 import { get, type Project, type StorySummary } from "../api";
 import { attachToChat, useLiveEvents } from "../events";
+import { BIBLE_SECTIONS, useProjectBible } from "./BibleBar";
 import { ConfirmHost } from "./ConfirmDialog";
 import { cx } from "./ui";
 
@@ -34,6 +35,7 @@ export function Shell() {
   useLiveEvents();
   const { pid, sid } = useParams();
   const project = useQuery({ queryKey: ["project", pid], queryFn: () => get<{ project: Project; stories: StorySummary[] }>(`/projects/${pid}`), enabled: Boolean(pid) });
+  const bible = useProjectBible(pid);
 
   return (
     <div className="grid h-full grid-cols-[15rem_1fr]">
@@ -54,6 +56,16 @@ export function Shell() {
                 {project.data.project.name}
               </NavLink>
             </div>
+            {bible.data && (
+              <div>
+                <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Bibbia del progetto</p>
+                {BIBLE_SECTIONS.map((it) => (
+                  <NavLink key={it.id} to={`/p/${pid}/s/${bible.data.bibleId}/${it.id}`} className={navClass}>
+                    {it.label}
+                  </NavLink>
+                ))}
+              </div>
+            )}
             <div>
               <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Storie</p>
               {project.data.stories.length === 0 && <p className="px-2.5 py-1 text-xs text-zinc-400">Nessuna storia</p>}

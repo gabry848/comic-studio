@@ -1,5 +1,6 @@
 import { loadProject, loadStory, readRoleBrief, type Role } from "../core.js";
 import { presetLabels } from "../presets.js";
+import { bibleContext } from "./bibleTools.js";
 import type { DelegateRole } from "./tools.js";
 
 /**
@@ -28,14 +29,15 @@ const REFS = ["reference_add"];
 const WARDROBE = ["outfit_upsert", "outfit_remove", "outfit_generate", "outfit_make_default"];
 const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
 const COVER = ["cover_generate", "cover_approve", "cover_set_image", "cover_view"];
+const BIBLE = ["project_bible", "project_use", "project_promote", "project_keep_local", "project_attach_story"];
 
 /** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
 export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   general: [], // tutti, vedi toolsFor
-  characters: [...READ, ...REFS, ...WARDROBE, "story_update", "style_preset_apply", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
-  locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
-  style: [...READ, ...COVER, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY],
-  narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY],
+  characters: [...READ, ...REFS, ...WARDROBE, "story_update", "style_preset_apply", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY, ...BIBLE],
+  locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY, ...BIBLE],
+  style: [...READ, ...COVER, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY, "project_bible", "style_inherit"],
+  narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY, "project_bible", "style_inherit"],
   plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_update", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
   storyboard: [...READ, "panel_update", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "gate"],
   production: [...READ, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
@@ -63,6 +65,7 @@ Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale sche
 - Non inventare id: leggili con story_get. I testi di stile narrativo li scrivi tu e li salvi con narrative_test_save.
 - Personaggi e luoghi hanno due testi distinti e li compili sempre entrambi con cast_upsert: description = quello che legge l'autore nell'interfaccia (italiano naturale, 2-3 frasi: chi è, com'è, che carattere ha; niente istruzioni tecniche, niente "match the reference"); visual = il prompt per il modello d'immagine (preciso, meglio in inglese), che l'autore non vede. Quando cambi l'aspetto aggiorna tutti e due.
 - Copertine: cover_generate disegna quella della storia (target story, va anche nel PDF) o del progetto (target project, l'immagine del progetto nell'elenco). Chiedi o deduci cosa vuole l'utente: da zero (solo brief), con i personaggi o i luoghi di una storia (characterIds/locationIds), con le immagini che ha allegato (attachmentIds) come riferimento, o un allegato usato così com'è (cover_set_image). Il brief in inglese riporta le sue richieste; title=false se non vuole il titolo disegnato. Quando è pronta guardala con cover_view.
+- Bibbia del progetto: personaggi, ambienti, stile grafico e narrativo comuni a tutte le storie del progetto (project_bible). Protagonisti, personaggi principali e ambienti creati in una storia salgono da soli nel progetto, le comparse restano nella storia; una modifica a un elemento del progetto vale per tutte le storie che lo usano. Nella storia nuova di una serie riusa il cast con project_use invece di ricrearlo. Gli stili si ereditano dal progetto: personalizzali per un episodio solo se l'utente lo vuole (style_inherit).
 - Rispondi in italiano, in modo breve: cosa hai fatto, cosa serve dall'utente.
 `.trim();
 
@@ -149,7 +152,7 @@ export async function contextBlock(projectId: string | undefined, view: ChatView
   if (view.storyId) {
     const s = await loadStory(view.storyId).catch(() => undefined);
     if (s) {
-      lines.push(`Storia: ${s.title} (storyId ${s.id}, fase ${s.phase})`);
+      lines.push(`Storia: ${s.title} (storyId ${s.id}, fase ${s.phase})`, ...(await bibleContext(s)));
       if (view.entityKind && view.entityId) {
         const name =
           view.entityKind === "character"
