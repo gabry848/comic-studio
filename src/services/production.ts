@@ -1,5 +1,5 @@
 import { getConfig, type EngineId, type Quality } from "../config.js";
-import { cancelStoryJobs, enqueue, waitForIdle } from "../jobs.js";
+import { cancelStoryJobs, enqueue, PRODUCTION_JOBS, waitForIdle } from "../jobs.js";
 import { usableImage } from "../prompts.js";
 import { productionSummary } from "../snapshot.js";
 import { addLog, loadStory, updateStory } from "../store.js";
@@ -72,8 +72,9 @@ export async function productionStatus(storyId: string, waitSeconds = 0) {
   return productionSummary(await loadStory(storyId));
 }
 
+/** Ferma la produzione: annulla vignette e tavole in coda, non copertine, personaggi o vestiti. */
 export function cancelProduction(storyId: string): Promise<number> {
-  return cancelStoryJobs(storyId);
+  return cancelStoryJobs(storyId, PRODUCTION_JOBS);
 }
 
 function appendFix(extraPrompt: string, fix: string): string {

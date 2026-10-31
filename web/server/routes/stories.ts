@@ -24,6 +24,8 @@ import {
   generateStyleSamples,
   generateThumbnails,
   jobSummary,
+  PRODUCTION_JOBS,
+  storySpend,
   LetteringEnum,
   loadStory,
   LocationInput,
@@ -78,7 +80,15 @@ const ImageOpts = { engine: EngineEnum.optional(), quality: QualityEnum.optional
 
 stories.get("/:sid", async (c) => {
   const story = await loadStory(c.req.param("sid"));
-  return c.json({ story, jobs: jobSummary(story.id), production: productionSummary(story), exports: await listExports(story.id) });
+  return c.json({
+    story,
+    jobs: jobSummary(story.id),
+    // solo vignette e tavole: la pagina Produzione non deve contare copertine, vestiti o personaggi in coda
+    productionJobs: jobSummary(story.id, PRODUCTION_JOBS),
+    productionSpentUsd: await storySpend(story.id, PRODUCTION_JOBS),
+    production: productionSummary(story),
+    exports: await listExports(story.id),
+  });
 });
 
 /** File già esportati (PDF, CBZ) nella cartella exports/ della storia, dal più recente. */

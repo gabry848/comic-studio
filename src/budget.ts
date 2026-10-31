@@ -123,6 +123,15 @@ export async function commit(entry: Omit<LedgerEntry, "at">): Promise<void> {
   await writeChain;
 }
 
+/** Spesa registrata di una storia; purposes limita alle generazioni di quel tipo (es. ["panel", "page"]). */
+export async function storySpend(storyId: string, purposes?: string[]): Promise<number> {
+  const l = await readLedger();
+  const total = l.entries
+    .filter((e) => e.storyId === storyId && (!purposes || purposes.includes(e.op.split(":")[1] ?? "")))
+    .reduce((a, e) => a + e.costUsd, 0);
+  return Number(total.toFixed(4));
+}
+
 export async function budgetStatus() {
   const cfg = getConfig();
   const l = await readLedger();

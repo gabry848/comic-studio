@@ -97,8 +97,12 @@ export function listJobs(storyId?: string): Job[] {
   return [...jobs.values()].filter((j) => !storyId || j.storyId === storyId);
 }
 
-export function jobSummary(storyId: string) {
-  const list = listJobs(storyId);
+/** Lavori di produzione: vignette e tavole intere (non copertine, personaggi, vestiti, bozzetti...). */
+export const PRODUCTION_JOBS: JobKind[] = ["panel", "page"];
+
+/** Riepilogo dei lavori della storia; kinds limita ai tipi indicati (es. PRODUCTION_JOBS). */
+export function jobSummary(storyId: string, kinds?: JobKind[]) {
+  const list = listJobs(storyId).filter((j) => !kinds || kinds.includes(j.kind));
   const by = (s: Job["status"]) => list.filter((j) => j.status === s).length;
   return {
     queued: by("queued"),
@@ -114,11 +118,12 @@ export function jobSummary(storyId: string) {
   };
 }
 
-export async function cancelStoryJobs(storyId: string): Promise<number> {
+/** Annulla i lavori in coda della storia; kinds limita ai tipi indicati. */
+export async function cancelStoryJobs(storyId: string, kinds?: JobKind[]): Promise<number> {
   let n = 0;
   const cancelled: Job[] = [];
   for (const j of jobs.values()) {
-    if (j.storyId === storyId && j.status === "queued") {
+    if (j.storyId === storyId && j.status === "queued" && (!kinds || kinds.includes(j.kind))) {
       j.status = "cancelled";
       j.finishedAt = new Date().toISOString();
       cancelled.push(j);

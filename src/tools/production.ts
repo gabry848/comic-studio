@@ -145,7 +145,7 @@ export const productionCancel = server.tool(
   {
     name: "production_cancel",
     title: "Ferma la produzione",
-    description: "Annulla i lavori ancora in coda per la storia (quelli già in corso terminano).",
+    description: "Annulla le vignette e le tavole ancora in coda per la storia (quelle già in corso terminano). Copertine, personaggi e vestiti in coda non vengono toccati.",
     inputSchema: z.object({ storyId: z.string() }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },

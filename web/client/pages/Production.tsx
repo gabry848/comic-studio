@@ -36,7 +36,7 @@ import { cx, ErrorNote } from "../components/ui";
 const TITLE = "Produzione";
 
 const drawingPanel = (p: Panel) => busy(p.status);
-const working = (v: StoryView) => v.jobs.queued + v.jobs.running > 0 || v.story.panels.some(drawingPanel);
+const working = (v: StoryView) => v.productionJobs.queued + v.productionJobs.running > 0 || v.story.panels.some(drawingPanel);
 /** Vignette che "Avvia la produzione" mette in coda: mai disegnate o fallite, e non già in coda. */
 const toProduce = (s: Story) => s.panels.filter((p) => !drawingPanel(p) && (p.versions.length === 0 || p.status === "failed"));
 
@@ -54,7 +54,7 @@ export function ProductionPage() {
   const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "production", entityKind: selected ? "panel" : undefined, entityId: selected?.id }} variant="float" />;
 
   if (!s || !story.data) return <SectionLoading title={TITLE} error={story.error} />;
-  const { jobs } = story.data;
+  const { productionJobs: jobs, productionSpentUsd } = story.data;
 
   const approve = (p: Panel) => run.mutate(() => api("POST", `/stories/${sid}/panels/${p.id}/review`, { ok: true, notes: "Approvata dall'autore" }));
   const regenerate = (p: Panel) => run.mutate(() => api("POST", `/stories/${sid}/panels/${p.id}/regenerate`, {}));
@@ -144,7 +144,7 @@ export function ProductionPage() {
           prima di produrre.
         </Notice>
       )}
-      <Progress s={s} costUsd={jobs.costUsd} active={active} queued={jobs.queued + jobs.running} />
+      <Progress s={s} costUsd={productionSpentUsd} active={active} queued={jobs.queued + jobs.running} />
       <div className="mb-6">
         <ChatChips items={["Approva tutte le vignette da approvare", "Rifai le vignette con errore", "Controlla la coerenza dei personaggi"]} />
       </div>
@@ -190,7 +190,7 @@ function Progress({ s, costUsd, active, queued }: { s: Story; costUsd: number; a
         <span className="text-accent">{review} da approvare</span>
         {failed > 0 && <span className="text-red-600 dark:text-red-400">{failed} con errore</span>}
         {active && <span className="text-amber-700 dark:text-amber-300">{queued} in lavorazione</span>}
-        <span className="ml-auto text-zinc-500" title="Spesa delle generazioni di questa storia">
+        <span className="ml-auto text-zinc-500" title="Spesa per vignette e tavole di questa storia">
           Speso ${costUsd.toFixed(2)}
         </span>
       </div>

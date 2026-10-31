@@ -139,6 +139,19 @@ test("queuePanels mette in coda in ordine di lettura e passa in produzione", asy
   await core.waitForIdle(id, 10_000);
 });
 
+test("produzione: i bozzetti in coda non contano e non si annullano con Ferma la produzione", async () => {
+  const id = await newStory();
+  await core.saveScript(id, { pages: twoPages });
+  await core.generateThumbnails(id);
+  assert.ok(core.jobSummary(id).queued + core.jobSummary(id).running > 0);
+  const prod = core.jobSummary(id, core.PRODUCTION_JOBS);
+  assert.equal(prod.queued + prod.running, 0);
+  assert.equal(await core.cancelProduction(id), 0);
+  await core.waitForIdle(id, 10_000);
+  assert.equal(core.jobSummary(id).cancelled, 0);
+  assert.equal(await core.storySpend(id, core.PRODUCTION_JOBS), 0);
+});
+
 test("onQueueChange riceve storyId e stato del job", async () => {
   const id = await newStory();
   await core.saveScript(id, { pages: [{ panels: [{ description: "a" }] }] });

@@ -74,6 +74,10 @@ export interface StorySummary {
 export interface StoryView {
   story: Story;
   jobs: { queued: number; running: number; failed: number; costUsd: number };
+  /** Solo vignette e tavole intere */
+  productionJobs: { queued: number; running: number; failed: number; costUsd: number };
+  /** Spesa registrata per vignette e tavole di questa storia (resta dopo un riavvio) */
+  productionSpentUsd: number;
 }
 
 export interface LibraryItem {

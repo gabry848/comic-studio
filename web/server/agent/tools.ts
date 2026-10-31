@@ -530,9 +530,9 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "production_cancel",
     label: "Ferma la produzione",
-    description: "Annulla i lavori ancora in coda della storia.",
+    description: "Annulla le vignette e le tavole ancora in coda della storia (non copertine, personaggi o vestiti).",
     schema: z.object({ storyId }),
-    run: async (a) => `Annullati ${await cancelProduction(a.storyId)} lavori.`,
+    run: async (a) => `Annullati ${await cancelProduction(a.storyId)} lavori di produzione.`,
   }),
   def({
     name: "panel_regenerate",
