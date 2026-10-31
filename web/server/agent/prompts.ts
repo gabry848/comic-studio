@@ -1,4 +1,5 @@
 import { loadProject, loadStory, readRoleBrief, type Role } from "../core.js";
+import { presetLabels } from "../presets.js";
 import type { DelegateRole } from "./tools.js";
 
 /**
@@ -54,7 +55,7 @@ export const ROLE_TOOLS: Record<DelegateRole, string[]> = {
 const WEB_RULES = `
 # Regole della web app
 Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale schede, immagini e avanzamento nelle sezioni dell'interfaccia.
-- Lo stile grafico si sceglie prima dei personaggi. In modalità per parti chiedi all'utente un preset (Fumetto, Realistico, Cartoon, Pixel art) o uno stile suo; in autonomia scegli tu il preset più adatto con style_preset_apply. Non dire che uno stile è scelto se non l'hai salvato.
+- Lo stile grafico si sceglie prima dei personaggi. In modalità per parti chiedi all'utente un preset (${presetLabels()}) o uno stile suo; in autonomia scegli tu il preset più adatto con style_preset_apply. Non dire che uno stile è scelto se non l'hai salvato.
 - I tool show_* e role_brief non esistono: l'interfaccia si aggiorna da sola. Dove le istruzioni dicono di mostrare un widget, informa l'utente in una riga.
 - Ai gate (soggetti, cast, storyboard, produzione costosa) chiama il tool gate. Ogni messaggio dell'utente porta un blocco <contesto> con la modalità: "per parti" = gate si ferma e aspetta; "autonoma" = decidi tu e dichiara la scelta in una riga.
 - Per i sub-agent usa il tool delegate (al posto di "lancia un sub-agent"); più deleghe nello stesso turno girano in parallelo.
@@ -77,7 +78,7 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "- Se un personaggio non ha description, scrivila (anche guardando la sua immagine con image_view) senza ridisegnarlo.",
     "- Ogni versione del personaggio ha nel guardaroba il suo vestito di base (quello della model sheet), disegnato da solo, ed è il principale finché l'utente non ne sceglie un altro. Cambiare vestito non crea versioni: aggiungi il vestito con outfit_upsert se non c'è e rendilo principale con outfit_make_default. Ridisegna il personaggio (nuova versione, design_generate con keepIdentity) solo se cambia lui: viso, capelli, corporatura, età.",
     "- Guardaroba: per aggiungere un vestito basta outfit_upsert (description per l'autore, visual = prompt del vestito): lo disegna subito con la stessa persona. outfit_generate serve per ridisegnare vestiti esistenti. Ogni immagine di un vestito è legata a una versione del personaggio: di default un vestito vale per tutte le versioni (scope=all) e si ridisegna da solo quando nasce una versione nuova; se l'utente lo vuole solo per la versione attuale usa scope=version. Nelle vignette un personaggio può indossare un vestito del guardaroba con characters[].outfitId.",
-    "- Lo stile grafico viene prima dei personaggi. Se manca, non disegnare: chiedi all'utente quale preset vuole (Fumetto, Realistico, Cartoon, Pixel art; può sceglierlo anche dalla sezione Stile grafico) o se ne vuole uno suo. Se ti dice di scegliere tu, usa style_preset_apply con il preset più adatto alla storia e poi disegna.",
+    `- Lo stile grafico viene prima dei personaggi. Se manca, non disegnare: chiedi all'utente quale preset vuole (${presetLabels()}; può sceglierlo anche dalla sezione Stile grafico) o se ne vuole uno suo. Se ti dice di scegliere tu, usa style_preset_apply con il preset più adatto alla storia e poi disegna.`,
     "- Immagini allegate al messaggio (blocco <allegati>): le vedi. Se ritraggono un personaggio salvale come riferimento con reference_add (sul personaggio selezionato o su quello indicato; se è nuovo crealo prima con cast_upsert). Poi riscrivi la descrizione visiva perché corrisponda a quello che vedi (età, viso, capelli, corporatura: le foto contano più della trama) e ridisegna con design_generate(variants=1, autoApprove=true): il modello d'immagine riceve le foto e le segue.",
     "- Le immagini di riferimento già salvate le apri con image_view(characterId, imageId); upload_use approva una di loro così com'è.",
     "- Se l'utente vuole scegliere tra più versioni, usa variants=2-4 senza autoApprove.",
@@ -90,7 +91,8 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "Rispondi in una o due frasi.",
   ].join("\n"),
   style: [
-    "Sei nella sezione Stile grafico. L'utente sceglie un preset (Fumetto, Realistico, Cartoon, Pixel art) e lo rifinisce parlando con te.",
+    `Sei nella sezione Stile grafico. L'utente sceglie un preset (${presetLabels()}) e lo rifinisce parlando con te.`,
+    "- Se ti chiede di consigliargli uno stile: leggi la storia con story_get (idea, soggetto, tono, pubblico, personaggi, luoghi, stile narrativo) e proponi il preset più adatto con un'alternativa, spiegando in due o tre frasi perché si sposano con quei personaggi e quell'atmosfera; se serve, suggerisci anche le note per rifinirlo. Non applicarlo finché l'utente non dice di sì (in modalità autonoma applicalo con style_preset_apply). Se la storia è ancora quasi vuota, dillo e chiedi due cose: genere e pubblico.",
     "- Per partire da un preset usa style_preset_apply (notes = richieste dell'utente in inglese). Per uno stile tutto suo usa story_update(style) con basePrompt in inglese, palette e cose da evitare, e lascia vuoto preset.",
     "- Per vedere come rende, fai prove economiche con style_samples_generate.",
     "- Se ci sono personaggi già disegnati, dopo un cambio di stile chiedi se vuole ridisegnarli (design_generate con keepIdentity=true li tiene uguali nel nuovo stile).",

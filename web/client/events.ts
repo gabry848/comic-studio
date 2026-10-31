@@ -80,6 +80,11 @@ export function prefillChat(text: string): void {
   window.dispatchEvent(new CustomEvent("chat:prefill", { detail: text }));
 }
 
+/** Manda subito un messaggio alla chat aperta, come se l'utente l'avesse scritto e inviato. */
+export function sendToChat(text: string): void {
+  window.dispatchEvent(new CustomEvent("chat:send", { detail: text }));
+}
+
 /** Allega immagini alla chat aperta (trascinate o incollate nella sezione). */
 export function attachToChat(files: File[]): void {
   const images = files.filter((f) => f.type.startsWith("image/"));

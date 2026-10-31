@@ -276,7 +276,7 @@ test("progetti: copertine dai personaggi e nome dato dalla chat", async () => {
 
 test("stile grafico: preset da REST e dalla chat", async () => {
   const presets = await api("GET", "/style-presets");
-  assert.deepEqual(presets.map((p: { id: string }) => p.id), ["comic", "realistic", "cartoon", "pixel"]);
+  assert.deepEqual(presets.map((p: { id: string }) => p.id), ["comic", "realistic", "cartoon", "pixel", "manga", "noir", "watercolor", "ligne-claire", "vintage"]);
   const s = (await api("POST", `/projects/${projectId}/stories`, { request: "storia in pixel" })).id;
   const style = await api("POST", `/stories/${s}/style/preset`, { presetId: "pixel" });
   assert.equal(style.preset, "pixel");

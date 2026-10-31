@@ -227,6 +227,14 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
     return () => window.removeEventListener("chat:attach", onAttach);
   }, []);
 
+  // messaggi inviati da un pulsante della sezione (es. "Consigliami uno stile")
+  const sendRef = useRef<(t: string) => Promise<void>>(undefined);
+  useEffect(() => {
+    const onSend = (e: Event) => void sendRef.current?.((e as CustomEvent<string>).detail);
+    window.addEventListener("chat:send", onSend);
+    return () => window.removeEventListener("chat:send", onSend);
+  }, []);
+
   // primo messaggio scritto alla creazione del progetto: parte da solo, una volta
   const sentInitial = useRef(false);
   useEffect(() => {
@@ -276,6 +284,8 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
       if (!preset) setText(t);
     }
   }
+
+  sendRef.current = send;
 
   async function patch(p: Partial<Pick<ChatMeta, "autonomous" | "model" | "effort">>) {
     if (!chatId) return;

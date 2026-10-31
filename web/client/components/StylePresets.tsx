@@ -82,6 +82,124 @@ ${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="#ff3b5c" ${ink(3.5
 </svg>`;
 }
 
+function sceneManga(): string {
+  const ink = (width = 1.6) => `stroke="#111" stroke-width="${width}" stroke-linejoin="round"`;
+  const speed = Array.from({ length: 18 }, (_, i) => {
+    const a = (i / 18) * Math.PI * 2;
+    return `M${(78 + Math.cos(a) * 40).toFixed(1)} ${(66 + Math.sin(a) * 40).toFixed(1)} L${(78 + Math.cos(a) * 140).toFixed(1)} ${(66 + Math.sin(a) * 140).toFixed(1)}`;
+  }).join(" ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200">
+<defs><pattern id="t" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".9" fill="#111"/></pattern>
+<pattern id="t2" width="3" height="3" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.1" fill="#111"/></pattern></defs>
+<rect width="160" height="200" fill="#fff"/>
+<rect width="160" height="150" fill="url(#t)" opacity=".55"/>
+<path d="${speed}" stroke="#111" stroke-width=".8" opacity=".7"/>
+<polygon points="${LIGHTHOUSE.beam}" fill="#fff" ${ink()}/>
+<path d="M0 146 L44 126 L80 130 L104 150 L0 150Z" fill="url(#t2)" ${ink()}/>
+<polygon points="${LIGHTHOUSE.tower}" fill="#fff" ${ink(2)}/>
+${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="#111" ${ink()}/>`).join("")}
+<rect x="68" y="60" width="20" height="12" fill="#fff" ${ink(2)}/><polygon points="65,60 78,47 91,60" fill="#111" ${ink()}/>
+<rect y="150" width="160" height="50" fill="#111"/>
+<path d="M6 162 q10 -5 20 0 M40 174 q12 -6 24 0 M92 160 q10 -5 20 0 M116 182 q12 -6 24 0 M14 190 q8 -4 16 0" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+</svg>`;
+}
+
+function sceneNoir(): string {
+  const rain = Array.from({ length: 34 }, (_, i) => {
+    const x = (i * 47) % 170;
+    const y = (i * 71) % 200;
+    return `M${x} ${y} l-5 13`;
+  }).join(" ");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200">
+<rect width="160" height="200" fill="#0b0b0d"/>
+<circle cx="122" cy="44" r="16" fill="#e9e6dc"/><circle cx="128" cy="40" r="14" fill="#0b0b0d"/>
+<polygon points="${LIGHTHOUSE.beam}" fill="#f2efe4" opacity=".92"/>
+<path d="M0 146 L44 126 L80 130 L104 150 L0 150Z" fill="#000"/>
+<polygon points="${LIGHTHOUSE.tower}" fill="#000"/>
+<polygon points="62,134 70,72 74,72 68,134" fill="#e9e6dc" opacity=".85"/>
+${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="#c1121f"/>`).join("")}
+<rect x="68" y="60" width="20" height="12" fill="#fff8d6"/><polygon points="65,60 78,47 91,60" fill="#000"/>
+<rect y="150" width="160" height="50" fill="#000"/>
+<path d="M58 156 h60 M68 164 h40 M80 172 h18" stroke="#f2efe4" stroke-width="1.4" opacity=".8"/>
+<path d="${rain}" stroke="#9aa0a6" stroke-width=".7" opacity=".55"/>
+</svg>`;
+}
+
+function sceneWatercolor(): string {
+  const line = `fill="none" stroke="#5b4636" stroke-width=".9" stroke-linejoin="round" opacity=".75"`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200">
+<defs>
+<filter id="w" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="3" seed="4"/><feDisplacementMap in="SourceGraphic" scale="7"/><feGaussianBlur stdDeviation=".9"/></filter>
+<filter id="p"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="2"/><feColorMatrix values="0 0 0 0 .55 0 0 0 0 .48 0 0 0 0 .38 0 0 0 .13 0"/></filter>
+</defs>
+<rect width="160" height="200" fill="#f8f2e4"/>
+<g filter="url(#w)">
+<path d="M-6 -6 H166 V120 Q80 100 -6 124Z" fill="#9cc3d9" opacity=".55"/>
+<path d="M-6 70 Q60 60 166 84 V150 H-6Z" fill="#f2c4a0" opacity=".45"/>
+<circle cx="122" cy="46" r="17" fill="#f6d07a" opacity=".7"/>
+<polygon points="${LIGHTHOUSE.beam}" fill="#fff6cf" opacity=".7"/>
+<path d="M-4 147 L44 127 L80 131 L106 151 L-4 151Z" fill="#a9876a" opacity=".7"/>
+<polygon points="${LIGHTHOUSE.tower}" fill="#fbf7ee" opacity=".95"/>
+${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="#d9655b" opacity=".7"/>`).join("")}
+<rect x="68" y="60" width="20" height="12" fill="#f6d07a" opacity=".8"/><polygon points="65,60 78,47 91,60" fill="#b5524a" opacity=".7"/>
+<rect x="-6" y="149" width="172" height="57" fill="#4f8fb5" opacity=".6"/>
+<path d="M-6 172 Q80 160 166 178 V206 H-6Z" fill="#2f6a91" opacity=".45"/>
+</g>
+<polygon points="${LIGHTHOUSE.tower}" ${line}/><polygon points="65,60 78,47 91,60" ${line}/><rect x="68" y="60" width="20" height="12" ${line}/>
+<path d="M0 146 L44 126 L80 130 L104 150" ${line}/>
+<rect width="160" height="200" filter="url(#p)"/>
+</svg>`;
+}
+
+function sceneLigneClaire(): string {
+  const ink = `stroke="#1a1a1a" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200">
+<rect width="160" height="200" fill="#a8d8f0"/>
+<path d="M14 40 q4 -9 13 -5 q5 -8 14 -2 q9 0 7 8 h-34z" fill="#fff" ${ink}/>
+<path d="M100 26 q3 -7 10 -4 q4 -6 11 -1 q7 0 5 6 h-26z" fill="#fff" ${ink}/>
+<circle cx="130" cy="62" r="11" fill="#ffe066" ${ink}/>
+<polygon points="${LIGHTHOUSE.beam}" fill="#fff7c2" ${ink}/>
+<path d="M0 146 L44 126 L80 130 L104 150 L0 150Z" fill="#c9a26b" ${ink}/>
+<path d="M14 140 l6 -3 M34 136 l8 -2 M60 135 l6 2" ${ink}/>
+<polygon points="${LIGHTHOUSE.tower}" fill="#fdfaf2" ${ink}/>
+${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="#e63946" ${ink}/>`).join("")}
+<rect x="68" y="60" width="20" height="12" fill="#ffe066" ${ink}/><path d="M73 60 v12 M83 60 v12" ${ink}/><polygon points="65,60 78,47 91,60" fill="#2a6f97" ${ink}/>
+<rect y="150" width="160" height="50" fill="#3a86c8" ${ink}/>
+<path d="M12 166 h14 M50 178 h18 M100 162 h16 M126 186 h14 M24 192 h12" ${ink}/>
+<path d="M120 112 l6 -4 l6 4 M136 102 l5 -3 l5 3" fill="none" ${ink}/>
+</svg>`;
+}
+
+function sceneVintage(): string {
+  const ink = `fill="none" stroke="#1c1712" stroke-width="2.2" stroke-linejoin="round"`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200">
+<defs>
+<pattern id="r" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(15)"><circle cx="2.5" cy="2.5" r="1.5" fill="#d1495b"/></pattern>
+<pattern id="c" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(75)"><circle cx="2.5" cy="2.5" r="1.7" fill="#3d8eb9"/></pattern>
+<pattern id="y" width="4" height="4" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.4" fill="#e8b931"/></pattern>
+<filter id="age"><feTurbulence type="fractalNoise" baseFrequency=".6" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 .45 0 0 0 0 .32 0 0 0 0 .15 0 0 0 .22 0"/></filter>
+</defs>
+<rect width="160" height="200" fill="#efdcb0"/>
+<g transform="translate(1.8 1.2)" opacity=".85">
+<rect width="160" height="150" fill="url(#c)" opacity=".75"/>
+<circle cx="122" cy="44" r="18" fill="url(#y)"/>
+<polygon points="${LIGHTHOUSE.beam}" fill="url(#y)" opacity=".8"/>
+<path d="M0 146 L44 126 L80 130 L104 150 L0 150Z" fill="#9c6b3c" opacity=".8"/>
+${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="url(#r)"/>`).join("")}
+<polygon points="65,60 78,47 91,60" fill="url(#r)"/><rect x="68" y="60" width="20" height="12" fill="url(#y)"/>
+<rect y="150" width="160" height="50" fill="url(#c)"/>
+</g>
+<circle cx="122" cy="44" r="18" ${ink}/>
+<polygon points="${LIGHTHOUSE.beam}" ${ink}/>
+<path d="M0 146 L44 126 L80 130 L104 150" ${ink}/>
+<polygon points="${LIGHTHOUSE.tower}" ${ink}/>
+${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" ${ink}/>`).join("")}
+<rect x="68" y="60" width="20" height="12" ${ink}/><polygon points="65,60 78,47 91,60" ${ink}/>
+<path d="M0 150 H160 M10 168 q8 -6 16 0 M52 180 q8 -6 16 0 M98 166 q8 -6 16 0 M126 186 q8 -6 16 0" ${ink}/>
+<rect width="160" height="200" filter="url(#age)"/>
+</svg>`;
+}
+
 const svgUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 /** Pixel art: la scena realistica rimpicciolita, con pochi colori, poi ingrandita senza sfumare. */
@@ -107,7 +225,17 @@ function PixelArt({ className }: { className?: string }) {
   return <canvas ref={ref} width={56} height={70} className={cx("[image-rendering:pixelated]", className)} />;
 }
 
-const SCENES: Record<string, () => string> = { comic: sceneComic, realistic: sceneRealistic, cartoon: sceneCartoon, pixel: sceneRealistic };
+const SCENES: Record<string, () => string> = {
+  comic: sceneComic,
+  realistic: sceneRealistic,
+  cartoon: sceneCartoon,
+  pixel: sceneRealistic,
+  manga: sceneManga,
+  noir: sceneNoir,
+  watercolor: sceneWatercolor,
+  "ligne-claire": sceneLigneClaire,
+  vintage: sceneVintage,
+};
 
 /** SVG dell'anteprima di un preset (la pixel art parte da quella realistica). */
 export const presetSvg = (id: string): string | undefined => SCENES[id]?.();

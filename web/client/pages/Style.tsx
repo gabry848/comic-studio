@@ -27,7 +27,9 @@ import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { PresetArt, useStylePresets, type StylePreset } from "../components/StylePresets";
 import { cx, ErrorNote } from "../components/ui";
-import { prefillChat } from "../events";
+import { prefillChat, sendToChat } from "../events";
+
+const RECOMMEND = "Consigliami lo stile grafico più adatto a questa storia, in base ai personaggi, ai luoghi e all'atmosfera.";
 
 /**
  * Sezione Stile grafico, costruita come la scheda di un personaggio: l'immagine
@@ -61,9 +63,14 @@ export function StylePage() {
     });
   };
   const fromLibrary = (
-    <button type="button" onClick={() => setLibraryOpen((o) => !o)} className={headerButtonClass}>
-      Dalla libreria
-    </button>
+    <>
+      <button type="button" onClick={() => sendToChat(RECOMMEND)} className={headerButtonClass}>
+        Consigliami uno stile
+      </button>
+      <button type="button" onClick={() => setLibraryOpen((o) => !o)} className={headerButtonClass}>
+        Dalla libreria
+      </button>
+    </>
   );
   const library = libraryOpen && <LibraryPicker kind="style" storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />;
 
@@ -76,6 +83,14 @@ export function StylePage() {
         </p>
         {library}
         <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
+          <button type="button" onClick={() => sendToChat(RECOMMEND)} className="group block text-left">
+            <div className="flex aspect-[4/5] flex-col items-center justify-center gap-3 rounded-2xl bg-accent-soft p-5 text-center ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:bg-orange-950 dark:ring-zinc-800">
+              <span className="text-4xl leading-none text-accent">✦</span>
+              <span className="text-sm font-medium text-accent">Chiedi all'agent</span>
+            </div>
+            <p className="mt-2 font-medium">Consigliami tu</p>
+            <p className="text-xs leading-relaxed text-zinc-500">L'agent guarda personaggi, luoghi e atmosfera della storia e ti propone lo stile più adatto.</p>
+          </button>
           {presets.data?.map((p) => (
             <button key={p.id} type="button" disabled={run.isPending} onClick={() => choose(p)} className="group block text-left disabled:opacity-60">
               <div className="aspect-[4/5] overflow-hidden rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800">
@@ -190,7 +205,7 @@ export function StylePage() {
 
           <section className="md:col-span-2 xl:col-span-1">
             <p className="mb-2 text-xs tracking-wide text-zinc-400 uppercase">Preset</p>
-            <div className="-m-1 flex gap-3 overflow-x-auto p-1 xl:flex-col xl:overflow-x-visible">
+            <div className="-m-1 flex gap-3 overflow-x-auto p-1 xl:grid xl:grid-cols-2 xl:overflow-x-visible">
               {presets.data?.map((p) => {
                 const active = style.preset === p.id;
                 return (
