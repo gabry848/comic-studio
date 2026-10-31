@@ -1,36 +1,20 @@
 import { z } from "zod";
-import { getConfig, type EngineId, type Quality } from "../config.js";
 import { imageForModel } from "../images.js";
-import { cancelStoryJobs, enqueue, waitForIdle } from "../jobs.js";
-import { getTemplate, layoutStory, panelsOfPage, TEMPLATES } from "../layout.js";
-import { selectedVersion, usableImage } from "../prompts.js";
-import { Anchor, Balloon, PanelCharacter, ScriptPageInput, SizeClass, type Story } from "../schemas.js";
-import { productionSummary } from "../snapshot.js";
+import { EngineEnum, LetteringEnum, PanelPatch, QualityEnum, ScriptPageInput } from "../schemas.js";
+import { resolveImage } from "../services/media.js";
+import {
+  cancelProduction,
+  generatePageSheet,
+  generateThumbnails,
+  productionStatus as getProductionStatus,
+  regeneratePanel,
+  reviewPanel,
+  startProduction,
+  usePageSheet,
+} from "../services/production.js";
+import { applyLayout, listTemplates, saveScript, updatePanel } from "../services/script.js";
 import { server } from "../studio.js";
-import { addLog, loadStory, newId, updateStory } from "../store.js";
-import { fail, ok, okJson, safe } from "./util.js";
-
-const EngineEnum = z.enum(["openai", "comfyui", "drawthings", "mock"]);
-const QualityEnum = z.enum(["low", "medium", "high", "xhigh", "max"]);
-const LetteringEnum = z
-  .enum(["model", "code"])
-  .describe("model = nuvolette e testi disegnati dal modello dentro la vignetta (default); code = aggiunti dopo via codice");
-
-function validateRefs(s: Story): string[] {
-  const warnings: string[] = [];
-  const charIds = new Set(s.characters.map((c) => c.id));
-  const locIds = new Set(s.locations.map((l) => l.id));
-  for (const p of s.panels) {
-    for (const c of p.characters) if (!charIds.has(c.characterId)) warnings.push(`p${p.page}.${p.index}: personaggio sconosciuto '${c.characterId}'`);
-    if (p.locationId && !locIds.has(p.locationId)) warnings.push(`p${p.page}.${p.index}: luogo sconosciuto '${p.locationId}'`);
-    for (const b of p.balloons) {
-      if (b.speakerId && !charIds.has(b.speakerId)) warnings.push(`p${p.page}.${p.index}: parlante sconosciuto '${b.speakerId}'`);
-      if (b.text.length > 160) warnings.push(`p${p.page}.${p.index}: nuvoletta lunga (${b.text.length} caratteri), meglio dividerla`);
-    }
-    if (p.balloons.length > 4) warnings.push(`p${p.page}.${p.index}: ${p.balloons.length} nuvolette sono troppe per una vignetta`);
-  }
-  return warnings;
-}
+import { ok, okJson, safe } from "./util.js";
 
 export const scriptSave = server.tool(
   {
@@ -46,62 +30,10 @@ export const scriptSave = server.tool(
     }),
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
-  safe(async ({ storyId, pages, mode, startPage }) => {
-    let layout: { page: number; templateId: string }[] = [];
-    let warnings: string[] = [];
-    await updateStory(storyId, (s) => {
-      let first = 1;
-      if (mode === "replace") {
-        s.pages = [];
-        s.panels = [];
-      } else if (mode === "append") {
-        first = (s.pages.at(-1)?.number ?? 0) + 1;
-      } else {
-        first = startPage ?? 1;
-        const replaced = new Set(pages.map((_, i) => first + i));
-        s.pages = s.pages.filter((p) => !replaced.has(p.number));
-        s.panels = s.panels.filter((p) => !replaced.has(p.page));
-      }
-      pages.forEach((pg, i) => {
-        const number = first + i;
-        if (pg.templateId) {
-          const t = getTemplate(pg.templateId);
-          if (t.cells.length !== pg.panels.length) {
-            throw new Error(`Tavola ${number}: il template ${t.id} ha ${t.cells.length} vignette ma ne hai scritte ${pg.panels.length}`);
-          }
-        }
-        s.pages.push({ number, templateId: pg.templateId, slots: {}, useSheet: false });
-        pg.panels.forEach((p, j) => {
-          s.panels.push({
-            id: newId("pnl"),
-            page: number,
-            index: j + 1,
-            size: p.size ?? "normal",
-            shot: p.shot ?? "",
-            description: p.description,
-            characters: (p.characters ?? []).map((c) => PanelCharacter.parse(c)),
-            locationId: p.locationId,
-            lighting: p.lighting ?? "",
-            mood: p.mood ?? "",
-            freeSpace: p.freeSpace,
-            balloons: (p.balloons ?? []).map((b) => Balloon.parse(b)),
-            continuity: p.continuity ?? true,
-            extraPrompt: p.extraPrompt ?? "",
-            status: "draft",
-            versions: [],
-          });
-        });
-      });
-      s.pages.sort((a, b) => a.number - b.number);
-      layout = layoutStory(s);
-      warnings = validateRefs(s);
-      s.phase = s.characters.some((c) => c.role !== "extra" && !c.sheet.approvedId) ? "design" : "storyboard";
-      addLog(s, "screenwriter", `Sceneggiatura salvata: ${pages.length} tavole, ${pages.reduce((a, p) => a + p.panels.length, 0)} vignette`);
-    });
-    const story = await loadStory(storyId);
-    const ids = story.pages.map((pg) => ({ page: pg.number, template: pg.templateId, panels: panelsOfPage(story, pg.number).map((p) => p.id) }));
+  safe(async ({ storyId, ...input }) => {
+    const { layout, warnings } = await saveScript(storyId, input);
     return ok(
-      `Sceneggiatura salvata e impaginata.\n${JSON.stringify({ layout: ids }, null, 1)}${warnings.length ? `\nATTENZIONE:\n- ${warnings.join("\n- ")}` : ""}`,
+      `Sceneggiatura salvata e impaginata.\n${JSON.stringify({ layout }, null, 1)}${warnings.length ? `\nATTENZIONE:\n- ${warnings.join("\n- ")}` : ""}`,
     );
   }),
 );
@@ -112,46 +44,14 @@ export const panelUpdate = server.tool(
     title: "Modifica una vignetta",
     description:
       "Modifica una vignetta: descrizione, inquadratura, personaggi, nuvolette, peso (size), zona libera, versione selezionata. Se cambi size la tavola viene reimpaginata. Non rigenera l'immagine: per quello usa panel_regenerate.",
-    inputSchema: z.object({
-      storyId: z.string(),
-      panelId: z.string(),
-      size: SizeClass.optional(),
-      shot: z.string().optional(),
-      description: z.string().optional(),
-      characters: z.array(PanelCharacter).optional(),
-      locationId: z.string().optional(),
-      lighting: z.string().optional(),
-      mood: z.string().optional(),
-      freeSpace: Anchor.optional(),
-      balloons: z.array(Balloon).optional(),
-      extraPrompt: z.string().optional(),
-      continuity: z.boolean().optional(),
-      selectedVersionId: z.string().optional().describe("Torna a una versione precedente dell'immagine"),
-    }),
+    inputSchema: PanelPatch.extend({ storyId: z.string(), panelId: z.string() }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   safe(async ({ storyId, panelId, ...patch }) => {
-    let bakedNote = "";
-    await updateStory(storyId, (s) => {
-      const p = s.panels.find((p) => p.id === panelId);
-      if (!p) throw new Error(`Vignetta ${panelId} non trovata`);
-      if (patch.selectedVersionId && !p.versions.some((v) => v.id === patch.selectedVersionId)) {
-        throw new Error(`Versione ${patch.selectedVersionId} non trovata`);
-      }
-      const resize = patch.size && patch.size !== p.size;
-      for (const [k, v] of Object.entries(patch)) if (v !== undefined) (p as Record<string, unknown>)[k] = v;
-      if (resize) {
-        const page = s.pages.find((pg) => pg.number === p.page);
-        if (page) page.templateId = undefined;
-        layoutStory(s);
-      }
-      addLog(s, "director", `Modificata vignetta p${p.page}.${p.index}: ${Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined).join(", ")}`);
-      const v = p.versions.find((x) => x.id === p.selectedVersionId) ?? p.versions.at(-1);
-      if (patch.balloons && v?.lettering === "model") {
-        bakedNote =
-          " ATTENZIONE: in questa vignetta le nuvolette sono disegnate nell'immagine: per vedere il nuovo testo rigenerala con panel_regenerate (oppure lettering='code' per sovrapporle via codice).";
-      }
-    });
+    const { bakedLettering } = await updatePanel(storyId, panelId, patch);
+    const bakedNote = bakedLettering
+      ? " ATTENZIONE: in questa vignetta le nuvolette sono disegnate nell'immagine: per vedere il nuovo testo rigenerala con panel_regenerate (oppure lettering='code' per sovrapporle via codice)."
+      : "";
     return ok(`Vignetta aggiornata.${bakedNote}`);
   }),
 );
@@ -164,17 +64,7 @@ export const layoutTemplates = server.tool(
     inputSchema: z.object({ panels: z.number().int().min(1).max(9).optional().describe("Filtra per numero di vignette") }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  safe(async ({ panels }) =>
-    okJson(
-      "Template disponibili (celle in ordine di lettura)",
-      TEMPLATES.filter((t) => !panels || t.cells.length === panels).map((t) => ({
-        id: t.id,
-        panels: t.cells.length,
-        sizes: t.cells.map((c) => c.size),
-        description: t.description,
-      })),
-    ),
-  ),
+  safe(async ({ panels }) => okJson("Template disponibili (celle in ordine di lettura)", listTemplates(panels))),
 );
 
 export const layoutApply = server.tool(
@@ -186,58 +76,10 @@ export const layoutApply = server.tool(
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   safe(async ({ storyId, page, templateId }) => {
-    const { result } = await updateStory(storyId, (s) => {
-      if (page !== undefined) {
-        const pg = s.pages.find((p) => p.number === page);
-        if (!pg) throw new Error(`Tavola ${page} non trovata`);
-        if (templateId) {
-          const t = getTemplate(templateId);
-          const n = panelsOfPage(s, page).length;
-          if (t.cells.length !== n) throw new Error(`Il template ${templateId} ha ${t.cells.length} vignette, la tavola ne ha ${n}`);
-        }
-        pg.templateId = templateId;
-      }
-      return layoutStory(s);
-    });
+    const result = await applyLayout(storyId, { page, templateId });
     return okJson("Impaginazione aggiornata. Nota: le vignette già generate in un formato diverso verranno ritagliate; rigenerale se serve.", result);
   }),
 );
-
-async function queuePanels(
-  storyId: string,
-  panelIds: string[] | undefined,
-  pages: number[] | undefined,
-  opts: { onlyMissing: boolean; kind: "panel" | "thumb"; engine?: EngineId; quality?: Quality; model?: string; lettering?: "model" | "code" },
-) {
-  const cfg = getConfig();
-  const engine = opts.engine ?? cfg.engine;
-  const quality = opts.quality ?? (opts.kind === "thumb" ? cfg.thumbQuality : cfg.defaultQuality);
-  const queued: string[] = [];
-  const warnings: string[] = [];
-  await updateStory(storyId, (s) => {
-    let targets = s.panels;
-    if (panelIds?.length) targets = targets.filter((p) => panelIds.includes(p.id));
-    if (pages?.length) targets = targets.filter((p) => pages.includes(p.page));
-    if (opts.onlyMissing) {
-      targets = targets.filter((p) => (opts.kind === "thumb" ? !p.thumb : p.versions.length === 0 || p.status === "failed"));
-    }
-    if (opts.kind === "panel") {
-      const missingSheets = s.characters.filter((c) => c.role !== "extra" && !usableImage(c.sheet));
-      if (missingSheets.length) warnings.push(`Senza model sheet: ${missingSheets.map((c) => c.name).join(", ")} → coerenza a rischio`);
-      const unapproved = s.characters.filter((c) => c.role !== "extra" && usableImage(c.sheet) && !c.sheet.approvedId);
-      if (unapproved.length) warnings.push(`Model sheet non approvate (uso la prima proposta): ${unapproved.map((c) => c.name).join(", ")}`);
-    }
-    const ordered = [...targets].sort((a, b) => a.page - b.page || a.index - b.index);
-    for (const p of ordered) {
-      if (opts.kind === "panel") p.status = "queued";
-      enqueue({ storyId, kind: opts.kind, targetId: p.id, engine, quality, model: opts.model, lettering: opts.lettering });
-      queued.push(p.id);
-    }
-    if (opts.kind === "panel" && queued.length) s.phase = "production";
-    if (queued.length) addLog(s, "director", `${opts.kind === "thumb" ? "Thumbnail" : "Vignette"} in coda: ${queued.length} (${engine}, ${quality})`);
-  });
-  return { queued, warnings, engine, quality };
-}
 
 export const thumbnailsGenerate = server.tool(
   {
@@ -254,8 +96,8 @@ export const thumbnailsGenerate = server.tool(
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
-  safe(async ({ storyId, pages, panelIds, engine, onlyMissing }) => {
-    const r = await queuePanels(storyId, panelIds, pages, { onlyMissing, kind: "thumb", engine });
+  safe(async ({ storyId, ...opts }) => {
+    const r = await generateThumbnails(storyId, opts);
     return ok(`Thumbnail in coda: ${r.queued.length} (${r.engine}, qualità ${r.quality}).`);
   }),
 );
@@ -278,8 +120,8 @@ export const productionStart = server.tool(
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
-  safe(async ({ storyId, pages, panelIds, onlyMissing, engine, quality, model, lettering }) => {
-    const r = await queuePanels(storyId, panelIds, pages, { onlyMissing, kind: "panel", engine, quality, model, lettering });
+  safe(async ({ storyId, ...opts }) => {
+    const r = await startProduction(storyId, opts);
     if (!r.queued.length) return ok("Nessuna vignetta da generare (tutte hanno già un'immagine). Usa onlyMissing=false o panel_regenerate.");
     return ok(
       `Produzione avviata: ${r.queued.length} vignette in coda (${r.engine}, qualità ${r.quality}).${r.warnings.length ? `\nAvvisi: ${r.warnings.join("; ")}` : ""}\nMostra show_storyboard all'utente; poi controlla production_status e fai fare il QA delle vignette in 'review'.`,
@@ -296,11 +138,7 @@ export const productionStatus = server.tool(
     inputSchema: z.object({ storyId: z.string(), waitSeconds: z.number().int().min(0).max(120).default(0) }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  safe(async ({ storyId, waitSeconds }) => {
-    if (waitSeconds > 0) await waitForIdle(storyId, waitSeconds * 1000);
-    const story = await loadStory(storyId);
-    return okJson("Stato produzione", productionSummary(story));
-  }),
+  safe(async ({ storyId, waitSeconds }) => okJson("Stato produzione", await getProductionStatus(storyId, waitSeconds))),
 );
 
 export const productionCancel = server.tool(
@@ -311,7 +149,7 @@ export const productionCancel = server.tool(
     inputSchema: z.object({ storyId: z.string() }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
-  safe(async ({ storyId }) => ok(`Annullati ${await cancelStoryJobs(storyId)} lavori.`)),
+  safe(async ({ storyId }) => ok(`Annullati ${await cancelProduction(storyId)} lavori.`)),
 );
 
 export const panelRegenerate = server.tool(
@@ -331,16 +169,8 @@ export const panelRegenerate = server.tool(
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
-  safe(async ({ storyId, panelId, fix, quality, engine, model, lettering }) => {
-    const cfg = getConfig();
-    await updateStory(storyId, (s) => {
-      const p = s.panels.find((p) => p.id === panelId);
-      if (!p) throw new Error(`Vignetta ${panelId} non trovata`);
-      if (fix) p.extraPrompt = [p.extraPrompt, `Correction: ${fix}`].filter(Boolean).join(" ");
-      p.status = "queued";
-      enqueue({ storyId, kind: "panel", targetId: p.id, engine: engine ?? cfg.engine, quality: quality ?? cfg.defaultQuality, model, lettering });
-      addLog(s, "director", `Rigenero p${p.page}.${p.index}${fix ? `: ${fix}` : ""}`);
-    });
+  safe(async ({ storyId, panelId, ...opts }) => {
+    await regeneratePanel(storyId, panelId, opts);
     return ok("Vignetta in coda per la rigenerazione.");
   }),
 );
@@ -361,31 +191,7 @@ export const panelReview = server.tool(
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
-  safe(async ({ storyId, panelId, ok: passed, notes, autoFix, fix }) => {
-    const cfg = getConfig();
-    let msg = "";
-    await updateStory(storyId, (s) => {
-      const p = s.panels.find((p) => p.id === panelId);
-      if (!p) throw new Error(`Vignetta ${panelId} non trovata`);
-      const attempt = (p.qa?.attempt ?? 0) + 1;
-      p.qa = { ok: passed, notes, at: new Date().toISOString(), attempt };
-      if (passed) {
-        p.status = "approved";
-        msg = `p${p.page}.${p.index} approvata.`;
-      } else if (autoFix && attempt < 3) {
-        if (fix) p.extraPrompt = [p.extraPrompt, `Correction: ${fix}`].filter(Boolean).join(" ");
-        p.status = "queued";
-        enqueue({ storyId, kind: "panel", targetId: p.id, engine: cfg.engine, quality: cfg.defaultQuality });
-        msg = `p${p.page}.${p.index} rimessa in coda (tentativo ${attempt + 1}).`;
-      } else {
-        p.status = "review";
-        msg = `p${p.page}.${p.index} non approvata dopo ${attempt} controlli: decide l'utente.`;
-      }
-      addLog(s, "panel-qa", `${msg} ${notes}`);
-    });
-    // panel_review rimette in coda dentro updateStory: lo stato qa va mantenuto anche dopo la rigenerazione
-    return ok(msg);
-  }),
+  safe(async ({ storyId, panelId, ...review }) => ok((await reviewPanel(storyId, panelId, review)).message)),
 );
 
 export const imageView = server.tool(
@@ -405,39 +211,8 @@ export const imageView = server.tool(
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  safe(async ({ storyId, panelId, characterId, locationId, page, imageId, maxSide }) => {
-    const s = await loadStory(storyId);
-    let file: string | undefined;
-    let label = "";
-    if (panelId) {
-      const p = s.panels.find((p) => p.id === panelId);
-      if (!p) return fail(`Vignetta ${panelId} non trovata`);
-      const v = imageId ? p.versions.find((v) => v.id === imageId) : selectedVersion(p);
-      file = v?.file ?? p.thumb?.file;
-      const balloonsText = p.balloons
-        .map((b) => `${b.type}${b.speakerId ? ` di ${s.characters.find((c) => c.id === b.speakerId)?.name ?? b.speakerId}` : ""}: «${b.text}»`)
-        .join(" | ");
-      label = `Vignetta p${p.page}.${p.index} (${p.status}${v ? "" : ", thumbnail"}). Sceneggiatura: ${p.description}${
-        v?.lettering === "model" && balloonsText ? `\nTESTO DISEGNATO NELL'IMMAGINE (da verificare parola per parola): ${balloonsText}` : ""
-      }`;
-    } else if (characterId) {
-      const c = s.characters.find((c) => c.id === characterId);
-      if (!c) return fail(`Personaggio ${characterId} non trovato`);
-      const v = imageId ? c.sheet.candidates.find((v) => v.id === imageId) : usableImage(c.sheet);
-      file = v?.file;
-      label = `Model sheet di ${c.name}${v ? ` (${v.id}${v.id === c.sheet.approvedId ? ", approvata" : ""})` : ""}`;
-    } else if (locationId) {
-      const l = s.locations.find((l) => l.id === locationId);
-      if (!l) return fail(`Luogo ${locationId} non trovato`);
-      const v = imageId ? l.image.candidates.find((v) => v.id === imageId) : usableImage(l.image);
-      file = v?.file;
-      label = `Luogo ${l.name}`;
-    } else if (page !== undefined) {
-      const pg = s.pages.find((p) => p.number === page);
-      file = pg?.rendered ?? pg?.sheet?.file;
-      label = `Tavola ${page}`;
-    }
-    if (!file) return fail("Nessuna immagine disponibile per questo elemento (ancora da generare?)");
+  safe(async ({ storyId, maxSide, ...target }) => {
+    const { file, label } = await resolveImage(storyId, target);
     const img = await imageForModel(storyId, file, maxSide);
     return { content: [{ type: "text", text: label }, { type: "image", data: img.data, mimeType: img.mimeType }] };
   }),
@@ -459,14 +234,9 @@ export const pageSheetGenerate = server.tool(
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
-  safe(async ({ storyId, page, lettering, quality, model, engine }) => {
-    const cfg = getConfig();
-    const s = await loadStory(storyId);
-    if (!s.pages.some((p) => p.number === page)) return fail(`Tavola ${page} non trovata`);
-    const eng = (engine ?? cfg.engine) as EngineId;
-    const usedModel = model ?? (eng === "openai" ? cfg.openai.pageModel : undefined);
-    enqueue({ storyId, kind: "page", targetId: String(page), engine: eng, quality, model: usedModel, lettering });
-    return ok(`Tavola ${page} in coda come immagine unica (${eng}${usedModel ? ` ${usedModel}` : ""}, ${quality}, lettering ${lettering}).`);
+  safe(async ({ storyId, ...opts }) => {
+    const r = await generatePageSheet(storyId, opts);
+    return ok(`Tavola ${opts.page} in coda come immagine unica (${r.engine}${r.model ? ` ${r.model}` : ""}, ${r.quality}, lettering ${r.lettering}).`);
   }),
 );
 
@@ -479,12 +249,7 @@ export const pageSheetToggle = server.tool(
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   safe(async ({ storyId, page, useSheet }) => {
-    await updateStory(storyId, (s) => {
-      const pg = s.pages.find((p) => p.number === page);
-      if (!pg) throw new Error(`Tavola ${page} non trovata`);
-      if (useSheet && !pg.sheet) throw new Error("Questa tavola non ha un'immagine intera: usa page_sheet_generate");
-      pg.useSheet = useSheet;
-    });
+    await usePageSheet(storyId, page, useSheet);
     return ok(`Tavola ${page}: ${useSheet ? "immagine intera" : "vignette singole"}.`);
   }),
 );

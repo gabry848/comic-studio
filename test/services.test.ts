@@ -1,0 +1,135 @@
+/**
+ * Test dei services del core contro una cartella dati temporanea e il motore
+ * mock (gratis). Le variabili d'ambiente vanno impostate prima di importare il core.
+ */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+
+const dataDir = mkdtempSync(path.join(tmpdir(), "comic-services-"));
+process.env.COMIC_DATA_DIR = dataDir;
+process.env.IMAGE_ENGINE = "mock";
+process.env.MOCK_DELAY_MS = "5";
+
+const core = await import("../src/core.js");
+
+after(() => rmSync(dataDir, { recursive: true, force: true }));
+
+const style = { name: "Ligne claire", kind: "cartoon", basePrompt: "clean line art", palette: "", avoid: "" };
+
+async function newStory() {
+  const s = await core.createStory({ request: "test" });
+  await core.patchStory(s.id, { style });
+  return s.id;
+}
+
+test("upsertCast riconosce un personaggio dal nome e crea id univoci", async () => {
+  const id = await newStory();
+  const first = await core.upsertCast(id, { characters: [{ name: "Lia", visual: "girl, red coat" }] });
+  assert.equal(first.characters.Lia, "lia");
+  const again = await core.upsertCast(id, { characters: [{ name: "lia", outfit: "blue scarf" }] });
+  assert.equal(again.characters.lia, "lia", "stesso nome (case-insensitive) = stesso personaggio");
+  await core.upsertCast(id, { characters: [{ id: "nuovo", name: "Lia!" }] });
+  const story = await core.loadStory(id);
+  assert.equal(story.characters.length, 2);
+  assert.equal(story.characters[0]!.outfit, "blue scarf");
+  assert.equal(story.characters[1]!.id, "lia-2", "slug in collisione riceve il suffisso");
+});
+
+test("generateDesign non accoda nulla se un personaggio non ha descrizione", async () => {
+  const id = await newStory();
+  await core.upsertCast(id, { characters: [{ name: "Ada", visual: "old woman" }, { name: "Bo" }] });
+  await assert.rejects(core.generateDesign(id), /Bo non ha una descrizione visiva/);
+  assert.equal(core.listJobs(id).length, 0, "nessun job orfano");
+  const story = await core.loadStory(id);
+  assert.ok(story.characters.every((c) => c.sheet.status === "none"), "stato invariato");
+});
+
+test("generateDesign salva i parametri per la ripresa dopo un riavvio", async () => {
+  const id = await newStory();
+  await core.upsertCast(id, { characters: [{ name: "Ada", visual: "old woman" }] });
+  const r = await core.generateDesign(id, { variants: 3, quality: "low" });
+  assert.deepEqual(r.queued, ["personaggio Ada"]);
+  const story = await core.loadStory(id);
+  assert.deepEqual(story.characters[0]!.sheet.queuedWith, { engine: "mock", quality: "low", n: 3 });
+  await core.waitForIdle(id, 10_000);
+  const done = await core.loadStory(id);
+  assert.equal(done.characters[0]!.sheet.candidates.length, 3);
+});
+
+const twoPages = [
+  { panels: [{ description: "a" }, { description: "b" }] },
+  { panels: [{ description: "c" }] },
+];
+
+test("saveScript: replace, append e pages", async () => {
+  const id = await newStory();
+  await core.saveScript(id, { pages: twoPages });
+  let s = await core.loadStory(id);
+  assert.deepEqual(s.pages.map((p) => p.number), [1, 2]);
+  assert.equal(s.panels.length, 3);
+
+  await core.saveScript(id, { pages: [{ panels: [{ description: "d" }] }], mode: "append" });
+  s = await core.loadStory(id);
+  assert.deepEqual(s.pages.map((p) => p.number), [1, 2, 3]);
+
+  await core.saveScript(id, { pages: [{ panels: [{ description: "x" }, { description: "y" }] }], mode: "pages", startPage: 2 });
+  s = await core.loadStory(id);
+  assert.deepEqual(s.panels.filter((p) => p.page === 2).map((p) => p.description), ["x", "y"]);
+  assert.equal(s.panels.length, 5);
+});
+
+test("saveScript segnala riferimenti sconosciuti", async () => {
+  const id = await newStory();
+  const { warnings } = await core.saveScript(id, {
+    pages: [{ panels: [{ description: "a", characters: [{ characterId: "ghost" }] }] }],
+  });
+  assert.ok(warnings.some((w) => w.includes("personaggio sconosciuto 'ghost'")));
+});
+
+test("reviewPanel: massimo 3 tentativi, poi decide l'utente", async () => {
+  const id = await newStory();
+  await core.saveScript(id, { pages: [{ panels: [{ description: "a" }] }] });
+  const panelId = (await core.loadStory(id)).panels[0]!.id;
+
+  const r1 = await core.reviewPanel(id, panelId, { ok: false, notes: "no", fix: "red coat" });
+  assert.ok(r1.requeued);
+  await core.waitForIdle(id, 10_000);
+  const r2 = await core.reviewPanel(id, panelId, { ok: false, notes: "no" });
+  assert.ok(r2.requeued);
+  await core.waitForIdle(id, 10_000);
+  const r3 = await core.reviewPanel(id, panelId, { ok: false, notes: "no" });
+  assert.equal(r3.requeued, false);
+
+  const p = (await core.loadStory(id)).panels[0]!;
+  assert.equal(p.status, "review");
+  assert.equal(p.qa?.attempt, 3);
+  assert.match(p.extraPrompt, /Correction: red coat/);
+  assert.equal(p.versions.length, 2, "due rigenerazioni");
+});
+
+test("queuePanels mette in coda in ordine di lettura e passa in produzione", async () => {
+  const id = await newStory();
+  await core.saveScript(id, { pages: twoPages });
+  const r = await core.startProduction(id);
+  const s = await core.loadStory(id);
+  const ordered = [...s.panels].sort((a, b) => a.page - b.page || a.index - b.index).map((p) => p.id);
+  assert.deepEqual(r.queued, ordered);
+  assert.equal(s.phase, "production");
+  await core.waitForIdle(id, 10_000);
+});
+
+test("onQueueChange riceve storyId e stato del job", async () => {
+  const id = await newStory();
+  await core.saveScript(id, { pages: [{ panels: [{ description: "a" }] }] });
+  const events: string[] = [];
+  const off = core.onQueueChange((e) => {
+    if (e.storyId === id && e.status) events.push(e.status);
+  });
+  await core.generateThumbnails(id);
+  await core.waitForIdle(id, 10_000);
+  off();
+  assert.deepEqual([...new Set(events)], ["queued", "running", "done"]);
+});

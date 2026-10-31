@@ -58,11 +58,28 @@ export type ImageVersion = z.infer<typeof ImageVersion>;
 
 export const AssetStatus = z.enum(["none", "queued", "generating", "ready", "approved", "failed"]);
 
+export const EngineEnum = z.enum(["openai", "comfyui", "drawthings", "mock"]);
+export const QualityEnum = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export const LetteringEnum = z
+  .enum(["model", "code"])
+  .describe("model = nuvolette e testi disegnati dal modello dentro la vignetta (default); code = aggiunti dopo via codice");
+
+/** Parametri con cui un elemento è stato messo in coda: servono a riprenderlo uguale dopo un riavvio. */
+export const QueuedWith = z.object({
+  engine: EngineEnum,
+  quality: QualityEnum,
+  model: z.string().optional(),
+  lettering: z.enum(["none", "model", "code"]).optional(),
+  n: z.number().int().optional(),
+});
+export type QueuedWith = z.infer<typeof QueuedWith>;
+
 export const VisualAsset = z.object({
   status: AssetStatus.default("none"),
   candidates: z.array(ImageVersion).default([]),
   approvedId: z.string().optional(),
   error: z.string().optional(),
+  queuedWith: QueuedWith.optional(),
 });
 export type VisualAsset = z.infer<typeof VisualAsset>;
 
@@ -189,6 +206,7 @@ export const Panel = z.object({
     .object({ ok: z.boolean(), notes: z.string(), at: z.string(), attempt: z.number().default(1) })
     .optional(),
   error: z.string().optional(),
+  queuedWith: QueuedWith.optional(),
 });
 export type Panel = z.infer<typeof Panel>;
 
@@ -280,3 +298,46 @@ export const ScriptPageInput = z.object({
   templateId: z.string().optional().describe("Template di tavola (vedi layout_templates). Se omesso viene scelto in automatico"),
   panels: z.array(ScriptPanelInput).min(1).max(9),
 });
+export type ScriptPageInput = z.infer<typeof ScriptPageInput>;
+
+/** Input di cast_upsert: senza id crea, con id (o stesso nome) modifica. */
+export const CharacterInput = z.object({
+  id: z.string().optional().describe("Ometti per crearne uno nuovo; passa l'id per modificarlo"),
+  name: z.string(),
+  role: CharacterRole.optional(),
+  visual: z.string().optional().describe("Descrizione visiva canonica, molto precisa (in inglese o italiano)"),
+  outfit: z.string().optional(),
+  personality: z.string().optional(),
+  voice: z.string().optional(),
+});
+export type CharacterInput = z.infer<typeof CharacterInput>;
+
+export const LocationInput = z.object({
+  id: z.string().optional(),
+  name: z.string(),
+  visual: z.string().optional(),
+});
+export type LocationInput = z.infer<typeof LocationInput>;
+
+export const PitchInput = Pitch.omit({ id: true, review: true });
+export type PitchInput = z.infer<typeof PitchInput>;
+
+export const PitchReviewInput = PitchReview.extend({ pitchId: z.string() });
+export type PitchReviewInput = z.infer<typeof PitchReviewInput>;
+
+/** Campi modificabili di una vignetta (panel_update). */
+export const PanelPatch = z.object({
+  size: SizeClass.optional(),
+  shot: z.string().optional(),
+  description: z.string().optional(),
+  characters: z.array(PanelCharacter).optional(),
+  locationId: z.string().optional(),
+  lighting: z.string().optional(),
+  mood: z.string().optional(),
+  freeSpace: Anchor.optional(),
+  balloons: z.array(Balloon).optional(),
+  extraPrompt: z.string().optional(),
+  continuity: z.boolean().optional(),
+  selectedVersionId: z.string().optional().describe("Torna a una versione precedente dell'immagine"),
+});
+export type PanelPatch = z.infer<typeof PanelPatch>;

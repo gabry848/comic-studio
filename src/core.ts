@@ -1,0 +1,23 @@
+/**
+ * API pubblica del core di Comic Studio, senza dipendenze da MCP.
+ * La usano i tool MCP (src/tools) e il servizio web (web/server).
+ */
+
+export * from "./schemas.js";
+export * from "./store.js";
+export * from "./jobs.js";
+export * from "./budget.js";
+export * from "./layout.js";
+export * from "./snapshot.js";
+export { getConfig, loadEnvFiles, PROJECT_ROOT, type Config, type EngineId, type Quality } from "./config.js";
+export { ENGINE_IDS, getEngine } from "./engines/index.js";
+export { imageForModel, previewDataUrl } from "./images.js";
+export { renderStory } from "./render.js";
+export { exportCbz, exportPdf } from "./export.js";
+
+export * from "./services/stories.js";
+export * from "./services/cast.js";
+export * from "./services/script.js";
+export * from "./services/production.js";
+export * from "./services/finish.js";
+export * from "./services/media.js";

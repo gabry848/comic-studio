@@ -4,7 +4,7 @@ import { EngineError, getEngine, type ImageEngine } from "./engines/index.js";
 import { loadRef, saveImageVersion } from "./images.js";
 import { generationSize, pageAspect, slotOf } from "./layout.js";
 import { characterSheetPrompt, locationPrompt, pageSheetPackage, panelPackage, type GenPackage } from "./prompts.js";
-import type { ImageVersion, Story } from "./schemas.js";
+import type { ImageVersion, QueuedWith, Story } from "./schemas.js";
 import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
 
 /**
@@ -36,18 +36,31 @@ export interface Job {
   costUsd?: number;
 }
 
+/** Cosa è cambiato nella coda: un job (o tutti quelli di una storia, se manca jobId). */
+export interface QueueEvent {
+  storyId: string;
+  jobId?: string;
+  kind?: JobKind;
+  targetId?: string;
+  status?: Job["status"];
+}
+
 const jobs = new Map<string, Job>();
 const queue: string[] = [];
 const running = new Map<EngineId, number>();
-const listeners = new Set<() => void>();
+const listeners = new Set<(e: QueueEvent) => void>();
 
-export function onQueueChange(fn: () => void): () => void {
+export function onQueueChange(fn: (e: QueueEvent) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
 
-function notify() {
-  for (const fn of listeners) fn();
+function notify(e: QueueEvent) {
+  for (const fn of listeners) fn(e);
+}
+
+function jobEvent(job: Job): QueueEvent {
+  return { storyId: job.storyId, jobId: job.id, kind: job.kind, targetId: job.targetId, status: job.status };
 }
 
 export function enqueue(input: Omit<Job, "id" | "status" | "attempts" | "createdAt">): Job {
@@ -61,7 +74,7 @@ export function enqueue(input: Omit<Job, "id" | "status" | "attempts" | "created
   jobs.set(job.id, job);
   queue.push(job.id);
   queueMicrotask(pump);
-  notify();
+  notify(jobEvent(job));
   return job;
 }
 
@@ -106,7 +119,7 @@ export async function cancelStoryJobs(storyId: string): Promise<number> {
       addLog(s, "studio", `Annullati ${cancelled.length} lavori in coda`);
     });
   }
-  notify();
+  notify({ storyId });
   return n;
 }
 
@@ -137,10 +150,10 @@ function pump() {
     running.set(job.engine, busy + 1);
     job.status = "running";
     job.startedAt = new Date().toISOString();
-    notify();
+    notify(jobEvent(job));
     void execute(job, engine).finally(() => {
       running.set(job.engine, (running.get(job.engine) ?? 1) - 1);
-      notify();
+      notify(jobEvent(job));
       pump();
     });
   }
@@ -340,28 +353,38 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
   }
 }
 
-/** Accoda i lavori rimasti in sospeso (server riavviato a metà produzione). */
+/**
+ * Accoda i lavori rimasti in sospeso (server riavviato a metà produzione),
+ * con gli stessi parametri salvati in `queuedWith` quando c'erano.
+ */
 export async function resumePending(): Promise<number> {
   let n = 0;
   const cfg = getConfig();
+  const params = (w: QueuedWith | undefined, fallbackN?: number) => ({
+    engine: (w?.engine ?? cfg.engine) as EngineId,
+    quality: (w?.quality ?? cfg.defaultQuality) as Quality,
+    model: w?.model,
+    lettering: w?.lettering,
+    n: w?.n ?? fallbackN,
+  });
   for (const s of await listStories()) {
     const story = await loadStory(s.id).catch(() => undefined);
     if (!story) continue;
     for (const p of story.panels) {
       if (p.status === "queued" || p.status === "generating") {
-        enqueue({ storyId: story.id, kind: "panel", targetId: p.id, engine: cfg.engine, quality: cfg.defaultQuality });
+        enqueue({ storyId: story.id, kind: "panel", targetId: p.id, ...params(p.queuedWith) });
         n++;
       }
     }
     for (const c of story.characters) {
       if (c.sheet.status === "queued" || c.sheet.status === "generating") {
-        enqueue({ storyId: story.id, kind: "character", targetId: c.id, engine: cfg.engine, quality: cfg.defaultQuality, n: 1 });
+        enqueue({ storyId: story.id, kind: "character", targetId: c.id, ...params(c.sheet.queuedWith, 1) });
         n++;
       }
     }
     for (const l of story.locations) {
       if (l.image.status === "queued" || l.image.status === "generating") {
-        enqueue({ storyId: story.id, kind: "location", targetId: l.id, engine: cfg.engine, quality: cfg.defaultQuality });
+        enqueue({ storyId: story.id, kind: "location", targetId: l.id, ...params(l.image.queuedWith) });
         n++;
       }
     }

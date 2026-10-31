@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { budgetStatus } from "../budget.js";
-import { exportCbz, exportPdf } from "../export.js";
-import { renderStory } from "../render.js";
+import { exportStory, renderPages } from "../services/finish.js";
 import { server } from "../studio.js";
-import { addLog, updateStory } from "../store.js";
 import { ok, okJson, safe } from "./util.js";
 
 export const pagesRender = server.tool(
@@ -20,11 +18,7 @@ export const pagesRender = server.tool(
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   safe(async ({ storyId, pages, lettering }) => {
-    const res = await renderStory(storyId, pages, { lettering });
-    await updateStory(storyId, (s) => {
-      if (s.phase === "production" && s.panels.every((p) => p.status === "approved")) s.phase = "lettering";
-      addLog(s, "letterer", `Tavole composte: ${res.map((r) => r.page).join(", ")}`);
-    });
+    const res = await renderPages(storyId, { pages, lettering });
     return okJson(`Composte ${res.length} tavole.`, res);
   }),
 );
@@ -42,11 +36,7 @@ export const storyExport = server.tool(
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   safe(async ({ storyId, format, cover }) => {
-    const res = format === "pdf" ? await exportPdf(storyId, { cover }) : await exportCbz(storyId);
-    await updateStory(storyId, (s) => {
-      s.phase = "done";
-      addLog(s, "letterer", `Esportato ${format.toUpperCase()}: ${res.file}`);
-    });
+    const res = await exportStory(storyId, { format, cover });
     return ok(`Esportato ${format.toUpperCase()}: ${res.absolutePath} (${res.pages} tavole, ${(res.bytes / 1024 / 1024).toFixed(1)} MB)`);
   }),
 );

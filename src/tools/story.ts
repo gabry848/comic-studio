@@ -1,24 +1,10 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { z } from "zod";
-import { budgetStatus } from "../budget.js";
-import { getConfig } from "../config.js";
-import { ENGINE_IDS, getEngine } from "../engines/index.js";
-import { Phase, Pitch, PitchReview, Preferences, Style } from "../schemas.js";
+import { Phase, PitchInput, PitchReviewInput, Preferences, Style } from "../schemas.js";
+import { addPitches, patchStory, readRoleBrief, reviewPitches, ROLES, selectPitch, studioStatus as getStudioStatus } from "../services/stories.js";
 import { storyForModel, type Section } from "../snapshot.js";
 import { server } from "../studio.js";
-import { addLog, createStory, listStories, loadStory, newId, updateStory } from "../store.js";
+import { createStory, listStories, loadStory } from "../store.js";
 import { fail, ok, okJson, safe } from "./util.js";
-
-const ROLES = [
-  "director",
-  "pitch-writer",
-  "pitch-critic",
-  "screenwriter",
-  "page-director",
-  "character-designer",
-  "panel-qa",
-] as const;
 
 export const studioStatus = server.tool(
   {
@@ -29,25 +15,7 @@ export const studioStatus = server.tool(
     inputSchema: z.object({ checkEngines: z.boolean().default(true).describe("Verifica la raggiungibilità dei motori") }),
     annotations: { readOnlyHint: true, openWorldHint: true },
   },
-  safe(async ({ checkEngines }) => {
-    const cfg = getConfig();
-    const engines: Record<string, unknown> = {};
-    if (checkEngines) {
-      for (const id of ENGINE_IDS) {
-        const e = getEngine(id);
-        engines[id] = { ...(await e.health()), supportsRefs: e.supportsRefs, default: id === cfg.engine };
-      }
-    }
-    return okJson("Stato di Comic Studio", {
-      defaultEngine: cfg.engine,
-      models: { panels: cfg.openai.model, pageSheets: cfg.openai.pageModel },
-      defaultQuality: cfg.defaultQuality,
-      engines,
-      budget: await budgetStatus(),
-      dataDir: cfg.dataDir,
-      stories: (await listStories()).slice(0, 15),
-    });
-  }),
+  safe(async ({ checkEngines }) => okJson("Stato di Comic Studio", await getStudioStatus(checkEngines))),
 );
 
 export const roleBrief = server.tool(
@@ -59,12 +27,7 @@ export const roleBrief = server.tool(
     inputSchema: z.object({ role: z.enum(ROLES) }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  safe(async ({ role }) => {
-    const dirName = role === "director" ? "comic-director" : role;
-    const file = path.join(getConfig().skillsDir, dirName, "SKILL.md");
-    const text = await fs.readFile(file, "utf8");
-    return ok(text.replace(/^---[\s\S]*?---\s*/, ""));
-  }),
+  safe(async ({ role }) => ok(await readRoleBrief(role))),
 );
 
 export const storyCreate = server.tool(
@@ -136,21 +99,11 @@ export const storyUpdate = server.tool(
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
-  safe(async ({ storyId, actor, note, preferences, ...patch }) => {
-    const { story } = await updateStory(storyId, (s) => {
-      if (patch.title) s.title = patch.title;
-      if (patch.phase) s.phase = patch.phase;
-      if (patch.synopsis !== undefined) s.synopsis = patch.synopsis;
-      if (patch.style) s.style = patch.style;
-      if (patch.readingDirection) s.readingDirection = patch.readingDirection;
-      if (preferences) s.preferences = { ...s.preferences, ...preferences };
-      addLog(s, actor, note ?? `Aggiornati: ${Object.keys(patch).concat(preferences ? ["preferences"] : []).join(", ")}`);
-    });
+  safe(async ({ storyId, ...patch }) => {
+    const story = await patchStory(storyId, patch);
     return ok(`Storia aggiornata (fase: ${story.phase}).`);
   }),
 );
-
-const PitchInput = Pitch.omit({ id: true, review: true });
 
 export const pitchesAdd = server.tool(
   {
@@ -161,15 +114,7 @@ export const pitchesAdd = server.tool(
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   safe(async ({ storyId, pitches }) => {
-    const ids: string[] = [];
-    await updateStory(storyId, (s) => {
-      for (const p of pitches) {
-        const id = newId("pitch");
-        ids.push(id);
-        s.pitches.push({ ...p, id });
-      }
-      addLog(s, pitches[0]?.author || "pitch-writer", `${pitches.length} pitch aggiunti`);
-    });
+    const ids = await addPitches(storyId, pitches);
     return ok(`Salvati ${ids.length} pitch: ${ids.join(", ")}`);
   }),
 );
@@ -181,24 +126,12 @@ export const pitchesReview = server.tool(
     description: "Salva le valutazioni del Critico: punteggi 0-10 (originalità, coerenza, resa visiva, emozione), critica e posizione in classifica.",
     inputSchema: z.object({
       storyId: z.string(),
-      reviews: z.array(PitchReview.extend({ pitchId: z.string() })).min(1),
+      reviews: z.array(PitchReviewInput).min(1),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   safe(async ({ storyId, reviews }) => {
-    const missing: string[] = [];
-    await updateStory(storyId, (s) => {
-      for (const r of reviews) {
-        const p = s.pitches.find((p) => p.id === r.pitchId);
-        if (!p) {
-          missing.push(r.pitchId);
-          continue;
-        }
-        const { pitchId: _ignored, ...review } = r;
-        p.review = review;
-      }
-      addLog(s, "pitch-critic", `Valutati ${reviews.length - missing.length} pitch`);
-    });
+    const { missing } = await reviewPitches(storyId, reviews);
     if (missing.length) return fail(`Pitch non trovati: ${missing.join(", ")}`);
     return ok("Valutazioni salvate. Ora mostra show_pitches all'utente.");
   }),
@@ -218,15 +151,7 @@ export const pitchSelect = server.tool(
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   safe(async ({ storyId, pitchId, notes }) => {
-    const { story } = await updateStory(storyId, (s) => {
-      const p = s.pitches.find((p) => p.id === pitchId);
-      if (!p) throw new Error(`Pitch ${pitchId} non trovato`);
-      s.selectedPitchId = pitchId;
-      if (s.title === "Nuova storia") s.title = p.title;
-      s.phase = "scripting";
-      addLog(s, "user", `Scelto il pitch «${p.title}»${notes ? `. Note: ${notes}` : ""}`);
-    });
-    const p = story.pitches.find((p) => p.id === pitchId)!;
+    const p = await selectPitch(storyId, pitchId, notes);
     return ok(`Scelto «${p.title}». Fase: scripting.${notes ? ` Note dell'utente: ${notes}` : ""}`);
   }),
 );
