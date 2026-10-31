@@ -16,6 +16,7 @@ import { SettingsPage } from "./pages/Settings";
 import { StoryboardPage } from "./pages/Storyboard";
 import { Placeholder } from "./pages/Placeholder";
 import { StylePage } from "./pages/Style";
+import { OverviewPage } from "./pages/Overview";
 import { ProjectHome } from "./pages/ProjectHome";
 import { Projects } from "./pages/Projects";
 
@@ -27,7 +28,8 @@ const router = createBrowserRouter([
     children: [
       { path: "/", element: <Projects /> },
       { path: "/p/:pid", element: <ProjectHome /> },
-      { path: "/p/:pid/s/:sid", element: <Navigate to="characters" replace /> },
+      { path: "/p/:pid/s/:sid", element: <Navigate to="overview" replace /> },
+      { path: "/p/:pid/s/:sid/overview", element: <OverviewPage /> },
       { path: "/p/:pid/s/:sid/characters", element: <Characters /> },
       { path: "/p/:pid/s/:sid/characters/:cid", element: <Characters /> },
       { path: "/p/:pid/s/:sid/locations", element: <Locations /> },

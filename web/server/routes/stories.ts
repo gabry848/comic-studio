@@ -86,6 +86,7 @@ stories.get("/:sid", async (c) => {
     // solo vignette e tavole: la pagina Produzione non deve contare copertine, vestiti o personaggi in coda
     productionJobs: jobSummary(story.id, PRODUCTION_JOBS),
     productionSpentUsd: await storySpend(story.id, PRODUCTION_JOBS),
+    spentUsd: await storySpend(story.id),
     production: productionSummary(story),
     exports: await listExports(story.id),
   });

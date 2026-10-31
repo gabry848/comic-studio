@@ -78,6 +78,9 @@ export interface StoryView {
   productionJobs: { queued: number; running: number; failed: number; costUsd: number };
   /** Spesa registrata per vignette e tavole di questa storia (resta dopo un riavvio) */
   productionSpentUsd: number;
+  /** Spesa registrata di tutta la storia: personaggi, luoghi, copertine, bozze e vignette */
+  spentUsd: number;
+  exports?: { file: string; bytes: number; at: string }[];
 }
 
 export interface LibraryItem {

@@ -9,6 +9,7 @@ import { cx } from "./ui";
 /** Layout: barra laterale (progetto → storie → sezioni) e area principale. */
 
 export const STORY_SECTIONS: { group: string; items: { id: string; label: string }[] }[] = [
+  { group: "", items: [{ id: "overview", label: "Panoramica" }] },
   { group: "Universo della storia", items: [
     { id: "characters", label: "Personaggi" },
     { id: "locations", label: "Ambienti" },
@@ -58,14 +59,14 @@ export function Shell() {
               {project.data.stories.length === 0 && <p className="px-2.5 py-1 text-xs text-zinc-400">Nessuna storia</p>}
               {project.data.stories.map((s) => (
                 <div key={s.id}>
-                  <NavLink to={`/p/${pid}/s/${s.id}/characters`} className={() => navClass({ isActive: s.id === sid })}>
+                  <NavLink to={`/p/${pid}/s/${s.id}/overview`} className={() => navClass({ isActive: s.id === sid })}>
                     {s.title}
                   </NavLink>
                   {s.id === sid && (
                     <div className="mt-1 mb-2 ml-2 space-y-2 border-l border-zinc-200 pl-2 dark:border-zinc-800">
                       {STORY_SECTIONS.map((g) => (
                         <div key={g.group}>
-                          <p className="px-2.5 pt-1 text-[10px] text-zinc-400">{g.group}</p>
+                          {g.group && <p className="px-2.5 pt-1 text-[10px] text-zinc-400">{g.group}</p>}
                           {g.items.map((it) => (
                             <NavLink key={it.id} to={`/p/${pid}/s/${s.id}/${it.id}`} className={navClass}>
                               {it.label}

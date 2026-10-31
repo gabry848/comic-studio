@@ -94,7 +94,7 @@ export function ProjectHome() {
       </div>
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
         {stories.map((s) => (
-          <Link key={s.id} to={`/p/${pid}/s/${s.id}/characters`} className="group block">
+          <Link key={s.id} to={`/p/${pid}/s/${s.id}/overview`} className="group block">
             <ComicCover
               covers={s.covers}
               drawing={s.coverStatus === "queued" || s.coverStatus === "generating"}
