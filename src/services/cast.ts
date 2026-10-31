@@ -4,6 +4,7 @@ import { enqueue, syncWardrobe } from "../jobs.js";
 import { outfitImageFor, usableImage } from "../prompts.js";
 import type { CharacterInput, ImageVersion, LocationInput, OutfitInput, Story } from "../schemas.js";
 import { addLog, loadStory, slugify, updateStory } from "../store.js";
+import { storiesUsingBibleItem } from "./bible.js";
 import { outfitVisibleFor } from "../wardrobe.js";
 
 /** Cast e luoghi: creazione, model sheet in coda, approvazione. */
@@ -198,16 +199,29 @@ export async function useUploadAsSheet(storyId: string, kind: CastKind, id: stri
 }
 
 /** Toglie un personaggio o un luogo dalla storia (le immagini restano su disco). */
-export async function removeCastMember(storyId: string, kind: CastKind, id: string): Promise<{ usedInPanels: number }> {
-  const { result } = await updateStory(storyId, (s) => {
+/**
+ * Toglie un personaggio o un luogo, ma solo se nessuno lo usa: nella Bibbia
+ * del progetto se non è in nessuna storia, in una storia se non è nelle
+ * vignette (o, per i luoghi, nelle scene).
+ */
+export async function removeCastMember(storyId: string, kind: CastKind, id: string): Promise<void> {
+  const before = await loadStory(storyId);
+  const { member } = castMember(before, kind, id);
+  if (before.kind === "bible") {
+    const users = await storiesUsingBibleItem(storyId, kind, id);
+    if (users.length) throw new Error(`${member.name} è usato in ${users.map((s) => `«${s.title}»`).join(", ")}: toglilo prima da lì`);
+  }
+  await updateStory(storyId, (s) => {
     const { member } = castMember(s, kind, id);
-    const used = s.panels.filter((p) => (kind === "character" ? p.characters.some((c) => c.characterId === id) : p.locationId === id)).length;
+    const used =
+      kind === "character"
+        ? s.panels.some((p) => p.characters.some((c) => c.characterId === id))
+        : s.panels.some((p) => p.locationId === id) || s.scenes.some((sc) => sc.locationId === id);
+    if (used) throw new Error(`${member.name} è già usato in questa storia: non si può togliere`);
     if (kind === "character") s.characters = s.characters.filter((c) => c.id !== id);
     else s.locations = s.locations.filter((l) => l.id !== id);
-    addLog(s, "user", `Rimosso ${member.name}${used ? ` (era in ${used} vignette)` : ""}`);
-    return used;
+    addLog(s, "user", `Rimosso ${member.name}`);
   });
-  return { usedInPanels: result };
 }
 
 /** Mette in coda prove dello stile grafico: una scena d'esempio (subject) disegnata nello stile della storia. */

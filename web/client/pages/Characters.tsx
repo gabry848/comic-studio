@@ -505,7 +505,7 @@ function OutfitCard({
 function DeleteCharacter({ storyId, c, backTo, onDone }: { storyId: string; c: Character; backTo: string; onDone: () => void }) {
   const nav = useNavigate();
   const remove = useMutation({
-    mutationFn: () => api<{ usedInPanels: number }>("DELETE", `/stories/${storyId}/cast/character/${c.id}`),
+    mutationFn: () => api("DELETE", `/stories/${storyId}/cast/character/${c.id}`),
     onSuccess: () => {
       onDone();
       nav(backTo);

@@ -334,6 +334,16 @@ export async function setupProjectStory(storyId: string): Promise<Story> {
   return updated;
 }
 
+/** Storie del progetto che usano un personaggio o un ambiente della Bibbia. */
+export async function storiesUsingBibleItem(bibleId: string, kind: "character" | "location", id: string): Promise<{ id: string; title: string }[]> {
+  const bible = await loadStory(bibleId);
+  if (bible.kind !== "bible" || !bible.projectId) return [];
+  const project = await loadProject(bible.projectId);
+  const key = `${kind === "character" ? "c" : "l"}:${id}`;
+  const stories = (await Promise.all(project.storyIds.map((sid) => loadStory(sid).catch(() => undefined)))).filter((s): s is Story => Boolean(s));
+  return stories.filter((s) => s.projectLinks.enabled && linkedKeys(s.projectLinks).includes(key)).map((s) => ({ id: s.id, title: s.title }));
+}
+
 /** Bibbia, storie che la usano e cosa usa ognuna: per le pagine del progetto. */
 export async function bibleOverview(projectId: string) {
   const bibleId = await ensureBible(projectId);

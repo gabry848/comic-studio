@@ -140,9 +140,22 @@ export function BibleBar({ pid, sid, section }: { pid: string; sid: string; sect
  * Pulsante per togliere un personaggio o un ambiente, con parole chiare su
  * cosa succede: nella Bibbia lo elimina dal progetto; in una storia, se viene
  * dal progetto, lo toglie solo dalla storia; se è solo della storia, lo elimina.
+ * Se è già usato (da una storia, o nelle vignette) resta grigio e disattivato.
  */
 export function RemoveCastButton({ sid, kind, id, name, onRemove, pending, error }: { sid: string; kind: "character" | "location"; id: string; name: string; onRemove: () => void; pending?: boolean; error?: unknown }) {
   const b = useStoryBible(sid).data;
+  const story = useStory(sid).data?.story;
+  const project = useProjectBible(b?.isBible ? story?.projectId : undefined).data;
+  // chi lo usa già non si può togliere: le storie (nella Bibbia) o le vignette e le scene (in una storia)
+  const usedBy = b?.isBible ? ((kind === "character" ? project?.characters : project?.locations)?.find((x) => x.id === id)?.usedBy ?? []) : [];
+  const inPanels = Boolean(
+    story &&
+      !b?.isBible &&
+      (kind === "character"
+        ? story.panels.some((p) => p.characters.some((c) => c.characterId === id))
+        : story.panels.some((p) => p.locationId === id) || story.scenes.some((sc) => sc.locationId === id)),
+  );
+  const locked = usedBy.length > 0 || inPanels;
   const fromProject = Boolean(b?.available && !b.isBible && (kind === "character" ? b.characters : b.locations)?.some((x) => x.id === id && x.used));
   const isBible = Boolean(b?.isBible);
   const what = kind === "character" ? "personaggio" : "ambiente";
@@ -169,6 +182,20 @@ export function RemoveCastButton({ sid, kind, id, name, onRemove, pending, error
           danger: true,
           button: "Elimina",
         };
+  if (locked)
+    return (
+      <button
+        type="button"
+        disabled
+        title={usedBy.length ? `Non si può togliere: è usato in ${usedBy.map((s) => `«${s.title}»`).join(", ")}` : "Non si può togliere: è già nelle vignette di questa storia"}
+        className="flex cursor-not-allowed items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm text-zinc-300 ring-1 ring-zinc-200 dark:text-zinc-600 dark:ring-zinc-800"
+      >
+        <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          {q.danger ? <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /> : <path d="M5 12h14" />}
+        </svg>
+        {q.button}
+      </button>
+    );
   return (
     <button
       type="button"

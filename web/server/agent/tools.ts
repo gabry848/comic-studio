@@ -283,11 +283,12 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "cast_remove",
     label: "Togli personaggio o luogo",
-    description: "Toglie un personaggio o un luogo dalla storia. Usalo solo se l'utente lo chiede.",
+    description:
+      "Toglie un personaggio o un luogo dalla storia. Usalo solo se l'utente lo chiede. Non si può togliere ciò che è già nelle vignette (o nelle scene) della storia, né dalla Bibbia del progetto ciò che una storia usa.",
     schema: z.object({ storyId, kind: z.enum(["character", "location"]), id: z.string() }),
     run: async (a) => {
-      const r = await removeCastMember(a.storyId, a.kind, a.id);
-      return `Rimosso.${r.usedInPanels ? ` Attenzione: compariva in ${r.usedInPanels} vignette.` : ""}`;
+      await removeCastMember(a.storyId, a.kind, a.id);
+      return "Rimosso.";
     },
   }),
   def({

@@ -142,9 +142,9 @@ stories.delete("/:sid", async (c) => {
 });
 
 stories.delete("/:sid/cast/:kind/:id", async (c) => {
-  const r = await removeCastMember(c.req.param("sid"), Kind.parse(c.req.param("kind")), c.req.param("id"));
+  await removeCastMember(c.req.param("sid"), Kind.parse(c.req.param("kind")), c.req.param("id"));
   changed(c.req.param("sid"));
-  return c.json(r);
+  return c.json({ ok: true });
 });
 
 stories.post("/:sid/design", async (c) => {

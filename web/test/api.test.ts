@@ -210,8 +210,7 @@ test("modelli OpenAI: solo la famiglia GPT-6.1", async () => {
 
 test("eliminare un personaggio dalla sua schermata", async () => {
   await api("POST", `/stories/${storyId}/cast`, { characters: [{ name: "Temp", visual: "x" }] });
-  const r = await api("DELETE", `/stories/${storyId}/cast/character/temp`);
-  assert.equal(r.usedInPanels, 0);
+  await api("DELETE", `/stories/${storyId}/cast/character/temp`);
   const { story } = await api("GET", `/stories/${storyId}`);
   assert.ok(!story.characters.some((c: { id: string }) => c.id === "temp"));
   const again = await app.request(`/api/stories/${storyId}/cast/character/temp`, { method: "DELETE" });

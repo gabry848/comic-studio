@@ -121,9 +121,12 @@ test("bibbia: elemento tolto dal progetto e storia nata prima della Bibbia", asy
   assert.deepEqual(bible.characters.map((c) => c.id), ["ugo"]);
   assert.equal(bible.style?.name, "Acquerello");
 
-  await core.removeCastMember(bibleId, "location", "faro");
+  await assert.rejects(core.removeCastMember(bibleId, "location", "faro"), /è usato in «/, "usato da una storia: non si toglie dal progetto");
+  await core.removeCastMember(old.id, "location", "faro");
   await core.bibleSynced();
-  assert.ok(!(await load(old.id)).locations.some((l) => l.id === "faro"), "tolto dal progetto e non usato nelle vignette: sparisce");
+  assert.ok((await load(bibleId)).locations.some((l) => l.id === "faro"), "tolto dalla storia: il progetto lo tiene");
+  await core.removeCastMember(bibleId, "location", "faro");
+  assert.ok(!(await load(bibleId)).locations.some((l) => l.id === "faro"), "non più usato: si toglie dal progetto");
   assert.ok((await load(old.id)).characters.some((c) => c.id === "ugo"));
 });
 
