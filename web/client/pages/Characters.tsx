@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, coverOf, get, libraryImage, SHEET_VIEWS, storyImage, type Character, type LibraryItem, type StoryView } from "../api";
+import { api, coverOf, get, libraryImage, storyImage, type Character, type LibraryItem, type StoryView } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
@@ -272,24 +272,16 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
       <section>
         <div className="mb-3 flex items-baseline gap-3">
           <h2 className="text-lg font-semibold">Tutte le viste</h2>
-          {isSheet && <span className="text-xs text-zinc-400">tocca una vista per ingrandirla</span>}
+          {isSheet && <span className="text-xs text-zinc-400">tocca l'immagine per ingrandirla</span>}
         </div>
         {isSheet && sheet ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {SHEET_VIEWS.slice(0, 4).map((v) => (
-                <ViewTile key={v.id} label={v.label} aspect="aspect-[5/8]" thumb={storyImage(storyId, sheet.file, 640, `view-${v.id}`)} onOpen={() => setZoom({ src: storyImage(storyId, sheet.file, 1400, `view-${v.id}`), label: `${c.name} · ${v.label}` })} />
-              ))}
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              {SHEET_VIEWS.slice(4).map((v) => (
-                <ViewTile key={v.id} label={v.label} aspect="aspect-square" thumb={storyImage(storyId, sheet.file, 480, `view-${v.id}`)} onOpen={() => setZoom({ src: storyImage(storyId, sheet.file, 1200, `view-${v.id}`), label: `${c.name} · ${v.label}` })} />
-              ))}
-            </div>
-            <button type="button" onClick={() => setZoom({ src: storyImage(storyId, sheet.file, 2048), label: `${c.name} · model sheet completa` })} className="text-xs text-zinc-500 hover:text-ink">
-              Apri la model sheet completa
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setZoom({ src: storyImage(storyId, sheet.file, 2048), label: `${c.name} · tutte le viste` })}
+            className="block w-full overflow-hidden rounded-2xl ring-1 ring-zinc-200 transition hover:ring-2 hover:ring-accent dark:ring-zinc-800"
+          >
+            <StoryImage storyId={storyId} file={sheet.file} max={1800} alt={`Tutte le viste di ${c.name}`} className="w-full" />
+          </button>
         ) : (
           <p className="text-sm text-zinc-400">{drawing(c) ? "Le viste arrivano appena finisce il disegno." : "Le viste compaiono con la prima immagine disegnata: chiedila alla chat."}</p>
         )}
@@ -318,19 +310,6 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
 
       {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}
     </div>
-  );
-}
-
-function ViewTile({ label, thumb, aspect, onOpen }: { label: string; thumb: string; aspect: string; onOpen: () => void }) {
-  const [loaded, setLoaded] = useState(false);
-  return (
-    <button type="button" onClick={onOpen} className="group text-left">
-      <div className={cx("relative overflow-hidden rounded-xl bg-zinc-100 ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:bg-zinc-800 dark:ring-zinc-800", aspect)}>
-        {!loaded && <div className="absolute inset-0 animate-pulse bg-zinc-100 dark:bg-zinc-800" />}
-        <img src={thumb} alt={label} loading="lazy" onLoad={() => setLoaded(true)} className="size-full object-cover" />
-      </div>
-      <p className="mt-1.5 text-xs text-zinc-500">{label}</p>
-    </button>
   );
 }
 

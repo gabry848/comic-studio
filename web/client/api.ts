@@ -17,19 +17,9 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
 
 export const get = <T,>(url: string) => api<T>("GET", url);
 
-/** Viste ritagliate da una model sheet (vedi SHEET_VIEWS nel core). */
-export const SHEET_VIEWS = [
-  { id: "front", label: "Fronte" },
-  { id: "three-quarter", label: "Tre quarti" },
-  { id: "side", label: "Profilo" },
-  { id: "back", label: "Retro" },
-  { id: "neutral", label: "Neutra" },
-  { id: "joyful", label: "Felice" },
-  { id: "angry", label: "Arrabbiata" },
-] as const;
-export type ImageVariant = "figure" | `view-${(typeof SHEET_VIEWS)[number]["id"]}`;
+export type ImageVariant = "figure";
 
-/** variant "figure" = figura frontale 4:5; "view-…" = una vista della model sheet. */
+/** variant "figure" = figura frontale 4:5 ritagliata dalla model sheet. */
 export function storyImage(storyId: string, file: string, max = 512, variant?: ImageVariant): string {
   return `/api/stories/${storyId}/image?file=${encodeURIComponent(file)}&max=${max}${variant ? `&variant=${variant}` : ""}`;
 }
