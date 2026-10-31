@@ -4,9 +4,8 @@ import { publish, subscribe, type AppEvent } from "../bus.js";
 import { budgetStatus, ENGINE_IDS, getConfig, getEngine, importStories, listImportable, listTemplates, listTrash, loadStory, restoreTrash, z } from "../core.js";
 import { body } from "../http.js";
 import { STYLE_PRESETS } from "../presets.js";
-import { getSettings, saveSettings } from "../settings.js";
 
-/** Stato, impostazioni, template di tavola, importatore ed eventi SSE. */
+/** Stato, template di tavola, importatore ed eventi SSE (le impostazioni stanno in settings.ts). */
 
 export const misc = new Hono();
 
@@ -30,9 +29,6 @@ misc.post("/trash/:id/restore", async (c) => {
   for (const id of entry.storyIds) publish({ type: "story", storyId: id });
   return c.json(entry);
 });
-
-misc.get("/settings", async (c) => c.json(await getSettings()));
-misc.put("/settings", async (c) => c.json(await saveSettings(await c.req.json())));
 
 misc.get("/style-presets", (c) => c.json(STYLE_PRESETS.map(({ id, label, description }) => ({ id, label, description }))));
 

@@ -8,6 +8,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { publish } from "../bus.js";
 import { budgetStatus, getConfig, loadProject, newId, withLock, writeAtomic, z } from "../core.js";
 import { getSettings } from "../settings.js";
+import { recordChatUsage, usageOf } from "../usage.js";
 import { clampEffort, defaultModelRef, models, resolveModel } from "./models.js";
 import { contextBlock, ROLE_TOOLS, rolePrompt, SECTION_TOOLS, SECTIONS, sectionPrompt, stripContext, type ChatView } from "./prompts.js";
 import { buildTools, GATE_TYPES, TOOL_DEFS, toolDef, type DelegateRole, type GateType, type ToolContext } from "./tools.js";
@@ -232,6 +233,11 @@ export class ChatSession {
     this.agent.subscribe((e) => this.onEvent(e));
   }
 
+  /** A chi va il costo delle risposte del modello, nel registro della spesa. */
+  private usageScope() {
+    return { chatId: this.meta.id, projectId: this.meta.projectId, storyId: this.meta.storyId };
+  }
+
   /** In modalità autonoma blocca i tool che sforerebbero il tetto di spesa della corsa. */
   private async checkBudget(name: string, args: unknown) {
     if (!this.meta.autonomous) return undefined;
@@ -267,6 +273,7 @@ export class ChatSession {
         const ui = transcriptForUi([e.message]);
         const msg = ui[0];
         if (msg?.role === "assistant") this.emit({ kind: "message", message: msg });
+        void recordChatUsage(usageOf(e.message, this.usageScope()));
         // messaggio dell'utente e risultati dei tool si salvano subito: un riavvio non li perde
         if (e.message.role === "user" || e.message.role === "toolResult") return this.save();
         break;
@@ -331,6 +338,7 @@ export class ChatSession {
       streamFn: models.streamSimple.bind(models),
     });
     child.subscribe((e) => {
+      if (e.type === "message_end") void recordChatUsage(usageOf(e.message, { ...this.usageScope(), role }));
       if (e.type === "tool_execution_start") this.emit({ kind: "tool_start", id: e.toolCallId, name: e.toolName, label: label(e.toolName), role });
       if (e.type === "tool_execution_end")
         this.emit({ kind: "tool_end", id: e.toolCallId, name: e.toolName, isError: e.isError, text: textOf(e.result?.content).slice(0, 400), role });

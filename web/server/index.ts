@@ -13,8 +13,11 @@ import { chats } from "./routes/chats.js";
 import { library } from "./routes/library.js";
 import { misc } from "./routes/misc.js";
 import { projects } from "./routes/projects.js";
+import { settings } from "./routes/settings.js";
 import { stories } from "./routes/stories.js";
+import { loadProviderKeys } from "./providers.js";
 import { getSettings } from "./settings.js";
+import { initUsageLedger } from "./usage.js";
 
 /**
  * Servizio web di Comic Studio: API REST + SSE per la web app e l'agent Pi.
@@ -34,6 +37,7 @@ export function createApp() {
   api.route("/library", library);
   api.route("/chats", chats);
   api.route("/", bible);
+  api.route("/", settings);
   api.route("/", misc);
   app.route("/api", api);
 
@@ -58,7 +62,11 @@ async function migrateWardrobes(): Promise<void> {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
+  // prima le chiavi salvate dalle Impostazioni, poi le impostazioni che ne dipendono
+  await loadProviderKeys();
   await getSettings();
+  // il registro dei costi della chat parte dalle conversazioni già salvate, prima che ne arrivino di nuove
+  await initUsageLedger();
   await migrateWardrobes();
   const resumed = process.env.COMIC_NO_RESUME
     ? 0

@@ -54,7 +54,7 @@ function num(name: string, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-export type EngineId = "openai" | "comfyui" | "drawthings" | "mock";
+export type EngineId = "openai" | "openrouter" | "xai" | "comfyui" | "drawthings" | "mock";
 
 export function getConfig() {
   const dataDir = process.env.COMIC_DATA_DIR
@@ -79,6 +79,20 @@ export function getConfig() {
       moderation: (process.env.OPENAI_MODERATION ?? "auto") as "auto" | "low",
       /** fedeltà ai riferimenti dell'autore nelle model sheet: high | low | off */
       inputFidelity: (process.env.OPENAI_INPUT_FIDELITY ?? "high") as "high" | "low" | "off",
+    },
+    openrouter: {
+      apiKey: process.env.OPENROUTER_API_KEY ?? "",
+      baseUrl: (process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1").replace(/\/$/, ""),
+      model: process.env.OPENROUTER_IMAGE_MODEL ?? "google/gemini-3.1-flash-image",
+      concurrency: num("OPENROUTER_CONCURRENCY", 3),
+      timeoutMs: num("OPENROUTER_TIMEOUT_MS", 240_000),
+    },
+    xai: {
+      apiKey: process.env.XAI_API_KEY ?? "",
+      baseUrl: (process.env.XAI_BASE_URL ?? "https://api.x.ai/v1").replace(/\/$/, ""),
+      model: process.env.XAI_IMAGE_MODEL ?? "grok-imagine-image",
+      concurrency: num("XAI_CONCURRENCY", 3),
+      timeoutMs: num("XAI_TIMEOUT_MS", 240_000),
     },
     comfyui: {
       url: (process.env.COMFYUI_URL ?? "http://127.0.0.1:8188").replace(/\/$/, ""),

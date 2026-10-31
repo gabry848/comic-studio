@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { estimateImageCostUsd } from "../budget.js";
+import { estimateImageCostUsd, isPaidEngine } from "../budget.js";
 import { getConfig } from "../config.js";
 import { acceptImage, impactOf, OUTDATED_GROUP, outdatedOf, type Outdated, type OutdatedKind } from "../deps.js";
 import type { Story } from "../schemas.js";
@@ -27,7 +27,6 @@ export interface OutdatedEntry extends OutdatedTarget {
 
 const KINDS = Object.keys(OUTDATED_GROUP) as OutdatedKind[];
 const busy = (status: string | undefined) => status === "queued" || status === "generating";
-const paid = (engine: string) => engine === "openai" || engine === "xai";
 
 function labelOf(story: Story, kind: OutdatedKind, id: string): string {
   if (kind === "character") return `model sheet di ${story.characters.find((c) => c.id === id)?.name ?? id}`;
@@ -59,7 +58,7 @@ export function outdatedEntries(story: Story, outdated: Outdated = outdatedOf(st
 /** Costo stimato per ridisegnare (0 con i motori locali o finti), come le stime dei tool. */
 function costOf(entries: OutdatedTarget[]): number {
   const cfg = getConfig();
-  if (!paid(cfg.engine)) return 0;
+  if (!isPaidEngine(cfg.engine)) return 0;
   const one = (kind: OutdatedKind) =>
     kind === "thumb"
       ? estimateImageCostUsd({ width: 1024, height: 1536, quality: cfg.thumbQuality })

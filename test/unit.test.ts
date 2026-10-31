@@ -59,7 +59,7 @@ test("costi dai token OpenAI", () => {
   const c = costFromUsage({ input_tokens: 57, input_tokens_details: { text_tokens: 57, image_tokens: 0 }, output_tokens: 158 });
   assert.ok(Math.abs(c! - (57 * 5 + 158 * 30) / 1e6) < 1e-9);
   assert.equal(costFromUsage(undefined), undefined);
-  const est = estimateImageCostUsd({ width: 1024, height: 1024, quality: "medium", refImages: 2 });
+  const est = estimateImageCostUsd({ width: 1024, height: 1024, quality: "medium", refImages: 2, engine: "openai", model: "gpt-image-2.5-flare" });
   assert.ok(est > 0.01 && est < 0.06, `stima ${est}`);
 });
 

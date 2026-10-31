@@ -24,7 +24,6 @@ const { buildTools } = await import("../server/agent/tools.js");
 const { STYLE_PRESETS } = await import("../server/presets.js");
 const [STYLE_PRESET, OTHER_PRESET] = STYLE_PRESETS.map((p) => p.id);
 
-
 const app = createApp();
 const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: false }] });
 registerProvider(faux.provider);
@@ -683,4 +682,86 @@ test("cestino: l'agent elimina una storia solo dopo il sì, e la si ripristina",
 
   await api("POST", `/trash/${entry.id}/restore`, {});
   assert.ok((await api("GET", `/projects/${projectId}`)).stories.some((s: { id: string }) => s.id === doomed));
+});
+
+test("impostazioni: un modello di immagini per ogni motore", async () => {
+  await api("PUT", "/settings", { images: { models: { openrouter: "black-forest-labs/flux.2-pro" } } });
+  assert.equal(process.env.OPENROUTER_IMAGE_MODEL, "black-forest-labs/flux.2-pro", "il core usa il modello scelto");
+  const more = await api("PUT", "/settings", { images: { models: { xai: "grok-imagine-image-2.0" } } });
+  assert.equal(more.images.models.openrouter, "black-forest-labs/flux.2-pro", "scegliere il modello di un motore non cancella quello degli altri");
+});
+
+test("provider: la chiave resta sul server, se ne vede solo la coda, si toglie", async () => {
+  const before = process.env.XAI_API_KEY;
+  const key = "xai-test-abcdef123456";
+  const list = await api("PUT", "/providers/xai/key", { key });
+  assert.ok(!JSON.stringify(list).includes(key), "la chiave non torna al browser");
+  const xai = list.find((p: { id: string }) => p.id === "xai");
+  assert.equal(xai.source, "app");
+  assert.equal(xai.hint, "…3456");
+  assert.equal(process.env.XAI_API_KEY, key);
+  const mode = (await fs.stat(path.join(dataDir, "secrets.json"))).mode & 0o777;
+  assert.equal(mode, 0o600, "leggibile solo dall'utente");
+  const chat = await api("GET", "/chats/models");
+  assert.equal(chat.providers.find((p: { provider: string }) => p.provider === "xai").configured, true, "la chat la vede subito");
+
+  const after = await api("DELETE", "/providers/xai/key");
+  assert.equal(after.find((p: { id: string }) => p.id === "xai").source, before ? "env" : "none");
+  assert.equal(process.env.XAI_API_KEY, before, "si torna a quella del .env");
+  const bad = await app.request("/api/providers/groq/key", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) });
+  assert.equal(bad.status, 400);
+});
+
+test("stima delle immagini: per uso e per modello, gratis in locale, fuori listino segnalato", async () => {
+  const mock = await api("GET", "/images/estimate?engine=mock");
+  assert.equal(mock.paid, false);
+  assert.ok(mock.rows.every((r: { usd: number }) => r.usd === 0));
+
+  const xai = await api("GET", "/images/estimate?engine=xai&model=grok-imagine-image&quality=medium&thumbQuality=low");
+  assert.equal(xai.priced, true);
+  assert.equal(xai.rows.find((r: { id: string }) => r.id === "panel").usd, 0.026, "$0.02 + 3 riferimenti da $0.002");
+  assert.equal(xai.rows.find((r: { id: string }) => r.id === "thumb").usd, 0.02);
+  assert.ok(xai.sample.usd > 1);
+
+  const unknown = await api("GET", "/images/estimate?engine=openrouter&model=nuovo/ignoto");
+  assert.equal(unknown.priced, false);
+
+  const models = await api("GET", "/images/models?engine=openrouter&quality=medium");
+  assert.ok(models.models.length > 10, "catalogo OpenRouter di pi-ai");
+  const gemini = models.models.find((m: { id: string }) => m.id === "google/gemini-3.1-flash-image");
+  assert.ok(gemini.priced && gemini.panelUsd > 0.06 && gemini.refs);
+  assert.ok(models.models.some((m: { priced: boolean }) => !m.priced), "modelli senza prezzo di listino segnalati");
+});
+
+test("spesa: immagini e chat per progetto, per giorno e per modello", async () => {
+  const { recordChatUsage } = await import("../server/usage.js");
+  await core.commit({ engine: "openai", model: "gpt-image-2.5-flare", op: "generate:panel", storyId, costUsd: 0.05 });
+  await recordChatUsage({ at: new Date().toISOString(), chatId: "chat_0000test", projectId, model: "faux/faux-1", role: "panel-qa", input: 100, output: 50, cacheRead: 0, cacheWrite: 0, costUsd: 0.01 });
+
+  const r = await api("GET", "/spending");
+  assert.equal(r.daily.length, 30);
+  const p = r.byProject.find((x: { id: string }) => x.id === projectId);
+  assert.equal(p.name, "Il faro");
+  assert.ok(p.images >= 0.05 && p.chat >= 0.01 && p.imageCount >= 1);
+  assert.ok(r.totals.today.usd >= 0.06);
+  assert.ok(r.daily.at(-1).images >= 0.05, "oggi è l'ultimo giorno del grafico");
+  assert.ok(r.byModel.some((m: { kind: string; model: string }) => m.kind === "image" && m.model === "openai/gpt-image-2.5-flare"));
+
+  const other = await api("GET", "/spending?projectId=nessuno&days=90");
+  assert.equal(other.daily.length, 90);
+  assert.equal(other.totals.all.usd, 0, "il filtro del progetto vale per tutto");
+});
+
+test("impostazioni: salvare una sezione non tocca le altre, null torna al predefinito", async () => {
+  await api("PUT", "/settings", { chat: { model: MODEL, effort: "high" }, budget: { autopilotRunUsd: 7, totalUsd: 40 } });
+  const s = await api("PUT", "/settings", { images: { lettering: "code" } });
+  assert.equal(s.chat.effort, "high", "i default dello schema non sovrascrivono le altre sezioni");
+  assert.equal(s.budget.autopilotRunUsd, 7);
+  assert.equal(process.env.COMIC_BUDGET_USD, "40");
+  const cleared = await api("PUT", "/settings", { chat: { model: null }, budget: { totalUsd: null }, images: { models: { openrouter: null } } });
+  assert.equal(cleared.chat.model, undefined, "di nuovo automatico");
+  assert.equal(cleared.budget.totalUsd, undefined);
+  assert.equal(cleared.images.models.openrouter, undefined);
+  assert.notEqual(process.env.COMIC_BUDGET_USD, "40", "torna il tetto del .env o quello predefinito");
+  await api("PUT", "/settings", { chat: { effort: "medium" }, budget: { autopilotRunUsd: 3 }, images: { lettering: null } });
 });

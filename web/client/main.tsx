@@ -47,6 +47,7 @@ const router = createBrowserRouter([
       { path: "/library", element: <LibraryPage /> },
       { path: "/import", element: <ImportPage /> },
       { path: "/settings", element: <SettingsPage /> },
+      { path: "/settings/:section", element: <SettingsPage /> },
       { path: "/trash", element: <TrashPage /> },
     ],
   },

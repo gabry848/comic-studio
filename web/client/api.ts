@@ -115,6 +115,9 @@ export interface ModelInfo {
   reasoning: boolean;
   vision: boolean;
   thinkingLevels: string[];
+  /** USD per milione di token */
+  cost: { input: number; output: number };
+  contextWindow?: number;
 }
 
 export interface ModelsResponse {
@@ -168,3 +171,72 @@ export interface ChatView {
 export function coverOf(asset: { candidates: ImageVersion[]; approvedId?: string }): ImageVersion | undefined {
   return asset.candidates.find((c) => c.id === asset.approvedId) ?? asset.candidates.at(-1);
 }
+
+// --- impostazioni (web/server/settings.ts e routes/settings.ts)
+
+export type Engine = "openai" | "openrouter" | "xai" | "comfyui" | "drawthings" | "mock";
+export type Quality = "low" | "medium" | "high" | "xhigh" | "max";
+export type PaidEngine = "openai" | "openrouter" | "xai";
+
+/** Come GET/PUT /api/settings. */
+export interface AppSettings {
+  chat: { model?: string; effort: string };
+  images: { engine?: Engine; quality?: Quality; thumbQuality?: Quality; lettering?: "model" | "code"; models: Partial<Record<PaidEngine, string>> };
+  budget: { totalUsd?: number; autopilotRunUsd: number };
+}
+
+export interface StudioStatus {
+  dataDir: string;
+  engines: { id: Engine; supportsRefs: boolean; default: boolean; ok: boolean; detail?: string }[];
+  budget: { limitUsd: number; spentUsd: number; remainingUsd: number; inFlightUsd: number; calls: number };
+}
+
+export interface ProviderInfo {
+  id: "openai" | "anthropic" | "openrouter" | "xai";
+  label: string;
+  env: string;
+  chat: boolean;
+  images: boolean;
+  keysUrl: string;
+  /** app = salvata dalle Impostazioni, env = dal file .env */
+  source: "app" | "env" | "none";
+  hint?: string;
+  chatReady: boolean;
+}
+
+export interface ImageModelsResponse {
+  engine: Engine;
+  default?: string;
+  models: { id: string; name: string; refs: boolean; priced: boolean; panelUsd?: number }[];
+}
+
+export interface ImageEstimate {
+  engine: Engine;
+  model: string;
+  paid: boolean;
+  priced: boolean;
+  rows: { id: string; label: string; quality: Quality; usd: number }[];
+  sample: { label: string; usd: number };
+  history?: { count: number; avgUsd: number };
+}
+
+export interface SpendBucket {
+  usd: number;
+  images: number;
+  chat: number;
+  imageCount: number;
+  chatCalls: number;
+}
+
+export interface SpendingReport {
+  projects: { id: string; name: string; deleted: boolean }[];
+  days: number;
+  totals: { today: SpendBucket; week: SpendBucket; month: SpendBucket; all: SpendBucket; window: SpendBucket; perDay: number };
+  daily: { date: string; images: number; chat: number }[];
+  byProject: ({ id: string; name: string; deleted: boolean } & SpendBucket)[];
+  byModel: { kind: "image" | "chat"; model: string; usd: number; count: number }[];
+  firstAt?: string;
+}
+
+/** Le impostazioni salvate, per useQuery (stessa chiave in tutta l'app). */
+export const settingsQuery = { queryKey: ["settings"], queryFn: () => get<AppSettings>("/settings") };

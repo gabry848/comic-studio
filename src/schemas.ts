@@ -63,7 +63,7 @@ export type ImageVersion = z.infer<typeof ImageVersion>;
 
 export const AssetStatus = z.enum(["none", "queued", "generating", "ready", "approved", "failed"]);
 
-export const EngineEnum = z.enum(["openai", "comfyui", "drawthings", "mock"]);
+export const EngineEnum = z.enum(["openai", "openrouter", "xai", "comfyui", "drawthings", "mock"]);
 export const QualityEnum = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export const LetteringEnum = z
   .enum(["model", "code"])

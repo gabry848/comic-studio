@@ -1,4 +1,4 @@
-import { commit, costFromUsage, estimateImageCostUsd, reserve, type OpenAIUsage } from "../budget.js";
+import { commit, costFromUsage, estimateImageCostUsd, imagePrice, PRICES, reserve, type OpenAIUsage } from "../budget.js";
 import { getConfig } from "../config.js";
 import { EngineError, type GenRequest, type GenResult, type ImageEngine, type Purpose } from "./types.js";
 
@@ -58,13 +58,16 @@ export class OpenAIEngine implements ImageEngine {
       n,
       refImages: req.refs.length,
       promptChars: req.prompt.length,
+      engine: "openai",
+      model,
     });
     const release = await reserve(estimate);
     try {
       const json = await this.callWithRetry(req, model, n);
       const images: Buffer[] = (json.data ?? []).flatMap((d) => (d.b64_json ? [Buffer.from(d.b64_json, "base64")] : []));
       if (images.length === 0) throw new EngineError("Risposta OpenAI senza immagini");
-      const cost = costFromUsage(json.usage) ?? estimate;
+      const price = imagePrice("openai", model);
+      const cost = costFromUsage(json.usage, price?.kind === "tokens" ? price : PRICES) ?? estimate;
       await commit({
         engine: "openai",
         model,

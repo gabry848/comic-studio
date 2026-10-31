@@ -23,6 +23,7 @@ import {
   createStory,
   EngineEnum,
   estimateImageCostUsd,
+  isPaidEngine,
   exportStory,
   generateProjectCover,
   generateStoryCover,
@@ -104,6 +105,7 @@ import {
   regenerateOutdated,
   z,
   type Outdated,
+  type EngineId,
   type Quality,
   type Section,
 } from "../core.js";
@@ -157,12 +159,12 @@ const changed = (args: unknown) => {
 // --- stime di costo (0 per i motori locali o finti)
 
 function paid(engine?: string): boolean {
-  const e = engine ?? getConfig().engine;
-  return e === "openai" || e === "xai";
+  return isPaidEngine(engine ?? getConfig().engine);
 }
 
-function imageCost(width: number, height: number, quality: Quality, n = 1, refImages = 0): number {
-  return estimateImageCostUsd({ width, height, quality, n, refImages });
+/** Con il motore e il modello delle impostazioni (o il motore chiesto dal tool). */
+function imageCost(width: number, height: number, quality: Quality, n = 1, refImages = 0, engine?: EngineId): number {
+  return estimateImageCostUsd({ width, height, quality, n, refImages, engine });
 }
 
 async function estimatePanels(args: { storyId: string; panelIds?: string[]; pages?: number[]; onlyMissing?: boolean; engine?: string; quality?: Quality }, thumb: boolean) {
@@ -174,7 +176,7 @@ async function estimatePanels(args: { storyId: string; panelIds?: string[]; page
   if (args.onlyMissing ?? true) targets = targets.filter((p) => (thumb ? !p.thumb : p.versions.length === 0 || p.status === "failed"));
   const cfg = getConfig();
   const q = args.quality ?? (thumb ? cfg.thumbQuality : cfg.defaultQuality);
-  return targets.length * imageCost(1024, 1536, q, 1, thumb ? 0 : 3);
+  return targets.length * imageCost(1024, 1536, q, 1, thumb ? 0 : 3, args.engine as EngineId | undefined);
 }
 
 // --- catalogo
@@ -364,7 +366,7 @@ export const TOOL_DEFS: ToolDef[] = [
       const chars = a.characterIds ? a.characterIds.length : s.characters.filter((c) => c.role !== "extra" && !c.sheet.candidates.length).length;
       const locs = a.locationIds ? a.locationIds.length : s.locations.filter((l) => !l.image.candidates.length).length;
       const q = a.quality ?? getConfig().defaultQuality;
-      return chars * imageCost(1536, 1024, q, a.variants) + locs * imageCost(1536, 1024, q);
+      return chars * imageCost(1536, 1024, q, a.variants, 0, a.engine) + locs * imageCost(1536, 1024, q, 1, 0, a.engine);
     },
     run: async ({ storyId: sid, ...opts }) => {
       const r = await generateDesign(sid, opts);
@@ -448,7 +450,7 @@ export const TOOL_DEFS: ToolDef[] = [
       if (!paid(a.engine)) return 0;
       const l = (await loadStory(a.storyId)).locations.find((x) => x.id === a.locationId);
       const n = a.viewIds?.length ?? l?.views.filter((v) => !v.image.candidates.length).length ?? 0;
-      return n * imageCost(1536, 1024, a.quality ?? getConfig().defaultQuality, 1, 2);
+      return n * imageCost(1536, 1024, a.quality ?? getConfig().defaultQuality, 1, 2, a.engine);
     },
     run: async ({ storyId: sid, locationId, ...opts }) => {
       const r = await generateLocationViews(sid, locationId, opts);
@@ -488,7 +490,7 @@ export const TOOL_DEFS: ToolDef[] = [
       if (!paid(a.engine)) return 0;
       const c = (await loadStory(a.storyId)).characters.find((x) => x.id === a.characterId);
       const n = a.outfitIds?.length ?? c?.outfits.filter((o) => !o.image.candidates.length).length ?? 0;
-      return n * imageCost(1536, 1024, a.quality ?? getConfig().defaultQuality, 1, 4);
+      return n * imageCost(1536, 1024, a.quality ?? getConfig().defaultQuality, 1, 4, a.engine);
     },
     run: async ({ storyId: sid, characterId, ...opts }) => {
       const r = await generateOutfitImages(sid, characterId, opts);
@@ -767,7 +769,7 @@ export const TOOL_DEFS: ToolDef[] = [
     label: "Rigenera una vignetta",
     description: "Rigenera una vignetta (le versioni precedenti restano). fix = correzione concreta da aggiungere al prompt.",
     schema: z.object({ storyId, panelId: z.string(), fix: z.string().optional(), quality: QualityEnum.optional(), engine: EngineEnum.optional(), lettering: LetteringEnum.optional() }),
-    estimate: async (a) => (paid(a.engine) ? imageCost(1024, 1536, a.quality ?? getConfig().defaultQuality, 1, 3) : 0),
+    estimate: async (a) => (paid(a.engine) ? imageCost(1024, 1536, a.quality ?? getConfig().defaultQuality, 1, 3, a.engine) : 0),
     run: async ({ storyId: sid, panelId, ...opts }) => {
       await regeneratePanel(sid, panelId, opts);
       return "Vignetta in coda per la rigenerazione.";
@@ -805,7 +807,7 @@ export const TOOL_DEFS: ToolDef[] = [
     label: "Genera una tavola intera",
     description: "SPERIMENTALE: genera l'intera tavola in un'unica immagine (effetti tra vignette). Costa di più: usala solo con l'accordo dell'utente.",
     schema: z.object({ storyId, page: z.number().int().min(1), lettering: z.enum(["none", "model"]).default("model"), quality: QualityEnum.default("high"), engine: EngineEnum.optional() }),
-    estimate: async (a) => (paid(a.engine) ? imageCost(1360, 2048, a.quality, 1, 4) : 0),
+    estimate: async (a) => (paid(a.engine) ? imageCost(1360, 2048, a.quality, 1, 4, a.engine) : 0),
     run: async ({ storyId: sid, ...opts }) => {
       const r = await generatePageSheet(sid, opts);
       return `Tavola ${opts.page} in coda come immagine unica (${r.engine}${r.model ? ` ${r.model}` : ""}).`;
@@ -860,7 +862,7 @@ export const TOOL_DEFS: ToolDef[] = [
     estimate: async (a) => {
       if (!paid(a.engine)) return 0;
       const refs = (a.characterIds?.length ?? 0) + (a.locationIds?.length ?? 0) + (a.attachmentIds?.length ?? 0);
-      return imageCost(1024, 1536, a.quality ?? getConfig().defaultQuality, a.variants, refs);
+      return imageCost(1024, 1536, a.quality ?? getConfig().defaultQuality, a.variants, refs, a.engine);
     },
     run: async ({ target, storyId: sid, attachmentIds, variants, ...a }, ctx) => {
       const images = [];

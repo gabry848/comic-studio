@@ -66,6 +66,9 @@ export interface ModelInfo {
   reasoning: boolean;
   vision: boolean;
   thinkingLevels: string[];
+  /** USD per milione di token, dal catalogo di pi-ai */
+  cost: { input: number; output: number };
+  contextWindow?: number;
 }
 
 export async function isConfigured(provider: string): Promise<boolean> {
@@ -84,6 +87,8 @@ function info(m: Model<any>): ModelInfo {
     reasoning: Boolean(m.reasoning),
     vision: m.input.includes("image"),
     thinkingLevels: m.reasoning ? [...new Set(["off", ...getSupportedThinkingLevels(m)])] : ["off"],
+    cost: { input: m.cost?.input ?? 0, output: m.cost?.output ?? 0 },
+    contextWindow: m.contextWindow,
   };
 }
 
