@@ -94,9 +94,10 @@ export const Character = z.object({
   id: z.string(),
   name: z.string(),
   role: CharacterRole.default("main"),
+  description: z.string().default("").describe("Descrizione per l'autore, in italiano: chi è, com'è, che carattere ha. Non è il prompt"),
   visual: z
     .string()
-    .describe("Descrizione visiva canonica e dettagliata: età, corporatura, viso, capelli, segni particolari"),
+    .describe("Prompt visivo per il modello d'immagine: età, corporatura, viso, capelli, segni particolari"),
   outfit: z.string().default(""),
   personality: z.string().default(""),
   voice: z.string().default("").describe("Come parla: registro, tic verbali"),
@@ -109,6 +110,7 @@ export type Character = z.infer<typeof Character>;
 export const Location = z.object({
   id: z.string(),
   name: z.string(),
+  description: z.string().default("").describe("Descrizione per l'autore, in italiano. Non è il prompt"),
   visual: z.string(),
   image: VisualAsset.default({ status: "none", candidates: [] }),
   uploads: z.array(ImageVersion).default([]),
@@ -341,7 +343,11 @@ export const CharacterInput = z.object({
   id: z.string().optional().describe("Ometti per crearne uno nuovo; passa l'id per modificarlo"),
   name: z.string(),
   role: CharacterRole.optional(),
-  visual: z.string().optional().describe("Descrizione visiva canonica, molto precisa (in inglese o italiano)"),
+  description: z
+    .string()
+    .optional()
+    .describe("Descrizione per l'autore, in italiano naturale (2-3 frasi): chi è, com'è, che carattere ha. Niente istruzioni per il modello d'immagine"),
+  visual: z.string().optional().describe("Prompt visivo per il modello d'immagine, molto preciso (meglio in inglese): non viene mostrato all'autore"),
   outfit: z.string().optional(),
   personality: z.string().optional(),
   voice: z.string().optional(),
@@ -351,7 +357,8 @@ export type CharacterInput = z.infer<typeof CharacterInput>;
 export const LocationInput = z.object({
   id: z.string().optional(),
   name: z.string(),
-  visual: z.string().optional(),
+  description: z.string().optional().describe("Descrizione per l'autore, in italiano naturale (1-2 frasi)"),
+  visual: z.string().optional().describe("Prompt visivo per il modello d'immagine (meglio in inglese): non viene mostrato all'autore"),
 });
 export type LocationInput = z.infer<typeof LocationInput>;
 

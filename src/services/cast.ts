@@ -34,6 +34,7 @@ export async function upsertCast(
           id,
           name: c.name,
           role: c.role ?? "main",
+          description: c.description ?? "",
           visual: c.visual ?? "",
           outfit: c.outfit ?? "",
           personality: c.personality ?? "",
@@ -48,12 +49,13 @@ export async function upsertCast(
       const existing = s.locations.find((x) => (l.id ? x.id === l.id : x.name.toLowerCase() === l.name.toLowerCase()));
       if (existing) {
         if (l.visual) existing.visual = l.visual;
+        if (l.description !== undefined) existing.description = l.description;
         existing.name = l.name;
         ids.locations[existing.name] = existing.id;
       } else {
         let id = slugify(l.name);
         while (s.locations.some((x) => x.id === id)) id += "-2";
-        s.locations.push({ id, name: l.name, visual: l.visual ?? "", image: { status: "none", candidates: [] }, uploads: [] });
+        s.locations.push({ id, name: l.name, description: l.description ?? "", visual: l.visual ?? "", image: { status: "none", candidates: [] }, uploads: [] });
         ids.locations[l.name] = id;
       }
     }

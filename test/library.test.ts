@@ -56,7 +56,7 @@ test("upload: riferimento per la model sheet e approvazione diretta", async () =
 test("libreria: pubblica, usa in un'altra storia, nuova versione e aggiornamento", async () => {
   const src = await core.createStory({ request: "fonte" });
   await core.patchStory(src.id, { style });
-  await core.upsertCast(src.id, { characters: [{ name: "Ugo", visual: "short man, green hat" }] });
+  await core.upsertCast(src.id, { characters: [{ name: "Ugo", description: "Un ometto allegro col cappello verde", visual: "short man, green hat" }] });
   await core.generateDesign(src.id, { variants: 1 });
   await core.waitForIdle(src.id, 10_000);
 
@@ -73,6 +73,7 @@ test("libreria: pubblica, usa in un'altra storia, nuova versione e aggiornamento
   let d = await core.loadStory(dst.id);
   const copy = d.characters.find((c) => c.id === "ugo-2")!;
   assert.equal(copy.visual, "short man, green hat");
+  assert.equal(copy.description, "Un ometto allegro col cappello verde");
   assert.equal(copy.sheet.status, "approved");
   assert.ok(existsSync(core.storyFile(dst.id, copy.sheet.candidates[0]!.file)));
 

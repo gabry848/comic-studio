@@ -85,7 +85,7 @@ function snapshotOf(s: Story, kind: TemplateKind, entityId?: string): Snapshot {
     const sheet = usableImage(c.sheet);
     return {
       name: c.name,
-      data: { name: c.name, role: c.role, visual: c.visual, outfit: c.outfit, personality: c.personality, voice: c.voice },
+      data: { name: c.name, role: c.role, description: c.description, visual: c.visual, outfit: c.outfit, personality: c.personality, voice: c.voice },
       images: [...(sheet ? [{ version: sheet, role: "sheet" as const }] : []), ...c.uploads.map((u) => ({ version: u, role: "upload" as const }))],
       ref: c.templateRef,
     };
@@ -96,7 +96,7 @@ function snapshotOf(s: Story, kind: TemplateKind, entityId?: string): Snapshot {
     const img = usableImage(l.image);
     return {
       name: l.name,
-      data: { name: l.name, visual: l.visual },
+      data: { name: l.name, description: l.description, visual: l.visual },
       images: [...(img ? [{ version: img, role: "sheet" as const }] : []), ...l.uploads.map((u) => ({ version: u, role: "upload" as const }))],
       ref: l.templateRef,
     };
@@ -199,6 +199,7 @@ export async function useTemplate(storyId: string, templateId: string): Promise<
           id,
           name: d.name ?? t.name,
           role: (d.role as Story["characters"][number]["role"]) ?? "main",
+          description: d.description ?? "",
           visual: d.visual ?? "",
           outfit: d.outfit ?? "",
           personality: d.personality ?? "",
@@ -209,7 +210,7 @@ export async function useTemplate(storyId: string, templateId: string): Promise<
         });
       } else {
         const d = t.data as Record<string, string>;
-        s.locations.push({ id, name: d.name ?? t.name, visual: d.visual ?? "", image: asset, uploads, templateRef: ref });
+        s.locations.push({ id, name: d.name ?? t.name, description: d.description ?? "", visual: d.visual ?? "", image: asset, uploads, templateRef: ref });
       }
       addLog(s, "user", `Dalla libreria: ${t.name} (v${t.version})`);
     });

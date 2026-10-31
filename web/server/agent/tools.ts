@@ -214,7 +214,8 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "cast_upsert",
     label: "Crea/modifica cast e luoghi",
-    description: "Crea o aggiorna personaggi e luoghi (riconosciuti per id o nome). Le comparse (role 'extra') non ricevono model sheet.",
+    description:
+      "Crea o aggiorna personaggi e luoghi (riconosciuti per id o nome). description = testo per l'autore in italiano; visual = prompt per il modello d'immagine. Le comparse (role 'extra') non ricevono model sheet.",
     schema: z.object({ storyId, characters: z.array(CharacterInput).default([]), locations: z.array(LocationInput).default([]) }),
     run: async (a) => json("Cast aggiornato.", await upsertCast(a.storyId, a)),
   }),

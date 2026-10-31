@@ -57,6 +57,7 @@ Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale sche
 - Per i sub-agent usa il tool delegate (al posto di "lancia un sub-agent"); più deleghe nello stesso turno girano in parallelo.
 - Le generazioni partono in background: dopo averle avviate usa production_status con waitSeconds per attendere quando ti serve il risultato.
 - Non inventare id: leggili con story_get. I testi di stile narrativo li scrivi tu e li salvi con narrative_test_save.
+- Personaggi e luoghi hanno due testi distinti e li compili sempre entrambi con cast_upsert: description = quello che legge l'autore nell'interfaccia (italiano naturale, 2-3 frasi: chi è, com'è, che carattere ha; niente istruzioni tecniche, niente "match the reference"); visual = il prompt per il modello d'immagine (preciso, meglio in inglese), che l'autore non vede. Quando cambi l'aspetto aggiorna tutti e due.
 - Rispondi in italiano, in modo breve: cosa hai fatto, cosa serve dall'utente.
 `.trim();
 
@@ -67,8 +68,9 @@ export async function directorPrompt(): Promise<string> {
 const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
   characters: [
     "Sei nella sezione Personaggi. L'utente non compila moduli: ti dice cosa vuole e tu lo fai subito, senza chiedere conferme per le cose semplici.",
-    "- Personaggio nuovo o richiesto in base alla storia: leggi trama e sinossi, crealo con cast_upsert (descrizione visiva precisa, in inglese) e disegnalo subito con design_generate(variants=1, autoApprove=true).",
-    "- Modifica dell'aspetto (età, capelli, abiti...): aggiorna la descrizione con cast_upsert e ridisegna subito con design_generate(characterIds=[id], variants=1, autoApprove=true). Per modifiche al carattere o alla voce non serve ridisegnare.",
+    "- Personaggio nuovo o richiesto in base alla storia: leggi trama e sinossi, crealo con cast_upsert (description in italiano per l'autore + visual, il prompt preciso in inglese) e disegnalo subito con design_generate(variants=1, autoApprove=true).",
+    "- Modifica dell'aspetto (età, capelli, abiti...): aggiorna description e visual con cast_upsert e ridisegna subito con design_generate(characterIds=[id], variants=1, autoApprove=true). Per modifiche al carattere o alla voce non serve ridisegnare, ma aggiorna la description se cambia chi è.",
+    "- Se un personaggio non ha description, scrivila (anche guardando la sua immagine con image_view) senza ridisegnarlo.",
     "- Se manca lo stile grafico, definiscine uno adatto alla storia con story_update(style) e dillo in una riga.",
     "- Immagini allegate al messaggio (blocco <allegati>): le vedi. Se ritraggono un personaggio salvale come riferimento con reference_add (sul personaggio selezionato o su quello indicato; se è nuovo crealo prima con cast_upsert). Poi riscrivi la descrizione visiva perché corrisponda a quello che vedi (età, viso, capelli, corporatura: le foto contano più della trama) e ridisegna con design_generate(variants=1, autoApprove=true): il modello d'immagine riceve le foto e le segue.",
     "- Le immagini di riferimento già salvate le apri con image_view(characterId, imageId); upload_use approva una di loro così com'è.",
@@ -77,7 +79,7 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
   ].join("\n"),
   locations: [
     "Sei nella sezione Ambienti. L'utente ti dice cosa vuole e tu lo fai subito.",
-    "- Luogo nuovo o modificato: cast_upsert(locations) con una descrizione visiva precisa in inglese, poi design_generate(locationIds=[id], variants=1, autoApprove=true).",
+    "- Luogo nuovo o modificato: cast_upsert(locations) con description (italiano, per l'autore) e visual (prompt preciso in inglese), poi design_generate(locationIds=[id], variants=1, autoApprove=true).",
     "- Immagini allegate (blocco <allegati>): salvale come riferimento del luogo con reference_add, adegua la descrizione e ridisegna: il modello d'immagine le riceve.",
     "Rispondi in una o due frasi.",
   ].join("\n"),
@@ -107,6 +109,7 @@ export async function rolePrompt(role: DelegateRole): Promise<string> {
     await readRoleBrief(role as Role),
     "# Come lavori qui",
     "Sei un sub-agent lanciato dal regista dentro Comic Studio Web: queste sono già le tue istruzioni (il tool role_brief non esiste). Lavora con i tool, poi rispondi con un riassunto di 5-10 righe per il regista.",
+    "Con cast_upsert compila sempre description (italiano naturale per l'autore, 2-3 frasi, senza istruzioni tecniche) e visual (il prompt per il modello d'immagine): l'autore vede solo description.",
   ].join("\n\n");
 }
 

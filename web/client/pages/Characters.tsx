@@ -179,8 +179,13 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
       <aside className="space-y-5 text-sm">
         <div className="space-y-2">
           <p className="text-xs tracking-wide text-zinc-400 uppercase">{ROLE_LABEL[c.role]}</p>
-          {c.visual ? <p className="leading-relaxed">{c.visual}</p> : <p className="text-zinc-400">Nessuna descrizione: dilla alla chat.</p>}
-          {c.outfit && <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">{c.outfit}</p>}
+          {c.description ? (
+            <p className="text-base leading-relaxed">{c.description}</p>
+          ) : (
+            <button type="button" onClick={() => prefillChat(`Scrivi la descrizione di ${c.name}`)} className="text-left text-zinc-400 hover:text-accent">
+              Ancora nessuna descrizione: chiedila alla chat.
+            </button>
+          )}
           {c.personality && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">{c.personality}</p>}
         </div>
 

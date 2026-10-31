@@ -27,8 +27,9 @@ async function newStory() {
 
 test("upsertCast riconosce un personaggio dal nome e crea id univoci", async () => {
   const id = await newStory();
-  const first = await core.upsertCast(id, { characters: [{ name: "Lia", visual: "girl, red coat" }] });
+  const first = await core.upsertCast(id, { characters: [{ name: "Lia", description: "Una ragazzina curiosa", visual: "girl, red coat" }] });
   assert.equal(first.characters.Lia, "lia");
+  assert.equal((await core.loadStory(id)).characters[0]!.description, "Una ragazzina curiosa", "la descrizione per l'autore resta separata dal prompt");
   const again = await core.upsertCast(id, { characters: [{ name: "lia", outfit: "blue scarf" }] });
   assert.equal(again.characters.lia, "lia", "stesso nome (case-insensitive) = stesso personaggio");
   await core.upsertCast(id, { characters: [{ id: "nuovo", name: "Lia!" }] });
