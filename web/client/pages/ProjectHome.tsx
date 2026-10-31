@@ -97,10 +97,7 @@ export function ProjectHome() {
         </div>
       </div>
 
-      <div className="mb-3 flex items-baseline gap-3">
-        <h2 className="text-lg font-semibold">Storie</h2>
-        <span className="text-xs text-zinc-400">ogni storia ha i suoi personaggi, ambienti e stile</span>
-      </div>
+      <h2 className="mb-3 text-lg font-semibold">Storie</h2>
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
         {stories.map((s) => (
           <div key={s.id} className="group relative">

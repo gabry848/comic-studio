@@ -24,17 +24,6 @@ type Panel = Story["panels"][number];
 
 const TITLE = "Trama";
 
-/** Fasi della storia in italiano (come nella pagina del progetto). */
-const PHASE: Record<Story["phase"], string> = {
-  pitching: "soggetti",
-  scripting: "sceneggiatura",
-  design: "design",
-  storyboard: "storyboard",
-  production: "produzione",
-  lettering: "lettering",
-  done: "finita",
-};
-
 const SCORE_LABEL: Record<keyof NonNullable<Pitch["review"]>["scores"], string> = {
   originality: "originalità",
   coherence: "coerenza",
@@ -123,10 +112,6 @@ export function PlotPage() {
 
         <aside className="max-w-3xl space-y-5 text-sm">
           <div className="space-y-2">
-            <p className="text-xs tracking-wide text-zinc-400 uppercase">
-              Fase · {PHASE[s.phase] ?? s.phase}
-              {selected?.genre ? ` · ${selected.genre}` : ""}
-            </p>
             <p className="text-2xl font-semibold tracking-tight">{s.title}</p>
             {selected && <p className="text-base leading-relaxed text-zinc-600 italic dark:text-zinc-400">{selected.logline}</p>}
           </div>
@@ -151,7 +136,7 @@ export function PlotPage() {
       </div>
 
       <section className="mb-12">
-        <SectionHeading title="Trame" hint={selected ? "quella scelta guida la sceneggiatura · apri una trama per i dettagli" : "aprine una per leggerla tutta e sceglierla"} />
+        <SectionHeading title="Trame" hint={selected ? undefined : "aprine una per leggerla tutta e sceglierla"} />
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {pitches.map((p) => (
             <PitchCard key={p.id} p={p} chosen={p.id === s.selectedPitchId} to={`/p/${pid}/s/${sid}/plot/${p.id}`} />

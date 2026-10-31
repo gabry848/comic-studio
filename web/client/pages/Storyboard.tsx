@@ -8,7 +8,7 @@ import { Lightbox } from "../components/Lightbox";
 import { PageSheet, PanelScript, PanelSketch, panelLabel, scenesLabel, storyPages, type Panel } from "../components/PageSheet";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
-import { backLinkClass, ChatChips, DrawingEffect, Icon, ICON, Notice, OutdatedMark, OutdatedNote, OverlayActions, OverlayButton, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
+import { backLinkClass, ChatChips, DrawingEffect, HelpTip, Icon, ICON, Notice, OutdatedMark, OutdatedNote, OverlayActions, OverlayButton, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
 import { cx, ErrorNote } from "../components/ui";
 
 /**
@@ -90,7 +90,12 @@ export function StoryboardPage() {
 
   return (
     <SectionLayout
-      title={TITLE}
+      title={
+        <span className="inline-flex items-center gap-2">
+          {TITLE}
+          <HelpTip>Le bozze sono schizzi veloci ed economici: servono a controllare inquadrature e ritmo prima della produzione. Tocca una vignetta per vederne la sceneggiatura.</HelpTip>
+        </span>
+      }
       actions={
         s.panels.length > 0 && (
           <PrimaryButton disabled={!missing || thumbs.isPending} onClick={() => thumbs.mutate({ onlyMissing: true })}>
@@ -110,9 +115,6 @@ export function StoryboardPage() {
         </Notice>
       ) : (
         <>
-          <p className="mb-6 max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
-            Le bozze sono schizzi veloci ed economici: servono a controllare inquadrature e ritmo prima della produzione. Tocca una vignetta per vederne la sceneggiatura.
-          </p>
           <div className="mb-6">
             <ChatChips items={["Rivedi il ritmo dello storyboard", "Cambia l'impaginazione della tavola ", "Aggiungi una vignetta alla tavola "]} />
           </div>

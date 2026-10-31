@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { api, get, type OutdatedItem, type StoryView } from "../api";
 import { prefillChat } from "../events";
 import { SectionLayout } from "./Shell";
@@ -51,6 +51,30 @@ export function SectionHeading({ title, hint, children }: { title: string; hint?
       {hint && <span className="text-xs text-zinc-400">{hint}</span>}
       {children && <div className="ml-auto flex items-center gap-2">{children}</div>}
     </div>
+  );
+}
+
+/** Punto di domanda accanto a un titolo: la spiegazione appare al passaggio del mouse (o al focus da tastiera). */
+export function HelpTip({ children }: { children: ReactNode }) {
+  const id = useId();
+  return (
+    <span className="group relative inline-flex">
+      <button
+        type="button"
+        aria-describedby={id}
+        aria-label="Spiegazione"
+        className="flex size-5 items-center justify-center rounded-full bg-zinc-100 text-xs font-semibold text-zinc-500 hover:bg-accent-soft hover:text-accent dark:bg-zinc-800 dark:text-zinc-400"
+      >
+        ?
+      </button>
+      <span
+        id={id}
+        role="tooltip"
+        className="pointer-events-none invisible absolute top-full left-1/2 z-20 mt-2 w-72 -translate-x-1/2 rounded-xl bg-zinc-900 px-3 py-2 text-sm leading-relaxed font-normal tracking-normal text-white opacity-0 shadow-lg transition group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 dark:bg-zinc-100 dark:text-zinc-900"
+      >
+        {children}
+      </span>
+    </span>
   );
 }
 
