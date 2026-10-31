@@ -3,7 +3,7 @@ import { getConfig, type EngineId, type Quality } from "./config.js";
 import { EngineError, getEngine, type ImageEngine } from "./engines/index.js";
 import { loadRef, saveImageVersion } from "./images.js";
 import { generationSize, pageAspect, slotOf } from "./layout.js";
-import { characterSheetPackage, locationPackage, outfitPackage, pageSheetPackage, panelPackage, styleSamplePrompt, type GenPackage } from "./prompts.js";
+import { characterSheetPackage, locationPackage, outfitPackage, pageSheetPackage, panelPackage, styleSamplePrompt, usableImage, type GenPackage } from "./prompts.js";
 import type { ImageVersion, QueuedWith, Story, VisualAsset } from "./schemas.js";
 import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
 
@@ -375,7 +375,11 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       const pkg = outfitPackage(story, c, outfit);
       const res = await generate(job, engine, story, pkg, { width: 1536, height: 1024 }, 1, "character");
       const dir = `characters/${c.id}/outfits/${outfit.id}`;
-      const version = await saveImageVersion(story.id, dir, res.images[0]!, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd));
+      // legato alla versione della model sheet usata come identità: cambiando versione si vedono i suoi vestiti
+      const version = await saveImageVersion(story.id, dir, res.images[0]!, {
+        ...meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd),
+        basedOn: usableImage(c.sheet)?.id,
+      });
       await updateStory(story.id, (s) => {
         const a = assetOf(s, job.kind, job.targetId);
         if (!a) return;

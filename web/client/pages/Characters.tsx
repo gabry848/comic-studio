@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, coverOf, get, libraryImage, storyImage, type Character, type LibraryItem, type StoryView } from "../api";
 
 type Outfit = Character["outfits"][number];
+
 const busy = (status: string) => status === "queued" || status === "generating";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
@@ -322,7 +323,11 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
                 className={cx("w-24 shrink-0 overflow-hidden rounded-xl ring-2 transition", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
               >
                 <StoryImage storyId={storyId} file={v.file} max={300} variant={v.engine === "upload" ? undefined : "figure"} alt="" className="aspect-[4/5] w-full object-cover" />
-                {v.refs.length > 0 && <span className="block bg-zinc-50 py-0.5 text-center text-[10px] text-zinc-500 dark:bg-zinc-900">dalle tue foto</span>}
+                {v.refs.some((r) => r.includes("/uploads/")) && (
+                  <span className="block bg-zinc-50 py-0.5 text-center text-[10px] text-zinc-500 dark:bg-zinc-900">
+                    dalle tue foto
+                  </span>
+                )}
               </button>
             ))}
           </div>
