@@ -3,7 +3,7 @@ import { getConfig, type EngineId, type Quality } from "./config.js";
 import { EngineError, getEngine, type ImageEngine } from "./engines/index.js";
 import { loadRef, saveImageVersion } from "./images.js";
 import { generationSize, pageAspect, slotOf } from "./layout.js";
-import { characterSheetPrompt, locationPrompt, pageSheetPackage, panelPackage, type GenPackage } from "./prompts.js";
+import { characterSheetPackage, locationPackage, pageSheetPackage, panelPackage, styleSamplePrompt, type GenPackage } from "./prompts.js";
 import type { ImageVersion, QueuedWith, Story } from "./schemas.js";
 import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
 
@@ -14,7 +14,7 @@ import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
  * il server riprende i lavori rimasti in sospeso.
  */
 
-export type JobKind = "panel" | "thumb" | "character" | "location" | "page";
+export type JobKind = "panel" | "thumb" | "character" | "location" | "page" | "style";
 
 export interface Job {
   id: string;
@@ -133,6 +133,9 @@ function resetTargetStatus(s: Story, j: Job) {
   } else if (j.kind === "location") {
     const l = s.locations.find((l) => l.id === j.targetId);
     if (l && (l.image.status === "queued" || l.image.status === "generating")) l.image.status = l.image.candidates.length ? "ready" : "none";
+  } else if (j.kind === "style") {
+    const a = s.styleSamples;
+    if (a.status === "queued" || a.status === "generating") a.status = a.candidates.length ? "ready" : "none";
   }
 }
 
@@ -210,6 +213,9 @@ async function markFailed(job: Job, message: string) {
         l.image.status = "failed";
         l.image.error = message;
       }
+    } else if (job.kind === "style") {
+      s.styleSamples.status = "failed";
+      s.styleSamples.error = message;
     }
     addLog(s, "studio", `Errore ${job.kind} ${job.targetId}: ${message}`);
   });
@@ -226,6 +232,8 @@ async function setStatus(job: Job, status: "generating") {
     } else if (job.kind === "location") {
       const l = s.locations.find((l) => l.id === job.targetId);
       if (l) l.image.status = status;
+    } else if (job.kind === "style") {
+      s.styleSamples.status = status;
     }
   });
 }
@@ -296,11 +304,13 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
     case "character": {
       const c = story.characters.find((c) => c.id === job.targetId);
       if (!c) throw new Error(`Personaggio ${job.targetId} non trovato`);
-      const prompt = characterSheetPrompt(story, c);
-      const res = await generate(job, engine, story, { prompt, refs: [] }, { width: 1536, height: 1024 }, job.n ?? 2, "character");
+      const pkg = characterSheetPackage(story, c);
+      const res = await generate(job, engine, story, pkg, { width: 1536, height: 1024 }, job.n ?? 2, "character");
       const versions: ImageVersion[] = [];
       for (const img of res.images) {
-        versions.push(await saveImageVersion(story.id, `characters/${c.id}`, img, meta(prompt, [], res.model, res.costUsd / res.images.length)));
+        versions.push(
+          await saveImageVersion(story.id, `characters/${c.id}`, img, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd / res.images.length)),
+        );
       }
       await updateStory(story.id, (s) => {
         const ch = s.characters.find((x) => x.id === c.id);
@@ -315,11 +325,13 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
     case "location": {
       const l = story.locations.find((l) => l.id === job.targetId);
       if (!l) throw new Error(`Luogo ${job.targetId} non trovato`);
-      const prompt = locationPrompt(story, l);
-      const res = await generate(job, engine, story, { prompt, refs: [] }, { width: 1536, height: 1024 }, job.n ?? 1, "location");
+      const pkg = locationPackage(story, l);
+      const res = await generate(job, engine, story, pkg, { width: 1536, height: 1024 }, job.n ?? 1, "location");
       const versions: ImageVersion[] = [];
       for (const img of res.images) {
-        versions.push(await saveImageVersion(story.id, `locations/${l.id}`, img, meta(prompt, [], res.model, res.costUsd / res.images.length)));
+        versions.push(
+          await saveImageVersion(story.id, `locations/${l.id}`, img, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd / res.images.length)),
+        );
       }
       await updateStory(story.id, (s) => {
         const loc = s.locations.find((x) => x.id === l.id);
@@ -347,6 +359,22 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
         page.sheet = version;
         page.useSheet = true;
         addLog(s, "studio", `Tavola ${pageNumber} generata intera con ${res.model} ($${res.costUsd.toFixed(3)})`);
+      });
+      return res.costUsd;
+    }
+    case "style": {
+      // targetId = soggetto della prova (testo libero), "" per quello automatico
+      const prompt = styleSamplePrompt(story, job.targetId);
+      const res = await generate(job, engine, story, { prompt, refs: [] }, generationSize(4 / 3, 1024), job.n ?? 1, "thumb");
+      const versions: ImageVersion[] = [];
+      for (const img of res.images) {
+        versions.push(await saveImageVersion(story.id, "style", img, meta(prompt, [], res.model, res.costUsd / res.images.length)));
+      }
+      await updateStory(story.id, (s) => {
+        s.styleSamples.candidates.push(...versions);
+        s.styleSamples.status = s.styleSamples.approvedId ? "approved" : "ready";
+        s.styleSamples.error = undefined;
+        addLog(s, "studio", `Prove di stile: ${versions.length} ($${res.costUsd.toFixed(3)})`);
       });
       return res.costUsd;
     }

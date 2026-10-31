@@ -41,7 +41,8 @@ export function storyFile(storyId: string, rel: string): string {
   return full;
 }
 
-async function writeAtomic(file: string, data: string | Buffer): Promise<void> {
+/** Scrittura atomica: file temporaneo + rename. */
+export async function writeAtomic(file: string, data: string | Buffer): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${randomBytes(3).toString("hex")}.tmp`;
   await fs.writeFile(tmp, data);
@@ -59,8 +60,8 @@ export async function readStoryFile(storyId: string, rel: string): Promise<Buffe
 
 const locks = new Map<string, Promise<unknown>>();
 
-/** Esegue fn in modo esclusivo per la storia indicata. */
-async function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+/** Esegue fn in modo esclusivo per la chiave indicata (id della storia, del progetto...). */
+export async function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = locks.get(key) ?? Promise.resolve();
   let release!: () => void;
   const current = new Promise<void>((r) => (release = r));
@@ -107,6 +108,7 @@ export async function createStory(input: {
   request: string;
   preferences?: Story["preferences"];
   language?: string;
+  projectId?: string;
 }): Promise<Story> {
   const now = new Date().toISOString();
   const title = input.title?.trim() || "Nuova storia";
@@ -120,6 +122,7 @@ export async function createStory(input: {
     updatedAt: now,
     phase: "pitching",
     preferences: input.preferences ?? {},
+    projectId: input.projectId,
     log: [{ at: now, actor: "studio", msg: `Storia creata: ${input.request}` }],
   });
   await fs.mkdir(storyDir(id), { recursive: true });
@@ -128,7 +131,7 @@ export async function createStory(input: {
 }
 
 export async function listStories(): Promise<
-  { id: string; title: string; phase: Phase; updatedAt: string; panels: number; pages: number }[]
+  { id: string; title: string; phase: Phase; updatedAt: string; panels: number; pages: number; projectId?: string }[]
 > {
   const dir = getConfig().storiesDir;
   if (!existsSync(dir)) return [];
@@ -145,6 +148,7 @@ export async function listStories(): Promise<
         updatedAt: s.updatedAt,
         panels: s.panels.length,
         pages: s.pages.length,
+        projectId: s.projectId,
       });
     } catch {
       // cartella non valida: la saltiamo

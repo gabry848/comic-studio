@@ -1,7 +1,8 @@
 import { getConfig, type EngineId, type Quality } from "../config.js";
+import { saveImageVersion } from "../images.js";
 import { enqueue } from "../jobs.js";
-import type { CharacterInput, LocationInput } from "../schemas.js";
-import { addLog, slugify, updateStory } from "../store.js";
+import type { CharacterInput, ImageVersion, LocationInput, Story } from "../schemas.js";
+import { addLog, loadStory, slugify, updateStory } from "../store.js";
 
 /** Cast e luoghi: creazione, model sheet in coda, approvazione. */
 
@@ -38,6 +39,7 @@ export async function upsertCast(
           personality: c.personality ?? "",
           voice: c.voice ?? "",
           sheet: { status: "none", candidates: [] },
+          uploads: [],
         });
         ids.characters[c.name] = id;
       }
@@ -51,7 +53,7 @@ export async function upsertCast(
       } else {
         let id = slugify(l.name);
         while (s.locations.some((x) => x.id === id)) id += "-2";
-        s.locations.push({ id, name: l.name, visual: l.visual ?? "", image: { status: "none", candidates: [] } });
+        s.locations.push({ id, name: l.name, visual: l.visual ?? "", image: { status: "none", candidates: [] }, uploads: [] });
         ids.locations[l.name] = id;
       }
     }
@@ -130,4 +132,86 @@ export async function approveDesign(storyId: string, kind: "character" | "locati
     addLog(s, "user", `Approvato ${kind === "character" ? "il personaggio" : "il luogo"} ${asset.name}`);
   });
   return { name, remaining };
+}
+
+type CastKind = "character" | "location";
+
+function castMember(s: Story, kind: CastKind, id: string) {
+  const m = kind === "character" ? s.characters.find((c) => c.id === id) : s.locations.find((l) => l.id === id);
+  if (!m) throw new Error(`${kind === "character" ? "Personaggio" : "Luogo"} ${id} non trovato`);
+  return { member: m, asset: "sheet" in m ? m.sheet : m.image };
+}
+
+/** Salva un'immagine fornita dall'autore: diventa un riferimento per le prossime model sheet. */
+export async function addUpload(storyId: string, kind: CastKind, id: string, data: Buffer, label = "author upload"): Promise<ImageVersion> {
+  castMember(await loadStory(storyId), kind, id);
+  const dir = `${kind === "character" ? "characters" : "locations"}/${id}/uploads`;
+  const version = await saveImageVersion(storyId, dir, data, { engine: "upload", model: "", quality: "", costUsd: 0, prompt: label, refs: [] });
+  await updateStory(storyId, (s) => {
+    const { member } = castMember(s, kind, id);
+    member.uploads.push(version);
+    addLog(s, "user", `Immagine caricata per ${member.name}`);
+  });
+  return version;
+}
+
+/** Toglie un'immagine dai riferimenti (il file resta su disco). */
+export async function removeUpload(storyId: string, kind: CastKind, id: string, uploadId: string): Promise<void> {
+  await updateStory(storyId, (s) => {
+    const { member } = castMember(s, kind, id);
+    member.uploads = member.uploads.filter((u) => u.id !== uploadId);
+  });
+}
+
+/** Usa direttamente un'immagine caricata come model sheet (o immagine del luogo) approvata. */
+export async function useUploadAsSheet(storyId: string, kind: CastKind, id: string, uploadId: string): Promise<void> {
+  await updateStory(storyId, (s) => {
+    const { member, asset } = castMember(s, kind, id);
+    const up = member.uploads.find((u) => u.id === uploadId);
+    if (!up) throw new Error(`Immagine ${uploadId} non trovata tra quelle caricate per ${member.name}`);
+    if (!asset.candidates.some((c) => c.id === up.id)) asset.candidates.push(up);
+    asset.approvedId = up.id;
+    asset.status = "approved";
+    addLog(s, "user", `Immagine caricata approvata come riferimento di ${member.name}`);
+  });
+}
+
+/** Toglie un personaggio o un luogo dalla storia (le immagini restano su disco). */
+export async function removeCastMember(storyId: string, kind: CastKind, id: string): Promise<{ usedInPanels: number }> {
+  const { result } = await updateStory(storyId, (s) => {
+    const { member } = castMember(s, kind, id);
+    const used = s.panels.filter((p) => (kind === "character" ? p.characters.some((c) => c.characterId === id) : p.locationId === id)).length;
+    if (kind === "character") s.characters = s.characters.filter((c) => c.id !== id);
+    else s.locations = s.locations.filter((l) => l.id !== id);
+    addLog(s, "user", `Rimosso ${member.name}${used ? ` (era in ${used} vignette)` : ""}`);
+    return used;
+  });
+  return { usedInPanels: result };
+}
+
+/** Mette in coda prove dello stile grafico: una scena d'esempio (subject) disegnata nello stile della storia. */
+export async function generateStyleSamples(
+  storyId: string,
+  { subject = "", n = 1, engine, quality }: { subject?: string; n?: number; engine?: EngineId; quality?: Quality } = {},
+) {
+  const cfg = getConfig();
+  const eng = engine ?? cfg.engine;
+  const q = quality ?? cfg.thumbQuality;
+  await updateStory(storyId, (s) => {
+    if (!s.style) throw new Error("Prima definisci lo stile grafico");
+    s.styleSamples.status = "queued";
+    s.styleSamples.queuedWith = { engine: eng, quality: q, n };
+    addLog(s, "director", `Prove di stile in coda: ${n}`);
+  });
+  enqueue({ storyId, kind: "style", targetId: subject, engine: eng, quality: q, n });
+  return { engine: eng, quality: q, n };
+}
+
+/** Approva una prova di stile come riferimento visivo dello stile. */
+export async function approveStyleSample(storyId: string, imageId: string): Promise<void> {
+  await updateStory(storyId, (s) => {
+    if (!s.styleSamples.candidates.some((c) => c.id === imageId)) throw new Error(`Prova di stile ${imageId} non trovata`);
+    s.styleSamples.approvedId = imageId;
+    s.styleSamples.status = "approved";
+  });
 }

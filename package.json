@@ -26,7 +26,7 @@
     "server:stop": "node scripts/server.mjs stop",
     "server:status": "node scripts/server.mjs status",
     "typecheck": "mcp-use typecheck",
-    "test": "tsx --test test/unit.test.ts test/services.test.ts",
+    "test": "tsx --test test/unit.test.ts test/services.test.ts test/library.test.ts",
     "test:e2e": "tsx test/e2e.ts",
     "test:openai": "tsx test/openai-smoke.ts",
     "setup:claude": "node scripts/setup-claude-desktop.mjs",

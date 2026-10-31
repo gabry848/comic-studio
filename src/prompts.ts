@@ -211,6 +211,41 @@ export function locationPrompt(story: Story, l: Location): string {
   ].join("\n");
 }
 
+/** Massimo di immagini dell'autore passate come riferimento a una model sheet o a un luogo. */
+const MAX_UPLOAD_REFS = 4;
+
+function uploadRefs(uploads: ImageVersion[], label: string): { refs: RefSpec[]; line: string } {
+  const refs = uploads.slice(-MAX_UPLOAD_REFS).map((u) => ({ label, file: u.file }));
+  if (!refs.length) return { refs, line: "" };
+  const n = refs.length === 1 ? "reference image 1 shows" : `reference images 1-${refs.length} show`;
+  return { refs, line: `REFERENCES: ${n} the subject as provided by the author: keep its identity, shapes, colors and details, but redraw it in the STYLE below.` };
+}
+
+export function characterSheetPackage(story: Story, c: Character): GenPackage {
+  const { refs, line } = uploadRefs(c.uploads, `author reference of ${c.name}`);
+  return { prompt: [characterSheetPrompt(story, c), line].filter(Boolean).join("\n"), refs };
+}
+
+export function locationPackage(story: Story, l: Location): GenPackage {
+  const { refs, line } = uploadRefs(l.uploads, `author reference of ${l.name}`);
+  return { prompt: [locationPrompt(story, l), line].filter(Boolean).join("\n"), refs };
+}
+
+/** Prova di stile: una scena di esempio disegnata con lo stile grafico della storia. */
+export function styleSamplePrompt(story: Story, subject?: string): string {
+  const scene =
+    subject?.trim() ||
+    (story.characters[0]
+      ? `${story.characters[0].name} (${story.characters[0].visual}) in a typical moment of the story`
+      : story.synopsis.slice(0, 300) || "a character walking through a lively street at dusk");
+  return [
+    "Single comic book panel used as a style test.",
+    `SCENE: ${scene}`,
+    styleBlock(story),
+    `RULES: ${NO_TEXT_RULE}`,
+  ].join("\n");
+}
+
 function slotWords(r: Rect, story: Story): string {
   const fmt = story.pageFormat;
   const cx = (r.x + r.w / 2) / fmt.width;

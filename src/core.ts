@@ -21,3 +21,7 @@ export * from "./services/script.js";
 export * from "./services/production.js";
 export * from "./services/finish.js";
 export * from "./services/media.js";
+export * from "./services/narrative.js";
+export * from "./services/projects.js";
+export * from "./services/library.js";
+export * from "./services/importer.js";

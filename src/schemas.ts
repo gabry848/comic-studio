@@ -85,6 +85,10 @@ export type VisualAsset = z.infer<typeof VisualAsset>;
 
 export const CharacterRole = z.enum(["protagonist", "main", "secondary", "extra"]);
 
+/** Elemento copiato da un template della libreria (per "aggiorna dal template"). */
+export const TemplateRef = z.object({ id: z.string(), version: z.number().int() });
+export type TemplateRef = z.infer<typeof TemplateRef>;
+
 export const Character = z.object({
   id: z.string(),
   name: z.string(),
@@ -96,6 +100,8 @@ export const Character = z.object({
   personality: z.string().default(""),
   voice: z.string().default("").describe("Come parla: registro, tic verbali"),
   sheet: VisualAsset.default({ status: "none", candidates: [] }),
+  uploads: z.array(ImageVersion).default([]).describe("Immagini fornite dall'autore: riferimenti per la model sheet"),
+  templateRef: TemplateRef.optional(),
 });
 export type Character = z.infer<typeof Character>;
 
@@ -104,6 +110,8 @@ export const Location = z.object({
   name: z.string(),
   visual: z.string(),
   image: VisualAsset.default({ status: "none", candidates: [] }),
+  uploads: z.array(ImageVersion).default([]),
+  templateRef: TemplateRef.optional(),
 });
 export type Location = z.infer<typeof Location>;
 
@@ -115,6 +123,28 @@ export const Style = z.object({
   avoid: z.string().default("").describe("Cose da evitare nello stile"),
 });
 export type Style = z.infer<typeof Style>;
+
+/** Come viene raccontata la storia: guida lo sceneggiatore nei testi di nuvolette e didascalie. */
+export const NarrativeStyle = z.object({
+  voice: z.string().default("").describe("Voce narrante: persona, punto di vista, presenza delle didascalie"),
+  tone: z.string().default("").describe("Tono: ironico, malinconico, epico..."),
+  pacing: z.string().default("").describe("Ritmo: vignette lente o serrate, silenzi, cliffhanger"),
+  dialogue: z.string().default("").describe("Dialoghi: registro, lunghezza delle battute, dialetti"),
+  rules: z.array(z.string()).default([]).describe("Regole da rispettare sempre"),
+  examples: z.array(z.string()).default([]).describe("Brani d'esempio nello stile"),
+});
+export type NarrativeStyle = z.infer<typeof NarrativeStyle>;
+
+/** Prova dello stile narrativo: testo generato su richiesta e, se c'è, la sua analisi. */
+export const StyleTest = z.object({
+  id: z.string(),
+  prompt: z.string().describe("Cosa è stato chiesto di scrivere"),
+  output: z.string(),
+  analysis: z.string().default(""),
+  model: z.string().default(""),
+  createdAt: z.string(),
+});
+export type StyleTest = z.infer<typeof StyleTest>;
 
 export const PitchReview = z.object({
   scores: z.object({
@@ -267,6 +297,11 @@ export const Story = z.object({
   readingDirection: z.enum(["ltr", "rtl"]).default("ltr"),
   pageFormat: PageFormat.default({ width: 1650, height: 2550, margin: 60, gutter: 28 }),
   log: z.array(LogEntry).default([]),
+  projectId: z.string().optional().describe("Progetto della web app a cui appartiene"),
+  narrativeStyle: NarrativeStyle.optional(),
+  styleTests: z.array(StyleTest).default([]),
+  styleSamples: VisualAsset.default({ status: "none", candidates: [] }).describe("Prove di stile grafico"),
+  templateRefs: z.object({ style: TemplateRef.optional(), narrative: TemplateRef.optional() }).default({}),
 });
 export type Story = z.infer<typeof Story>;
 
