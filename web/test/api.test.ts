@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
+import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -17,6 +18,7 @@ process.env.MOCK_DELAY_MS = "5";
 const { createApp } = await import("../server/index.js");
 const { registerProvider } = await import("../server/agent/models.js");
 const { subscribe } = await import("../server/bus.js");
+const { ChatSession } = await import("../server/agent/session.js");
 const core = await import("../server/core.js");
 
 const app = createApp();
@@ -214,6 +216,43 @@ test("eliminare un personaggio dalla sua schermata", async () => {
   assert.ok(!story.characters.some((c: { id: string }) => c.id === "temp"));
   const again = await app.request(`/api/stories/${storyId}/cast/character/temp`, { method: "DELETE" });
   assert.equal(again.status, 404);
+});
+
+test("chat: una corsa interrotta da un riavvio del server riparte da sola", async () => {
+  // una chat salvata a metà: l'agent aveva chiamato un tool che non ha mai finito
+  const base = await api("POST", "/chats", { projectId, storyId, section: "production", model: MODEL });
+  const id = "chat_" + "0badc0de";
+  const file = path.join(dataDir, "chats", `${id}.json`);
+  const saved = JSON.parse(await fs.readFile(path.join(dataDir, "chats", `${base.meta.id}.json`), "utf8"));
+  saved.meta = { ...saved.meta, id, runStartedAt: new Date().toISOString() };
+  saved.messages = [
+    ...saved.messages,
+    { role: "user", content: "approvale tutte", timestamp: Date.now() },
+    {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "call_1", name: "story_get", arguments: { storyId } }],
+      stopReason: "toolUse",
+      api: "faux",
+      provider: "faux",
+      model: "faux-1",
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      timestamp: Date.now(),
+    },
+  ];
+  await fs.writeFile(file, JSON.stringify(saved));
+
+  faux.setResponses([fauxAssistantMessage([fauxText("Ripreso e finito.")])]);
+  const done = idle(id, 15_000);
+  assert.equal(await ChatSession.resumeAll(), 1);
+  await done;
+  const v = await api("GET", `/chats/${id}`);
+  assert.equal(v.running, false);
+  assert.equal(v.transcript.at(-1).text, "Ripreso e finito.");
+  const tool = v.transcript.flatMap((m: { tools: { id: string; isError?: boolean; text?: string }[] }) => m.tools).find((t: { id: string }) => t.id === "call_1");
+  assert.equal(tool.isError, true);
+  assert.match(tool.text, /server si è riavviato/);
+  assert.equal(v.meta.runStartedAt, undefined, "a corsa finita il segno si toglie");
+  assert.equal(await ChatSession.resumeAll(), 0, "niente da riprendere una seconda volta");
 });
 
 test("chat: lo stream chiuso dal provider come \"aborted\" viene ripreso", async () => {

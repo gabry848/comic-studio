@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { listProjects, listStories, loadStory, migrateWardrobe, resumePending, resumeProjectCovers, updateStory } from "./core.js";
 import { publish } from "./bus.js";
 import { errorStatus } from "./http.js";
+import { ChatSession } from "./agent/session.js";
 import { chats } from "./routes/chats.js";
 import { library } from "./routes/library.js";
 import { misc } from "./routes/misc.js";
@@ -67,4 +68,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   serve({ fetch: createApp().fetch, hostname: WEB_HOST, port: WEB_PORT }, (info) => {
     console.log(`Comic Studio Web su http://${WEB_HOST}:${info.port}${resumed ? ` (ripresi ${resumed} lavori)` : ""}`);
   });
+  // corse dell'agent interrotte dal riavvio (per esempio in sviluppo, quando cambia il codice)
+  if (!process.env.COMIC_NO_RESUME) {
+    const chatsResumed = await ChatSession.resumeAll();
+    if (chatsResumed) console.log(`Riprese ${chatsResumed} chat dell'agent rimaste a metà`);
+  }
 }

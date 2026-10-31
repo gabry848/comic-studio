@@ -30,6 +30,8 @@ export const ChatMeta = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   pendingGate: z.object({ type: z.enum(GATE_TYPES), storyId: z.string(), message: z.string(), at: z.string() }).optional(),
+  /** Corsa dell'agent in corso: se il server si riavvia a metà, all'avvio la si riprende */
+  runStartedAt: z.string().optional(),
   /** Immagini allegate ai messaggi: file in <dataDir>/chats/<id>/<attId>.png */
   attachments: z.array(z.object({ id: z.string(), name: z.string(), at: z.string() })).default([]),
 });
@@ -237,8 +239,11 @@ export class ChatSession {
         const ui = transcriptForUi([e.message]);
         const msg = ui[0];
         if (msg?.role === "assistant") this.emit({ kind: "message", message: msg });
+        // messaggio dell'utente e risultati dei tool si salvano subito: un riavvio non li perde
+        if (e.message.role === "user" || e.message.role === "toolResult") return this.save();
         break;
       }
+
       case "turn_end":
       case "agent_end":
         // salvataggio a ogni turno: un riavvio del server non cancella il lavoro già fatto
@@ -254,6 +259,8 @@ export class ChatSession {
   private async run(start: () => Promise<void>): Promise<void> {
     this.busy = true;
     this.stopped = false;
+    this.meta.runStartedAt = new Date().toISOString();
+    await this.save().catch(() => undefined);
     try {
       await start();
       for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
@@ -270,6 +277,7 @@ export class ChatSession {
       this.emit({ kind: "error", message: (e as Error).message });
     } finally {
       this.busy = false;
+      this.meta.runStartedAt = undefined;
       await this.save().catch(() => undefined);
       this.emit({ kind: "idle" });
     }
@@ -333,6 +341,64 @@ export class ChatSession {
     if (this.meta.title === "Nuova chat") this.meta.title = text.slice(0, 60);
     await this.save();
     void this.run(() => this.agent.prompt(`${ctx}\n\n${attBlock}${text}`, images.length ? images : undefined));
+  }
+
+  /**
+   * Riprende una corsa interrotta da un riavvio del server. I tool rimasti senza
+   * risultato (interrotti a metà) ricevono un errore che lo spiega; poi l'agent
+   * continua dallo stesso punto della conversazione. false = niente da riprendere.
+   */
+  async resumeInterrupted(): Promise<boolean> {
+    if (this.running) return false;
+    type Block = { type: string; id?: string; name?: string };
+    const msgs = this.agent.state.messages as { role: string; content?: unknown; stopReason?: string; toolCallId?: string }[];
+    const lastAssistant = msgs.findLastIndex((m) => m.role === "assistant");
+    const calls = lastAssistant >= 0 ? ((msgs[lastAssistant]!.content as Block[]) ?? []).filter((b) => b.type === "toolCall") : [];
+    const answered = new Set(msgs.slice(lastAssistant + 1).map((m) => m.toolCallId));
+    const missing = calls.filter((c) => !answered.has(c.id));
+    for (const c of missing) {
+      this.agent.state.messages = [
+        ...this.agent.state.messages,
+        {
+          role: "toolResult",
+          toolCallId: c.id!,
+          toolName: c.name!,
+          content: [
+            {
+              type: "text",
+              text: "Interrotto: il server si è riavviato mentre questo tool lavorava. Quello che aveva già fatto è salvato nella storia: ricontrolla lo stato con story_get e riprendi da dove eri, senza rifare il lavoro già fatto.",
+            },
+          ],
+          isError: true,
+          timestamp: Date.now(),
+        } as AgentMessage,
+      ];
+    }
+    const last = this.agent.state.messages.at(-1) as { role?: string } | undefined;
+    if (last?.role !== "user" && last?.role !== "toolResult") {
+      // l'ultima risposta era già completa: la corsa era finita, mancava solo il salvataggio
+      this.meta.runStartedAt = undefined;
+      await this.save();
+      return false;
+    }
+    const b = await budgetStatus();
+    this.runStartSpent = b.spentUsd + b.inFlightUsd;
+    void this.run(() => this.agent.continue());
+    return true;
+  }
+
+  /** All'avvio del server: riprende le corse rimaste a metà. Restituisce quante. */
+  static async resumeAll(): Promise<number> {
+    let n = 0;
+    for (const meta of await ChatSession.list()) {
+      if (!meta.runStartedAt) continue;
+      try {
+        if (await (await ChatSession.get(meta.id)).resumeInterrupted()) n++;
+      } catch (e) {
+        console.error(`Chat ${meta.id} non ripresa: ${(e as Error).message}`);
+      }
+    }
+    return n;
   }
 
   /** Correzione mentre lavora: arriva all'agent dopo i tool in corso. */

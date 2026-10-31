@@ -109,7 +109,18 @@ const isNewChatCommand = (text: string) => SLASH_COMMANDS[0]!.aliases.concat(SLA
 
 const activity = (t: UiToolCall) => `${t.role ? `${ROLE[t.role] ?? t.role}: ` : ""}${ACTIVITY[t.name] ?? t.label}`;
 
-export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string }) {
+/**
+ * Una chat per progetto, storia e sezione: cambiando pagina il pannello può
+ * restare montato con un altro contesto, e senza la key si porterebbe dietro
+ * testo, risposta a metà e stato "sta lavorando" della chat di prima.
+ */
+export function ChatPanel(props: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string }) {
+  const { ctx } = props;
+  const key = [ctx.projectId, ctx.section === "general" ? "" : (ctx.storyId ?? ""), ctx.section].join("|");
+  return <ChatPanelFor key={key} {...props} />;
+}
+
+function ChatPanelFor({ ctx, variant, initialPrompt }: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string }) {
   const qc = useQueryClient();
   const key = ["chat", ctx.projectId, ctx.section === "general" ? "" : (ctx.storyId ?? ""), ctx.section];
   const chat = useQuery({
