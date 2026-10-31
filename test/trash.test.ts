@@ -51,3 +51,20 @@ test("progetto nel cestino con le sue storie; la storia non si ripristina senza 
   await core.restoreTrash(single.id);
   assert.deepEqual((await core.loadProject(p.id)).storyIds, [s1.id, s2.id]);
 });
+
+test("la Bibbia del progetto va nel cestino col progetto e torna con lui", async () => {
+  const p = await core.createProject({ name: "Con Bibbia" });
+  const s = await core.createProjectStory(p.id, { request: "z", title: "Unica" });
+  const bibleId = (await core.loadProject(p.id)).bibleId;
+  assert.ok(bibleId && existsSync(core.storyDir(bibleId)));
+
+  const entry = await core.trashProject(p.id);
+  assert.equal(entry.bibleId, bibleId);
+  assert.deepEqual(entry.storyIds, [s.id]);
+  assert.ok(!existsSync(core.storyDir(bibleId)));
+
+  await core.restoreTrash(entry.id);
+  assert.equal((await core.loadStory(bibleId)).kind, "bible");
+  assert.equal((await core.loadProject(p.id)).bibleId, bibleId);
+  assert.equal((await core.listTrash()).length, 0);
+});

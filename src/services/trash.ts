@@ -23,6 +23,8 @@ export interface TrashEntry {
   projectId?: string;
   /** storie spostate insieme (progetto) o la storia stessa */
   storyIds: string[];
+  /** Bibbia del progetto (storia nascosta con cast, ambienti e stili comuni), spostata insieme */
+  bibleId?: string;
   /** posizione della storia nel progetto, per rimetterla al suo posto */
   position?: number;
 }
@@ -87,7 +89,10 @@ export async function trashProject(projectId: string): Promise<TrashEntry> {
   return withLock(`project:${projectId}`, async () => {
     const project = await loadProject(projectId);
     const stories = await projectStories(projectId);
-    for (const s of stories) await quiet(s.id);
+    // la Bibbia è una storia nascosta: projectStories non la elenca
+    const bibleId = project.bibleId && existsSync(storyDir(project.bibleId)) ? project.bibleId : undefined;
+    const moved = [...stories.map((s) => s.id), ...(bibleId ? [bibleId] : [])];
+    for (const id of moved) await quiet(id);
     const entry: TrashEntry = {
       id: newId("trash"),
       kind: "project",
@@ -96,9 +101,10 @@ export async function trashProject(projectId: string): Promise<TrashEntry> {
       deletedAt: new Date().toISOString(),
       projectId,
       storyIds: stories.map((s) => s.id),
+      bibleId,
     };
     const dir = path.join(trashRoot(), entry.id);
-    for (const s of stories) await withLock(s.id, () => move(storyDir(s.id), path.join(dir, "stories", s.id)));
+    for (const id of moved) await withLock(id, () => move(storyDir(id), path.join(dir, "stories", id)));
     await move(projectFile(projectId), path.join(dir, "projects", `${projectId}.json`));
     if (existsSync(projectAssets(projectId))) await move(projectAssets(projectId), path.join(dir, "projects", projectId));
     await writeEntry(entry);
@@ -126,7 +132,9 @@ export async function restoreTrash(entryId: string): Promise<TrashEntry> {
   const dir = path.join(trashRoot(), entryId);
   const entry = (await listTrash()).find((e) => e.id === entryId);
   if (!entry) throw new Error(`Voce del cestino non trovata: ${entryId}`);
-  const clash = entry.storyIds.find((id) => existsSync(storyDir(id)));
+  // voci vecchie senza bibleId: la Bibbia era rimasta al suo posto
+  const storyIds = [...entry.storyIds, ...(entry.bibleId ? [entry.bibleId] : [])];
+  const clash = storyIds.find((id) => existsSync(storyDir(id)));
   if (clash) throw new Error(`Esiste già una storia con id ${clash}: non la sovrascrivo`);
   if (entry.kind === "project" && existsSync(projectFile(entry.itemId))) throw new Error(`Esiste già un progetto con id ${entry.itemId}`);
   if (entry.kind === "story" && entry.projectId && !existsSync(projectFile(entry.projectId))) {
@@ -138,7 +146,7 @@ export async function restoreTrash(entryId: string): Promise<TrashEntry> {
     const assets = path.join(dir, "projects", entry.itemId);
     if (existsSync(assets)) await move(assets, projectAssets(entry.itemId));
   }
-  for (const id of entry.storyIds) await move(path.join(dir, "stories", id), storyDir(id));
+  for (const id of storyIds) await move(path.join(dir, "stories", id), storyDir(id));
   if (entry.kind === "story" && entry.projectId) {
     await updateProject(entry.projectId, (p) => {
       if (p.storyIds.includes(entry.itemId)) return;
