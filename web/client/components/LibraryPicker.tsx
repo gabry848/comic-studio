@@ -6,10 +6,11 @@ import { cx, ErrorNote } from "./ui";
 const LABEL = {
   character: { title: "Personaggi dalla libreria", empty: "La libreria è vuota: pubblica un personaggio dalla sua pagina (Altro…).", aspect: "aspect-[4/5]" },
   location: { title: "Ambienti dalla libreria", empty: "La libreria è vuota: pubblica un ambiente dalla sua pagina (Altro…).", aspect: "aspect-[3/2]" },
+  style: { title: "Stili grafici dalla libreria", empty: "La libreria è vuota: pubblica uno stile dalla sezione Stile grafico (Altro…).", aspect: "aspect-[4/3]" },
 };
 
-/** Riquadro per copiare nella storia un personaggio o un ambiente della libreria. Esc lo chiude. */
-export function LibraryPicker({ kind, storyId, onClose, onUsed }: { kind: "character" | "location"; storyId: string; onClose: () => void; onUsed: () => void }) {
+/** Riquadro per copiare nella storia un personaggio, un ambiente o uno stile della libreria. Esc lo chiude. */
+export function LibraryPicker({ kind, storyId, onClose, onUsed }: { kind: "character" | "location" | "style"; storyId: string; onClose: () => void; onUsed: () => void }) {
   const items = useQuery({ queryKey: ["library", kind], queryFn: () => get<LibraryItem[]>(`/library?kind=${kind}`) });
   const use = useMutation({ mutationFn: (tid: string) => api("POST", `/library/${tid}/use`, { storyId }), onSuccess: () => (onUsed(), onClose()) });
   useEffect(() => {

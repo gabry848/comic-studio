@@ -1,139 +1,250 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
-import { api, coverOf, get, storyImage, type StoryView } from "../api";
+import { api, coverOf, storyImage, type ImageVersion, type Style } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
+import { LibraryPicker } from "../components/LibraryPicker";
 import { Lightbox } from "../components/Lightbox";
+import {
+  AskChat,
+  busy,
+  cardClass,
+  ChatAddCard,
+  ChatChips,
+  DrawingEffect,
+  headerButtonClass,
+  Icon,
+  ICON,
+  MenuItem,
+  Notice,
+  OverlayActions,
+  OverlayButton,
+  SectionHeading,
+  SectionLoading,
+  useStory,
+} from "../components/section";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
-import { PresetArt, PresetPicker, useStylePresets } from "../components/StylePresets";
+import { PresetArt, useStylePresets, type StylePreset } from "../components/StylePresets";
 import { cx, ErrorNote } from "../components/ui";
 import { prefillChat } from "../events";
 
-const busy = (status: string) => status === "queued" || status === "generating";
-
 /**
- * Sezione Stile grafico: lo stile in uso con le sue prove, e i preset da cui
- * partire. Va scelto prima dei personaggi; si rifinisce parlando con la chat.
+ * Sezione Stile grafico, costruita come la scheda di un personaggio: l'immagine
+ * dello stile in primo piano, i preset in colonna come le versioni, le prove
+ * come il guardaroba. Va scelto prima dei personaggi; si rifinisce con la chat.
  */
 export function StylePage() {
   const { pid, sid } = useParams() as { pid: string; sid: string };
   const qc = useQueryClient();
-  const story = useQuery({
-    queryKey: ["story", sid],
-    queryFn: () => get<StoryView>(`/stories/${sid}`),
-    refetchInterval: (q) => (q.state.data && busy(q.state.data.story.styleSamples.status) ? 5000 : false),
-  });
+  const story = useStory(sid, (v) => busy(v.story.styleSamples.status));
   const presets = useStylePresets();
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [zoom, setZoom] = useState<{ src: string; label: string }>();
-  const sample = useMutation({
-    mutationFn: () => api("POST", `/stories/${sid}/style/samples`, {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["story", sid] }),
-  });
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "style" }} variant="float" />;
+  const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
+  const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: refresh });
 
+  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "style" }} variant="float" />;
   const s = story.data?.story;
-  if (!s)
-    return (
-      <SectionLayout title="Stile grafico" chat={null}>
-        {story.error ? <ErrorNote error={story.error} /> : <p className="text-sm text-zinc-500">Carico…</p>}
-      </SectionLayout>
-    );
+  if (!s) return <SectionLoading title="Stile grafico" error={story.error} />;
 
   const style = s.style;
-  const preset = presets.data?.find((p) => p.id === style?.preset);
+  const drawn = s.characters.filter((c) => c.sheet.candidates.length > 0).length;
+  const choose = (p: StylePreset) => {
+    if (style?.preset === p.id) return;
+    if (style && drawn > 0 && !confirm(`Passare allo stile «${p.label}»? I personaggi già disegnati restano nello stile di prima finché non li ridisegni.`)) return;
+    run.mutate(async () => {
+      await api<Style>("POST", `/stories/${sid}/style/preset`, { presetId: p.id });
+      if (style && drawn > 0) setChanged(true);
+    });
+  };
+  const fromLibrary = (
+    <button type="button" onClick={() => setLibraryOpen((o) => !o)} className={headerButtonClass}>
+      Dalla libreria
+    </button>
+  );
+  const library = libraryOpen && <LibraryPicker kind="style" storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />;
+
+  // ancora nessuno stile: i preset in griglia, come le card dei personaggi
+  if (!style) {
+    return (
+      <SectionLayout title="Stile grafico" actions={fromLibrary} chat={chat}>
+        <p className="mb-6 max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
+          Scegli lo stile prima dei personaggi: ogni immagine della storia lo segue. Parti da un preset e rifiniscilo con la chat.
+        </p>
+        {library}
+        <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
+          {presets.data?.map((p) => (
+            <button key={p.id} type="button" disabled={run.isPending} onClick={() => choose(p)} className="group block text-left disabled:opacity-60">
+              <div className="aspect-[4/5] overflow-hidden rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800">
+                <PresetArt id={p.id} />
+              </div>
+              <p className="mt-2 font-medium">{p.label}</p>
+              <p className="text-xs leading-relaxed text-zinc-500">{p.description}</p>
+            </button>
+          ))}
+          <ChatAddCard label="Uno stile tutto mio" prompt="Voglio uno stile grafico così: " className="aspect-[4/5]" />
+        </div>
+        <ErrorNote error={run.error ?? presets.error} />
+      </SectionLayout>
+    );
+  }
+
+  const preset = presets.data?.find((p) => p.id === style.preset);
   const samples = [...s.styleSamples.candidates].reverse();
   const cover = coverOf(s.styleSamples);
   const drawing = busy(s.styleSamples.status);
-  const drawn = s.characters.filter((c) => c.sheet.candidates.length > 0).length;
+  const sample = () => run.mutate(() => api("POST", `/stories/${sid}/style/samples`, {}));
+  const zoomOn = (v: ImageVersion) => setZoom({ src: storyImage(sid, v.file, 2048), label: `${style.name} · prova di stile` });
 
   return (
-    <SectionLayout title="Stile grafico" chat={chat}>
-      {style ? (
-        <div className="mb-12 grid gap-8 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+    <SectionLayout title="Stile grafico" actions={fromLibrary} chat={chat}>
+      {library}
+      {changed && drawn > 0 && (
+        <Notice title={drawn === 1 ? "Un personaggio è ancora disegnato nello stile di prima" : `${drawn} personaggi sono ancora disegnati nello stile di prima`}>
+          <button type="button" onClick={() => prefillChat("Ridisegna tutti i personaggi nel nuovo stile, tenendoli uguali")} className="font-medium text-accent hover:underline">
+            Ridisegnali nel nuovo stile
+          </button>
+        </Notice>
+      )}
+
+      <div className="space-y-10">
+        <div className="grid gap-8 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)_auto]">
           <button
             type="button"
             disabled={!cover}
-            onClick={() => cover && setZoom({ src: storyImage(sid, cover.file, 2048), label: style.name })}
-            className="relative aspect-[4/5] overflow-hidden rounded-2xl ring-1 ring-zinc-200 dark:ring-zinc-800"
+            onClick={() => cover && zoomOn(cover)}
+            className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-zinc-100 ring-1 ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-800"
           >
-            {cover ? <StoryImage storyId={sid} file={cover.file} max={1000} alt={style.name} className="size-full object-cover" /> : <PresetArt id={style.preset} />}
-            {drawing && <span className="absolute inset-x-0 bottom-3 mx-auto w-fit rounded-full bg-white/90 px-3 py-1.5 text-xs font-medium shadow dark:bg-zinc-900/90">Sto facendo una prova…</span>}
+            {cover ? <StoryImage storyId={sid} file={cover.file} max={1000} alt={style.name} className={cx("size-full object-cover", drawing && "opacity-40 blur-[1px]")} /> : <PresetArt id={style.preset} />}
+            {drawing && <DrawingEffect hasImage label="Faccio una prova…" />}
           </button>
 
           <aside className="space-y-5 text-sm">
             <div className="space-y-2">
-              <p className="text-xs tracking-wide text-zinc-400 uppercase">In uso{preset ? ` · preset ${preset.label}` : " · stile personalizzato"}</p>
+              <p className="text-xs tracking-wide text-zinc-400 uppercase">{preset ? `In uso · preset ${preset.label}` : "In uso · stile personalizzato"}</p>
               <p className="text-2xl font-semibold tracking-tight">{style.name}</p>
-              {preset && <p className="text-base leading-relaxed">{preset.description}</p>}
-              {style.palette && <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">Colori: {style.palette}</p>}
+              {preset ? (
+                <p className="text-base leading-relaxed">{preset.description}</p>
+              ) : (
+                <AskChat prompt="Descrivimi lo stile grafico in due righe">Com'è questo stile? Chiedilo alla chat.</AskChat>
+              )}
+              {style.palette && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">Colori: {style.palette}</p>}
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              {["Rendilo più ", "Colori più caldi", "Più contrasto e ombre nette", "Linee più sottili"].map((t) => (
-                <button key={t} type="button" onClick={() => prefillChat(t)} className="rounded-full bg-zinc-100 px-3 py-1 text-xs text-zinc-600 hover:bg-accent-soft hover:text-accent dark:bg-zinc-800 dark:text-zinc-300">
-                  {t.replace(/ $/, "…")}
-                </button>
-              ))}
-            </div>
+            <ChatChips items={["Rendilo più ", "Colori più caldi", "Più contrasto e ombre nette", "Prova con una scena: "]} />
 
             <div>
-              <button
-                type="button"
-                disabled={drawing || sample.isPending}
-                onClick={() => sample.mutate()}
-                className="rounded-lg bg-accent px-3.5 py-2 text-sm font-medium text-white transition hover:brightness-110 disabled:opacity-50"
-              >
-                {drawing ? "Prova in corso…" : "Fai una prova"}
-              </button>
-              <p className="mt-2 text-xs text-zinc-400">Una vignetta d'esempio a bassa qualità, per vedere come rende lo stile.</p>
-              <ErrorNote error={sample.error} />
-            </div>
-
-            {changed && drawn > 0 && (
-              <div className="rounded-xl bg-accent-soft px-4 py-3 dark:bg-orange-950">
-                <p>
-                  {drawn === 1 ? "Un personaggio è ancora disegnato" : `${drawn} personaggi sono ancora disegnati`} nello stile di prima.
-                </p>
-                <button type="button" onClick={() => prefillChat("Ridisegna tutti i personaggi nel nuovo stile, tenendoli uguali")} className="mt-1 font-medium text-accent hover:underline">
-                  Ridisegnali nel nuovo stile
+              <p className="mb-2 text-xs text-zinc-500">Prove di stile</p>
+              <div className="flex flex-wrap gap-2">
+                {drawing && <div className="size-16 animate-pulse rounded-lg bg-accent-soft ring-1 ring-zinc-200 dark:bg-orange-950 dark:ring-zinc-800" />}
+                {samples.slice(0, 7).map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => zoomOn(v)}
+                    className={cx("size-16 overflow-hidden rounded-lg ring-1 transition hover:ring-2 hover:ring-accent", v.id === cover?.id ? "ring-2 ring-accent" : "ring-zinc-200 dark:ring-zinc-800")}
+                  >
+                    <StoryImage storyId={sid} file={v.file} max={200} alt="" className="size-full object-cover" />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={drawing || run.isPending}
+                  onClick={sample}
+                  className="flex size-16 items-center justify-center rounded-lg border-2 border-dashed border-zinc-300 text-xl text-zinc-400 hover:border-accent hover:text-accent disabled:opacity-50 dark:border-zinc-700"
+                  aria-label="Fai una prova"
+                  title="Fai una prova"
+                >
+                  +
                 </button>
               </div>
-            )}
-          </aside>
-        </div>
-      ) : (
-        <p className="mb-8 max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
-          Scegli lo stile prima dei personaggi: ogni immagine della storia lo segue. Parti da un preset e rifiniscilo con la chat, oppure descrivi alla chat uno stile tutto tuo.
-        </p>
-      )}
+              <p className="mt-2 text-xs text-zinc-400">Il + disegna una vignetta d'esempio a bassa qualità, per vedere come rende lo stile.</p>
+            </div>
 
-      {samples.length > 0 && (
-        <section className="mb-12">
-          <h2 className="mb-3 text-lg font-semibold">Prove</h2>
-          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
-            {samples.map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setZoom({ src: storyImage(sid, v.file, 2048), label: "Prova di stile" })}
-                className={cx("overflow-hidden rounded-xl ring-1 transition hover:ring-2 hover:ring-accent", v.id === cover?.id ? "ring-accent" : "ring-zinc-200 dark:ring-zinc-800")}
-              >
-                <StoryImage storyId={sid} file={v.file} max={600} alt="Prova di stile" className="aspect-[4/3] w-full object-cover" />
+            <div className="relative">
+              <button type="button" onClick={() => setMenu((m) => !m)} className="rounded-lg px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                Altro…
               </button>
+              {menu && (
+                <div className="absolute left-0 z-10 mt-1 w-56 rounded-xl bg-white p-1 text-sm shadow-xl ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-700">
+                  <MenuItem onClick={() => (setMenu(false), run.mutate(() => api("POST", "/library/publish", { storyId: sid, kind: "style" })))}>
+                    {s.templateRefs.style ? "Pubblica una nuova versione nella libreria" : "Pubblica nella libreria"}
+                  </MenuItem>
+                  {s.templateRefs.style && (
+                    <MenuItem
+                      onClick={() =>
+                        (setMenu(false), confirm("Riprendere l'ultima versione dal template? Lo stile di questa storia verrà sostituito.") && run.mutate(() => api("POST", "/library/update", { storyId: sid, kind: "style" })))
+                      }
+                    >
+                      Aggiorna dal template
+                    </MenuItem>
+                  )}
+                </div>
+              )}
+            </div>
+            <ErrorNote error={run.error} />
+          </aside>
+
+          <section className="md:col-span-2 xl:col-span-1">
+            <p className="mb-2 text-xs tracking-wide text-zinc-400 uppercase">Preset</p>
+            <div className="-m-1 flex gap-3 overflow-x-auto p-1 xl:flex-col xl:overflow-x-visible">
+              {presets.data?.map((p) => {
+                const active = style.preset === p.id;
+                return (
+                  <button key={p.id} type="button" disabled={run.isPending} title={p.description} onClick={() => choose(p)} className="group w-24 shrink-0 text-center disabled:opacity-60 xl:w-20">
+                    <div className={cx("aspect-[4/5] overflow-hidden rounded-xl ring-2 transition", active ? "ring-accent" : "ring-transparent group-hover:ring-zinc-300")}>
+                      <PresetArt id={p.id} />
+                    </div>
+                    <span className={cx("mt-1 block text-[11px]", active ? "font-medium text-accent" : "text-zinc-500")}>{p.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        <section>
+          <SectionHeading title="Prove" hint="vignette d'esempio a bassa qualità · tocca per ingrandire" />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {drawing && (
+              <div className={cx(cardClass, "relative aspect-[4/3]")}>
+                <DrawingEffect hasImage={false} label="Faccio una prova…" />
+              </div>
+            )}
+            {samples.map((v) => (
+              <div key={v.id} className={cx(cardClass, "group relative")}>
+                <button type="button" onClick={() => zoomOn(v)} aria-label="Ingrandisci la prova" className="block w-full">
+                  <StoryImage storyId={sid} file={v.file} max={900} alt="Prova di stile" className="aspect-[4/3] w-full object-cover" />
+                </button>
+                {v.id === cover?.id && (
+                  <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-white shadow-sm">
+                    <Icon d={ICON.star} filled /> immagine dello stile
+                  </span>
+                )}
+                {v.id !== cover?.id && (
+                  <OverlayActions>
+                    <OverlayButton label="Usala come immagine dello stile" disabled={run.isPending} onClick={() => run.mutate(() => api("POST", `/stories/${sid}/style/samples/${v.id}/approve`, {}))}>
+                      <Icon d={ICON.star} />
+                    </OverlayButton>
+                  </OverlayActions>
+                )}
+              </div>
             ))}
+            <button
+              type="button"
+              disabled={drawing || run.isPending}
+              onClick={sample}
+              className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-zinc-300 text-sm text-zinc-500 transition hover:border-accent hover:text-accent disabled:opacity-50 dark:border-zinc-700"
+            >
+              <span className="text-2xl leading-none">+</span>
+              Fai una prova
+            </button>
           </div>
         </section>
-      )}
-
-      <section>
-        <div className="mb-3 flex items-baseline gap-3">
-          <h2 className="text-lg font-semibold">{style ? "Cambia stile" : "Preset"}</h2>
-          <span className="text-xs text-zinc-400">un clic per usarlo, poi lo rifinisci con la chat</span>
-        </div>
-        <PresetPicker storyId={sid} current={style} drawnCharacters={drawn} onApplied={() => setChanged(true)} />
-      </section>
+      </div>
 
       {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}
     </SectionLayout>
