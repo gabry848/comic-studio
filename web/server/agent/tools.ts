@@ -303,9 +303,16 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "outfit_upsert",
     label: "Guardaroba",
-    description: "Aggiunge o modifica un vestito nel guardaroba di un personaggio (riconosciuto per id o nome): description per l'autore, visual = prompt del vestito.",
-    schema: OutfitInput.extend({ storyId, characterId: z.string() }),
-    run: async ({ storyId: sid, characterId, ...o }) => `Vestito salvato: ${await upsertOutfit(sid, characterId, o)}`,
+    description:
+      "Aggiunge o modifica un vestito nel guardaroba di un personaggio (riconosciuto per id o nome): description per l'autore, visual = prompt del vestito. Con draw=true (default) lo disegna subito, con la stessa faccia e lo stesso fisico.",
+    schema: OutfitInput.extend({ storyId, characterId: z.string(), draw: z.boolean().default(true).describe("Disegna subito il vestito") }),
+    estimate: async (a) => (a.draw && paid() ? imageCost(1536, 1024, getConfig().defaultQuality, 1, 4) : 0),
+    run: async ({ storyId: sid, characterId, draw, ...o }) => {
+      const id = await upsertOutfit(sid, characterId, o);
+      if (!draw) return `Vestito salvato: ${id}`;
+      const r = await generateOutfitImages(sid, characterId, { outfitIds: [id] });
+      return `Vestito salvato (${id}) e in disegno (${r.engine}, ${r.quality}).`;
+    },
   }),
   def({
     name: "outfit_remove",

@@ -183,6 +183,10 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
         case "error":
           setLive((l) => ({ ...l, error: e.message as string }));
           break;
+        case "retry":
+          // risposta interrotta: la sessione riprende da sola, qui basta togliere il testo a metà
+          setLive((l) => ({ ...l, stream: "" }));
+          break;
         case "idle":
           setRunning(false);
           void get<ChatView>(`/chats/${chatId}`).then((v) => {

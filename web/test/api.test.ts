@@ -215,3 +215,32 @@ test("eliminare un personaggio dalla sua schermata", async () => {
   const again = await app.request(`/api/stories/${storyId}/cast/character/temp`, { method: "DELETE" });
   assert.equal(again.status, 404);
 });
+
+test("guardaroba dalla chat: risposta interrotta ripresa da sola e vestito disegnato subito", async () => {
+  await api("POST", `/stories/${storyId}/design`, { characterIds: ["lia"], variants: 1, autoApprove: true });
+  await core.waitForIdle(storyId, 10_000);
+  const chat = await api("POST", "/chats", { projectId, storyId, section: "characters", model: MODEL });
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("outfit_upsert", { storyId, characterId: "lia", name: "Vestito da sera", description: "Un abito blu", visual: "long navy evening dress" })], { stopReason: "toolUse" }),
+    // la risposta successiva si interrompe come è successo con OpenAI: la sessione deve riprendere da sola
+    fauxAssistantMessage([], { stopReason: "error", errorMessage: "OpenAI Responses stream ended before a terminal response event" }),
+    fauxAssistantMessage([fauxText("Ho aggiunto il vestito da sera e lo sto disegnando.")]),
+  ]);
+  const events: string[] = [];
+  const off = subscribe((e) => {
+    if (e.type === "chat" && e.chatId === chat.meta.id) events.push((e.event as { kind: string }).kind);
+  });
+  const done = idle(chat.meta.id, 15_000);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "Aggiungi un vestito da sera a Lia", view: { storyId, section: "characters", entityKind: "character", entityId: "lia" } });
+  await done;
+  off();
+  assert.ok(events.includes("retry"), "la risposta interrotta viene ritentata");
+  assert.equal(events.filter((k) => k === "idle").length, 1, "un solo idle, alla fine della corsa");
+  const v = await api("GET", `/chats/${chat.meta.id}`);
+  assert.equal(v.transcript.at(-1).text, "Ho aggiunto il vestito da sera e lo sto disegnando.");
+  assert.ok(!v.transcript.some((m: { error?: string }) => m.error), "il messaggio fallito non resta nella conversazione");
+  await core.waitForIdle(storyId, 10_000);
+  const lia = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "lia");
+  const outfit = lia.outfits.find((o: { name: string }) => o.name === "Vestito da sera");
+  assert.equal(outfit.image.status, "approved", "il vestito è stato disegnato nello stesso passo");
+});

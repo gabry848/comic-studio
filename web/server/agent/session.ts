@@ -44,6 +44,7 @@ export type ChatEvent =
   | { kind: "message"; message: UiMessage }
   | { kind: "gate"; gate: NonNullable<ChatMeta["pendingGate"]> }
   | { kind: "error"; message: string }
+  | { kind: "retry"; attempt: number; reason: string }
   | { kind: "idle" }
   | { kind: "meta"; meta: ChatMeta };
 
@@ -79,6 +80,10 @@ const attachmentFile = (chatId: string, attId: string) => {
 const attachmentIds = (text: string) => [...(text.match(/<allegati>[\s\S]*?<\/allegati>/)?.[0].matchAll(/att_[a-f0-9]{8}/g) ?? [])].map((m) => m[0]);
 
 const label = (name: string) => toolDef(name)?.label ?? name;
+
+/** Errori del provider che vale la pena ritentare: risposta interrotta, rete, sovraccarico. */
+const TRANSIENT = /stream ended|terminated|ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|fetch failed|network|overloaded|rate limit|temporarily|timed? ?out|\b5\d\d\b/i;
+const MAX_RETRIES = 2;
 const textOf = (content: unknown): string =>
   typeof content === "string"
     ? content
@@ -124,6 +129,8 @@ export function transcriptForUi(messages: AgentMessage[]): UiMessage[] {
 export class ChatSession {
   private agent!: Agent;
   private runStartSpent = 0;
+  /** true per tutta la corsa, comprese le pause tra un tentativo e l'altro */
+  private busy = false;
 
   private constructor(public meta: ChatMeta) {}
 
@@ -132,7 +139,7 @@ export class ChatSession {
   }
 
   get running(): boolean {
-    return this.agent.state.isStreaming;
+    return this.busy || this.agent.state.isStreaming;
   }
 
   private toolNames(): string[] {
@@ -230,8 +237,36 @@ export class ChatSession {
         if (msg?.role === "assistant") this.emit({ kind: "message", message: msg });
         break;
       }
+      case "turn_end":
       case "agent_end":
-        return this.save().then(() => this.emit({ kind: "idle" }));
+        // salvataggio a ogni turno: un riavvio del server non cancella il lavoro già fatto
+        return this.save();
+    }
+  }
+
+  /**
+   * Esegue una corsa dell'agent. Se la risposta del modello si interrompe per un
+   * errore temporaneo (rete, stream chiuso, sovraccarico) toglie il messaggio
+   * fallito e riprende dallo stesso punto, al massimo MAX_RETRIES volte.
+   */
+  private async run(start: () => Promise<void>): Promise<void> {
+    this.busy = true;
+    try {
+      await start();
+      for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+        const last = this.agent.state.messages.at(-1) as { role?: string; stopReason?: string; errorMessage?: string } | undefined;
+        if (last?.role !== "assistant" || last.stopReason !== "error" || !TRANSIENT.test(last.errorMessage ?? "")) break;
+        this.agent.state.messages = this.agent.state.messages.slice(0, -1);
+        this.emit({ kind: "retry", attempt, reason: last.errorMessage ?? "" });
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+        await this.agent.continue();
+      }
+    } catch (e) {
+      this.emit({ kind: "error", message: (e as Error).message });
+    } finally {
+      this.busy = false;
+      await this.save().catch(() => undefined);
+      this.emit({ kind: "idle" });
     }
   }
 
@@ -292,7 +327,7 @@ export class ChatSession {
     if (view.storyId) this.meta.storyId = view.storyId;
     if (this.meta.title === "Nuova chat") this.meta.title = text.slice(0, 60);
     await this.save();
-    void this.agent.prompt(`${ctx}\n\n${attBlock}${text}`, images.length ? images : undefined).catch((e: Error) => this.emit({ kind: "error", message: e.message }));
+    void this.run(() => this.agent.prompt(`${ctx}\n\n${attBlock}${text}`, images.length ? images : undefined));
   }
 
   /** Correzione mentre lavora: arriva all'agent dopo i tool in corso. */
