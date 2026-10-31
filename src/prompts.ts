@@ -30,9 +30,11 @@ export function usableImage(asset: { candidates: ImageVersion[]; approvedId?: st
   return approvedImage(asset) ?? asset.candidates[0];
 }
 
-/** Immagine del vestito disegnata sulla versione indicata della model sheet (la più recente). */
+/** Immagine del vestito per una versione della model sheet: la più recente disegnata su quella versione o tenuta per lei. */
 export function outfitImageFor(o: Outfit, sheetId: string | undefined): ImageVersion | undefined {
-  return sheetId ? [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId) : undefined;
+  if (!sheetId) return undefined;
+  const kept = o.reuse[sheetId];
+  return [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId || v.id === kept);
 }
 
 export function selectedVersion(panel: Panel): ImageVersion | undefined {

@@ -74,6 +74,7 @@ export const QueuedWith = z.object({
   n: z.number().int().optional(),
   autoApprove: z.boolean().optional().describe("Approva subito la prima immagine generata"),
   keepIdentity: z.boolean().optional().describe("Usa la model sheet attuale come riferimento: stessa persona, cambia solo ciò che dicono le note"),
+  outfitImage: z.string().optional().describe("Immagine del vestito principale da tenere anche sulla nuova versione"),
 });
 export type QueuedWith = z.infer<typeof QueuedWith>;
 
@@ -92,22 +93,30 @@ export const CharacterRole = z.enum(["protagonist", "main", "secondary", "extra"
 export const TemplateRef = z.object({ id: z.string(), version: z.number().int() });
 export type TemplateRef = z.infer<typeof TemplateRef>;
 
-/** all = vale per tutte le versioni del personaggio (si ridisegna per le versioni nuove); version = solo per una versione. */
+/** all = vale per tutte le versioni del personaggio (si ridisegna per le versioni nuove); version = solo per alcune versioni. */
 export const OutfitScope = z.enum(["all", "version"]);
 
 /**
  * Un vestito del guardaroba di un personaggio. Le sue immagini sono legate alla
  * versione della model sheet da cui sono disegnate (ImageVersion.basedOn).
  */
-export const Outfit = z.object({
+export const Outfit = z.preprocess(
+  // prima c'era una sola versione (sheetId)
+  (v) => (v && typeof v === "object" && "sheetId" in v && !("sheetIds" in v) ? { ...v, sheetIds: [(v as { sheetId?: string }).sheetId].filter(Boolean) } : v),
+  z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().default("").describe("Per l'autore, in italiano"),
   visual: z.string().default("").describe("Prompt del vestito per il modello d'immagine"),
   image: VisualAsset.default({ status: "none", candidates: [] }),
   scope: OutfitScope.default("all"),
-  sheetId: z.string().optional().describe("Versione della model sheet a cui appartiene, se scope = version"),
-});
+  sheetIds: z.array(z.string()).default([]).describe("Versioni della model sheet a cui appartiene, se scope = version"),
+  reuse: z
+    .record(z.string(), z.string())
+    .default({})
+    .describe("Immagini tenute su altre versioni senza ridisegnarle: versione della model sheet → id dell'immagine"),
+  }),
+);
 export type Outfit = z.infer<typeof Outfit>;
 
 export const Character = z.object({
@@ -383,7 +392,7 @@ export const OutfitInput = z.object({
   name: z.string().describe("Nome breve, es. 'Divisa da guardiano'"),
   description: z.string().optional().describe("Per l'autore, in italiano naturale"),
   visual: z.string().optional().describe("Prompt del vestito per il modello d'immagine, preciso (meglio in inglese)"),
-  scope: OutfitScope.optional().describe("all (default) = per tutte le versioni del personaggio, ridisegnato da solo per ogni versione nuova; version = solo per la versione attuale"),
+  scope: OutfitScope.optional().describe("all (default) = per tutte le versioni del personaggio, ridisegnato da solo per ogni versione nuova; version = solo per la versione attuale (e per quelle in cui lo rendi principale)"),
 });
 export type OutfitInput = z.infer<typeof OutfitInput>;
 

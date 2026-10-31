@@ -4,6 +4,7 @@ import { enqueue, refreshOutfitsForVersion } from "../jobs.js";
 import { outfitImageFor, usableImage } from "../prompts.js";
 import type { CharacterInput, ImageVersion, LocationInput, OutfitInput, Story } from "../schemas.js";
 import { addLog, loadStory, slugify, updateStory } from "../store.js";
+import { outfitVisibleFor } from "../wardrobe.js";
 
 /** Cast e luoghi: creazione, model sheet in coda, approvazione. */
 
@@ -24,6 +25,8 @@ export async function upsertCast(
       if (existing) {
         const changedLook = (c.visual && c.visual !== existing.visual) || (c.outfit && c.outfit !== existing.outfit);
         Object.assign(existing, Object.fromEntries(Object.entries(c).filter(([k, v]) => v !== undefined && k !== "id")));
+        const main = existing.outfits.find((o) => o.id === existing.defaultOutfitId);
+        if (main && c.outfit) main.visual = c.outfit;
         if (changedLook && existing.sheet.approvedId) {
           addLog(s, "character-designer", `Aspetto di ${existing.name} cambiato: il model sheet approvato potrebbe non corrispondere più`);
         }
@@ -78,6 +81,8 @@ export interface DesignOptions {
   autoApprove?: boolean;
   /** parte dalla model sheet attuale: stessa persona, cambia solo ciò che dicono le note (es. il vestito) */
   keepIdentity?: boolean;
+  /** immagine del vestito principale da tenere sulla nuova versione (un solo personaggio) */
+  outfitImage?: string;
 }
 
 /**
@@ -103,7 +108,7 @@ export async function generateDesign(storyId: string, opts: DesignOptions = {}) 
     if (missingVisual) throw new Error(`Il personaggio ${missingVisual.name} non ha una descrizione visiva`);
     for (const c of chars) {
       c.sheet.status = "queued";
-      c.sheet.queuedWith = { engine, quality, model: opts.model, n: variants, autoApprove: opts.autoApprove, keepIdentity: opts.keepIdentity };
+      c.sheet.queuedWith = { engine, quality, model: opts.model, n: variants, autoApprove: opts.autoApprove, keepIdentity: opts.keepIdentity, outfitImage: opts.outfitImage };
       jobs.push({ kind: "character", targetId: c.id, n: variants });
       queued.push(`personaggio ${c.name}`);
     }
@@ -119,7 +124,16 @@ export async function generateDesign(storyId: string, opts: DesignOptions = {}) 
     }
   });
   for (const j of jobs)
-    enqueue({ storyId, ...j, engine, quality, model: opts.model, autoApprove: opts.autoApprove, keepIdentity: j.kind === "character" ? opts.keepIdentity : undefined });
+    enqueue({
+      storyId,
+      ...j,
+      engine,
+      quality,
+      model: opts.model,
+      autoApprove: opts.autoApprove,
+      keepIdentity: j.kind === "character" ? opts.keepIdentity : undefined,
+      outfitImage: j.kind === "character" ? opts.outfitImage : undefined,
+    });
   return { queued, engine, quality };
 }
 
@@ -246,7 +260,8 @@ export async function upsertOutfit(storyId: string, characterId: string, input: 
       if (input.visual !== undefined) existing.visual = input.visual;
       if (input.scope) {
         existing.scope = input.scope;
-        existing.sheetId = input.scope === "version" ? (existing.sheetId ?? usableImage(c.sheet)?.id) : undefined;
+        const current = usableImage(c.sheet)?.id;
+        existing.sheetIds = input.scope === "all" ? [] : existing.sheetIds.length ? existing.sheetIds : current ? [current] : [];
       }
       if (c.defaultOutfitId === existing.id && input.visual) c.outfit = input.visual;
       addLog(s, "director", `Vestito «${existing.name}» di ${c.name} aggiornato`);
@@ -262,7 +277,8 @@ export async function upsertOutfit(storyId: string, characterId: string, input: 
       visual: input.visual ?? "",
       image: { status: "none", candidates: [] },
       scope,
-      sheetId: scope === "version" ? usableImage(c.sheet)?.id : undefined,
+      sheetIds: scope === "version" ? [usableImage(c.sheet)?.id].filter((x): x is string => Boolean(x)) : [],
+      reuse: {},
     });
     addLog(s, "director", `Nuovo vestito per ${c.name}: «${input.name}»`);
     return id;
@@ -295,7 +311,7 @@ export async function generateOutfitImages(storyId: string, characterId: string,
     const sheetId = usableImage(c.sheet)?.id;
     const list = opts.outfitIds
       ? c.outfits.filter((o) => opts.outfitIds!.includes(o.id))
-      : c.outfits.filter((o) => (o.scope === "all" || o.sheetId === sheetId) && !outfitImageFor(o, sheetId));
+      : c.outfits.filter((o) => outfitVisibleFor(o, sheetId) && !outfitImageFor(o, sheetId));
     for (const o of list) {
       o.image.status = "queued";
       o.image.queuedWith = { engine, quality, n: 1 };
@@ -309,10 +325,12 @@ export async function generateOutfitImages(storyId: string, characterId: string,
 
 /**
  * Rende un vestito del guardaroba quello principale e, se redraw, ridisegna la
- * model sheet partendo da quella attuale: stessa persona, vestito nuovo.
+ * model sheet partendo da quella attuale: stessa persona, vestito nuovo. Il
+ * vestito non si ridisegna: la sua immagine vale anche per la nuova versione.
  */
 export async function setDefaultOutfit(storyId: string, characterId: string, outfitId: string, opts: { redraw?: boolean; engine?: EngineId; quality?: Quality } = {}) {
   let name = "";
+  let outfitImage: string | undefined;
   await updateStory(storyId, (s) => {
     const c = character(s, characterId);
     const o = c.outfits.find((x) => x.id === outfitId);
@@ -320,9 +338,11 @@ export async function setDefaultOutfit(storyId: string, characterId: string, out
     c.outfit = o.visual || o.description || o.name;
     c.defaultOutfitId = o.id;
     name = o.name;
+    outfitImage = (outfitImageFor(o, usableImage(c.sheet)?.id) ?? usableImage(o.image))?.id;
     addLog(s, "user", `Vestito principale di ${c.name}: «${o.name}»`);
   });
   const redraw = opts.redraw ?? true;
-  if (redraw) await generateDesign(storyId, { characterIds: [characterId], variants: 1, autoApprove: true, keepIdentity: true, engine: opts.engine, quality: opts.quality });
+  if (redraw)
+    await generateDesign(storyId, { characterIds: [characterId], variants: 1, autoApprove: true, keepIdentity: true, outfitImage, engine: opts.engine, quality: opts.quality });
   return { name, redrawing: redraw };
 }

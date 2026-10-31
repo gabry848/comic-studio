@@ -3,9 +3,20 @@ import { getConfig, type EngineId, type Quality } from "./config.js";
 import { EngineError, getEngine, type ImageEngine } from "./engines/index.js";
 import { loadRef, saveImageVersion } from "./images.js";
 import { generationSize, pageAspect, slotOf } from "./layout.js";
-import { characterSheetPackage, locationPackage, outfitPackage, pageSheetPackage, panelPackage, styleSamplePrompt, usableImage, type GenPackage } from "./prompts.js";
+import {
+  characterSheetPackage,
+  locationPackage,
+  outfitImageFor,
+  outfitPackage,
+  pageSheetPackage,
+  panelPackage,
+  styleSamplePrompt,
+  usableImage,
+  type GenPackage,
+} from "./prompts.js";
 import type { ImageVersion, QueuedWith, Story, VisualAsset } from "./schemas.js";
 import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
+import { linkDefaultOutfit, outfitVersions } from "./wardrobe.js";
 
 /**
  * Coda di generazione in background. Le chiamate MCP rispondono subito con
@@ -31,6 +42,8 @@ export interface Job {
   autoApprove?: boolean;
   /** personaggi: parte dalla model sheet attuale e cambia solo ciò che dicono le note */
   keepIdentity?: boolean;
+  /** personaggi: immagine del vestito principale da tenere sulle nuove versioni */
+  outfitImage?: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
   error?: string;
   attempts: number;
@@ -319,6 +332,7 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
         if (!ch) return;
         ch.sheet.candidates.push(...versions);
         if (job.autoApprove && versions[0]) ch.sheet.approvedId = versions[0].id;
+        linkDefaultOutfit(ch, versions, job.outfitImage);
         ch.sheet.status = ch.sheet.approvedId ? "approved" : "ready";
         ch.sheet.error = undefined;
         addLog(s, "studio", `Model sheet di ${ch.name}: ${versions.length} proposte`);
@@ -428,7 +442,7 @@ export async function refreshOutfitsForVersion(storyId: string, characterId: str
     const out: string[] = [];
     for (const o of c.outfits) {
       if (o.scope !== "all" || o.image.status === "queued" || o.image.status === "generating" || !o.image.candidates.length) continue;
-      if (index(sheetId) <= Math.max(...o.image.candidates.map((v) => index(v.basedOn)))) continue;
+      if (outfitImageFor(o, sheetId) || index(sheetId) <= Math.max(...outfitVersions(o).map(index))) continue;
       o.image.status = "queued";
       o.image.queuedWith = { engine, quality, n: 1 };
       out.push(o.id);
@@ -455,6 +469,7 @@ export async function resumePending(): Promise<number> {
     n: w?.n ?? fallbackN,
     autoApprove: w?.autoApprove,
     keepIdentity: w?.keepIdentity,
+    outfitImage: w?.outfitImage,
   });
   const pending = (a: VisualAsset) => a.status === "queued" || a.status === "generating";
   for (const s of await listStories()) {

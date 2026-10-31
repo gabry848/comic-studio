@@ -304,8 +304,9 @@ test("guardaroba: vestito solo per la versione attuale da REST", async () => {
   let nora = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "nora");
   const o = nora.outfits.find((x: { id: string }) => x.id === id);
   assert.equal(o.scope, "version");
-  assert.equal(o.sheetId, nora.sheet.approvedId);
+  assert.deepEqual(o.sheetIds, [nora.sheet.approvedId]);
+  assert.ok(nora.outfits.some((x: { id: string }) => x.id === nora.defaultOutfitId), "il vestito principale è nel guardaroba");
   await api("POST", `/stories/${storyId}/cast/character/nora/outfits`, { id, name: "Abito da sera", scope: "all" });
   nora = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "nora");
-  assert.equal(nora.outfits[0].scope, "all");
+  assert.equal(nora.outfits.find((x: { id: string }) => x.id === id).scope, "all");
 });

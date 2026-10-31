@@ -179,7 +179,9 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
   const sheet = coverOf(c.sheet);
   const isSheet = Boolean(sheet && sheet.engine !== "upload");
   const [zoom, setZoom] = useState<{ src: string; label: string }>();
-  const ownOutfits = c.outfits.filter((o) => o.scope !== "version" || o.sheetId === sheet?.id);
+  const ownOutfits = c.outfits
+    .filter((o) => o.scope !== "version" || !o.sheetIds.length || (sheet && o.sheetIds.includes(sheet.id)))
+    .sort((a, b) => Number(b.id === c.defaultOutfitId) - Number(a.id === c.defaultOutfitId));
   const otherOutfits = c.outfits.filter((o) => !ownOutfits.includes(o));
 
   const upload = (files: FileList | null) =>
@@ -355,8 +357,8 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
                   storyId={storyId}
                   c={c}
                   o={o}
-                  sheetId={o.sheetId}
-                  foreignVersion={versions.findIndex((v) => v.id === o.sheetId) + 1}
+                  sheetId={o.sheetIds.at(-1)}
+                  foreignVersions={o.sheetIds.map((id) => versions.findIndex((v) => v.id === id) + 1).filter((n) => n > 0)}
                   busy={run.isPending}
                   onZoom={(file) => setZoom({ src: storyImage(storyId, file, 2048), label: `${c.name} · ${o.name}` })}
                   onAction={(fn) => run.mutate(fn)}
@@ -377,7 +379,7 @@ function OutfitCard({
   c,
   o,
   sheetId,
-  foreignVersion,
+  foreignVersions,
   busy: disabled,
   onZoom,
   onAction,
@@ -387,13 +389,23 @@ function OutfitCard({
   o: Outfit;
   /** Versione del personaggio di cui mostrare il vestito. */
   sheetId?: string;
-  /** Numero della versione, per i vestiti che appartengono solo a un'altra versione. */
-  foreignVersion?: number;
+  /** Numeri delle versioni, per i vestiti che appartengono solo ad altre versioni. */
+  foreignVersions?: number[];
   busy: boolean;
   onZoom: (file: string) => void;
   onAction: (fn: () => Promise<unknown>) => void;
 }) {
-  const own = sheetId ? [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId) : undefined;
+  // l'immagine disegnata su questa versione o tenuta per lei quando il vestito è diventato principale
+  const kept = sheetId ? o.reuse[sheetId] : undefined;
+  const own = sheetId ? [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId || v.id === kept) : undefined;
+  const foreignVersion = foreignVersions !== undefined;
+  const onlyLabel = foreignVersions
+    ? foreignVersions.length === 1
+      ? `solo la versione ${foreignVersions[0]}`
+      : `solo le versioni ${foreignVersions.slice(0, -1).join(", ")} e ${foreignVersions.at(-1)}`
+    : o.sheetIds.length > 1
+      ? `solo ${o.sheetIds.length} versioni`
+      : "solo questa versione";
   const older = own ? undefined : coverOf(o.image);
   const img = own ?? older;
   const generating = busy(o.image.status);
@@ -470,7 +482,7 @@ function OutfitCard({
               className="cursor-pointer appearance-none rounded-md bg-transparent py-0.5 pr-4 pl-1.5 outline-none hover:bg-zinc-100 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
             >
               <option value="all">tutte le versioni</option>
-              <option value="version">{foreignVersion ? `solo la versione ${foreignVersion}` : "solo questa versione"}</option>
+              <option value="version">{onlyLabel}</option>
             </select>
             <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-0.5 size-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
               <path d="M6 9l6 6 6-6" />

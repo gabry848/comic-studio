@@ -16,6 +16,7 @@ export { ENGINE_IDS, getEngine } from "./engines/index.js";
 export { figureFile, imageForModel, previewDataUrl, previewFile, saveImageVersion, SHEET_VIEWS, sheetViewFile, type SheetView } from "./images.js";
 export { renderStory } from "./render.js";
 export { outfitImageFor, usableImage } from "./prompts.js";
+export * from "./wardrobe.js";
 export { exportCbz, exportPdf } from "./export.js";
 
 export * from "./services/stories.js";

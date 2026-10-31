@@ -58,7 +58,7 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
             name: o.name,
             description: o.description,
             visual: o.visual,
-            scope: o.scope === "version" ? `solo versione ${o.sheetId}` : "tutte le versioni",
+            scope: o.scope === "version" ? `solo versioni ${o.sheetIds.join(", ")}` : "tutte le versioni",
             image: outfitImageFor(o, usableImage(c.sheet)?.id) ? "disegnato per la versione attuale" : o.image.status,
             default: o.id === c.defaultOutfitId || undefined,
           }))

@@ -4,7 +4,7 @@ import path from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import { resumePending } from "./core.js";
+import { addMissingBaseOutfits, listStories, loadStory, resumePending, updateStory } from "./core.js";
 import { errorStatus } from "./http.js";
 import { chats } from "./routes/chats.js";
 import { library } from "./routes/library.js";
@@ -42,8 +42,20 @@ export function createApp() {
   return app;
 }
 
+/** Storie create prima del vestito principale nel guardaroba: lo aggiunge ai personaggi già disegnati. */
+async function migrateWardrobes(): Promise<void> {
+  for (const s of await listStories()) {
+    const copy = await loadStory(s.id).catch(() => undefined);
+    if (!copy || !addMissingBaseOutfits(copy.characters)) continue;
+    await updateStory(s.id, (story) => {
+      addMissingBaseOutfits(story.characters);
+    }).catch(() => undefined);
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
   await getSettings();
+  await migrateWardrobes();
   const resumed = process.env.COMIC_NO_RESUME ? 0 : await resumePending();
   serve({ fetch: createApp().fetch, hostname: WEB_HOST, port: WEB_PORT }, (info) => {
     console.log(`Comic Studio Web su http://${WEB_HOST}:${info.port}${resumed ? ` (ripresi ${resumed} lavori)` : ""}`);
