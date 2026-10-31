@@ -47,7 +47,27 @@ export function ProjectHome() {
 
   return (
     <SectionLayout title={<ProjectTitle name={project.name} onRename={(n) => rename.mutate(n)} />} chat={chat}>
-      <div className="mb-10 flex max-w-4xl flex-col-reverse gap-6 sm:flex-row sm:items-start">
+      <div className="mb-10 flex max-w-4xl items-start gap-5">
+        <button
+          type="button"
+          title={project.image ? "Chiedi una nuova copertina" : "Crea la copertina del progetto"}
+          onClick={() => prefillChat("Disegna la copertina del progetto: ")}
+          className="group w-24 shrink-0 text-left sm:w-28"
+        >
+          {project.image || coverDrawing ? (
+            <ComicCover
+              image={project.image}
+              covers={[]}
+              title={project.name}
+              drawing={coverDrawing}
+              className="aspect-[2/3] rounded-lg shadow-sm ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800"
+            />
+          ) : (
+            <div className="flex aspect-[2/3] items-center justify-center rounded-lg border-2 border-dashed border-zinc-300 p-2 text-center text-[11px] text-zinc-400 transition group-hover:border-accent group-hover:text-accent dark:border-zinc-700">
+              Copertina del progetto
+            </div>
+          )}
+        </button>
         <div className="min-w-0 flex-1 space-y-3">
           {project.brief ? (
             <p className="text-base leading-relaxed">{project.brief}</p>
@@ -66,26 +86,6 @@ export function ProjectHome() {
           <ErrorNote error={rename.error} />
           {project.cover.status === "failed" && project.cover.error && <p className="text-xs text-red-600">Copertina non riuscita: {project.cover.error}</p>}
         </div>
-        <button
-          type="button"
-          title={project.image ? "Chiedi una nuova copertina" : "Crea la copertina del progetto"}
-          onClick={() => prefillChat("Disegna la copertina del progetto: ")}
-          className="group w-36 shrink-0 text-left"
-        >
-          {project.image || coverDrawing ? (
-            <ComicCover
-              image={project.image}
-              covers={[]}
-              title={project.name}
-              drawing={coverDrawing}
-              className="aspect-[2/3] rounded-xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800"
-            />
-          ) : (
-            <div className="flex aspect-[2/3] items-center justify-center rounded-xl border-2 border-dashed border-zinc-300 p-3 text-center text-xs text-zinc-400 transition group-hover:border-accent group-hover:text-accent dark:border-zinc-700">
-              Copertina del progetto
-            </div>
-          )}
-        </button>
       </div>
 
       <div className="mb-3 flex items-baseline gap-3">
