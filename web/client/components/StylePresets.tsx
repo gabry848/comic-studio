@@ -65,18 +65,19 @@ ${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="url(#st)"/>`).join
 }
 
 function sceneCartoon(): string {
-  const ink = `stroke="#222" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"`;
+  // un attributo ripetuto rende l'SVG non valido: lo spessore si passa qui
+  const ink = (width = 4.5) => `stroke="#222" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 200">
 <rect width="160" height="200" fill="#5fd3ff"/>
-<circle cx="120" cy="46" r="19" fill="#ffd400" ${ink}/>
+<circle cx="120" cy="46" r="19" fill="#ffd400" ${ink()}/>
 <circle cx="113" cy="43" r="2.4" fill="#222"/><circle cx="127" cy="43" r="2.4" fill="#222"/>
-<path d="M112 51 q8 7 16 0" fill="none" ${ink} stroke-width="3"/>
-<path d="M18 52 q10 -12 22 -4 q10 -8 18 4 q8 10 -6 12 h-28 q-14 -2 -6 -12z" fill="#fff" ${ink} stroke-width="3.5"/>
-<path d="M-4 150 Q24 118 54 124 Q84 128 104 150Z" fill="#7ed957" ${ink}/>
-<path d="M62 134 L70 72 Q78 66 86 72 L94 134Z" fill="#fff" ${ink}/>
-${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="#ff3b5c" ${ink} stroke-width="3.5"/>`).join("")}
-<rect x="67" y="58" width="22" height="14" rx="4" fill="#ffd400" ${ink}/><path d="M64 59 Q78 40 92 59Z" fill="#ff3b5c" ${ink}/>
-<rect y="150" width="160" height="50" fill="#1e90ff" ${ink}/>
+<path d="M112 51 q8 7 16 0" fill="none" ${ink(3)}/>
+<path d="M18 52 q10 -12 22 -4 q10 -8 18 4 q8 10 -6 12 h-28 q-14 -2 -6 -12z" fill="#fff" ${ink(3.5)}/>
+<path d="M-4 150 Q24 118 54 124 Q84 128 104 150Z" fill="#7ed957" ${ink()}/>
+<path d="M62 134 L70 72 Q78 66 86 72 L94 134Z" fill="#fff" ${ink()}/>
+${LIGHTHOUSE.stripes.map((p) => `<polygon points="${p}" fill="#ff3b5c" ${ink(3.5)}/>`).join("")}
+<rect x="67" y="58" width="22" height="14" rx="4" fill="#ffd400" ${ink()}/><path d="M64 59 Q78 40 92 59Z" fill="#ff3b5c" ${ink()}/>
+<rect y="150" width="160" height="50" fill="#1e90ff" ${ink()}/>
 <path d="M4 170 q9 -9 18 0 q9 -9 18 0 M84 182 q9 -9 18 0 q9 -9 18 0" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
 </svg>`;
 }
@@ -106,14 +107,17 @@ function PixelArt({ className }: { className?: string }) {
   return <canvas ref={ref} width={56} height={70} className={cx("[image-rendering:pixelated]", className)} />;
 }
 
-const SCENES: Record<string, () => string> = { comic: sceneComic, realistic: sceneRealistic, cartoon: sceneCartoon };
+const SCENES: Record<string, () => string> = { comic: sceneComic, realistic: sceneRealistic, cartoon: sceneCartoon, pixel: sceneRealistic };
+
+/** SVG dell'anteprima di un preset (la pixel art parte da quella realistica). */
+export const presetSvg = (id: string): string | undefined => SCENES[id]?.();
 
 /** Anteprima di un preset; per gli stili senza preset un retino neutro. */
 export function PresetArt({ id, className }: { id?: string; className?: string }) {
   if (id === "pixel") return <PixelArt className={cx("size-full", className)} />;
-  const scene = id ? SCENES[id] : undefined;
-  if (!scene) return <div className={cx("size-full bg-zinc-100 bg-[radial-gradient(rgb(0_0_0/0.12)_1.2px,transparent_1.7px)] bg-[size:10px_10px] dark:bg-zinc-800", className)} />;
-  return <img src={svgUrl(scene())} alt="" className={cx("size-full object-cover", className)} />;
+  const svg = id ? presetSvg(id) : undefined;
+  if (!svg) return <div className={cx("size-full bg-zinc-100 bg-[radial-gradient(rgb(0_0_0/0.12)_1.2px,transparent_1.7px)] bg-[size:10px_10px] dark:bg-zinc-800", className)} />;
+  return <img src={svgUrl(svg)} alt="" className={cx("size-full object-cover", className)} />;
 }
 
 /**
