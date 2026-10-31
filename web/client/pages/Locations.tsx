@@ -9,7 +9,6 @@ import {
   AskChat,
   backLinkClass,
   busy,
-  ChatAddCard,
   ChatChips,
   DeleteButton,
   DrawingEffect,
@@ -19,7 +18,7 @@ import {
   SectionLoading,
   useStory,
 } from "../components/section";
-import { BibleBar } from "../components/BibleBar";
+import { BibleBar, ProjectAddCard } from "../components/BibleBar";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { askConfirm } from "../components/ConfirmDialog";
@@ -88,7 +87,9 @@ export function Locations() {
             <p className="line-clamp-1 text-xs text-zinc-500">{scenesLabel(usedIn(s, l.id).length)}</p>
           </Link>
         ))}
-        <ChatAddCard
+        <ProjectAddCard
+          sid={sid}
+          kind="location"
           className="aspect-[3/2]"
           label={s.locations.length ? "Nuovo ambiente" : "Crea gli ambienti"}
           prompt={s.locations.length ? "Aggiungi un ambiente: " : "Crea gli ambienti principali della storia"}

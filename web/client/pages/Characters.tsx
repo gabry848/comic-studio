@@ -5,7 +5,7 @@ import { api, coverOf, get, storyImage, type Character, type StoryView } from ".
 
 type Outfit = Character["outfits"][number];
 
-import { BibleBar, useStoryBible } from "../components/BibleBar";
+import { BibleBar, ProjectAddCard, useStoryBible } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { Lightbox } from "../components/Lightbox";
@@ -105,14 +105,13 @@ export function Characters() {
         {s.characters.map((c) => (
           <CharacterCard key={c.id} storyId={sid} c={c} to={`/p/${pid}/s/${sid}/characters/${c.id}`} />
         ))}
-        <button
-          type="button"
-          onClick={() => prefillChat(s.characters.length ? "Aggiungi un personaggio: " : "Crea i personaggi principali della storia")}
-          className="flex aspect-[4/5] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 text-sm text-zinc-500 transition hover:border-accent hover:text-accent dark:border-zinc-700"
-        >
-          <span className="text-3xl leading-none">+</span>
-          {s.characters.length ? "Nuovo personaggio" : "Crea i personaggi"}
-        </button>
+        <ProjectAddCard
+          sid={sid}
+          kind="character"
+          className="aspect-[4/5]"
+          label={s.characters.length ? "Nuovo personaggio" : "Crea i personaggi"}
+          prompt={s.characters.length ? "Aggiungi un personaggio: " : "Crea i personaggi principali della storia"}
+        />
       </div>
     </SectionLayout>
   );

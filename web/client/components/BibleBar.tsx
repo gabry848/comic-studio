@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { prefillChat } from "../events";
 import { api, get } from "../api";
 import { askConfirm } from "./ConfirmDialog";
 import { useStory } from "./section";
@@ -7,9 +8,10 @@ import { StoryImage } from "./StoryImage";
 import { cx, ErrorNote } from "./ui";
 
 /**
- * Legame di una sezione con la Bibbia del progetto: in cima a Personaggi,
- * Ambienti, Stile grafico e Stile narrativo. Nella Bibbia spiega che vale per
- * tutte le storie; in una storia mostra cosa viene dal progetto e cosa no.
+ * Legame di una sezione con la Bibbia del progetto. In una storia: per gli
+ * stili una riga che dice se vengono dal progetto; per tutte le sezioni l'avviso
+ * delle storie nate prima della Bibbia. Personaggi e ambienti del progetto si
+ * importano dalla card "+" (ProjectAddCard).
  */
 
 type Section = "characters" | "locations" | "style" | "narrative";
@@ -75,13 +77,7 @@ export function BibleBar({ pid, sid, section }: { pid: string; sid: string; sect
   const s = story.data?.story;
   if (!b?.available || !s) return null;
 
-  if (b.isBible) return <ProjectSectionNote pid={pid} section={section} />;
-
-  const bibleLink = (label = "Apri la Bibbia del progetto") => (
-    <Link to={`/p/${pid}/s/${b.bibleId}/${section}`} className="text-accent hover:underline">
-      {label}
-    </Link>
-  );
+  if (b.isBible) return null;
 
   if (!b.enabled) {
     const attach = async () => {
@@ -111,7 +107,6 @@ export function BibleBar({ pid, sid, section }: { pid: string; sid: string; sect
     const what = section;
     const st = what === "style" ? b.style! : b.narrative!;
     const hasProject = what === "style" ? Boolean(b.style?.project) : Boolean(b.narrative?.project);
-    const noun = what === "style" ? "lo stile grafico" : "lo stile narrativo";
     const setInherit = async (inherit: boolean) => {
       if (
         inherit &&
@@ -126,147 +121,103 @@ export function BibleBar({ pid, sid, section }: { pid: string; sid: string; sect
       run.mutate(() => api("POST", `/stories/${sid}/bible/inherit`, { what, inherit }));
     };
     return (
-      <div className={cx(boxClass, "flex flex-wrap items-center gap-x-4 gap-y-1 text-sm")}>
-        <span className={cx("rounded-full px-2 py-0.5 text-[11px] font-medium", st.inherit ? "bg-accent-soft text-accent dark:bg-orange-950" : "bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300")}>
-          {st.inherit ? "Dal progetto" : "Solo questa storia"}
-        </span>
-        <p className="min-w-0 flex-1 text-zinc-600 dark:text-zinc-400">
-          {st.inherit
-            ? hasProject
-              ? `È ${noun} del progetto: se lo cambi qui, cambia per tutte le storie che lo usano.`
-              : `Il progetto non ha ancora ${noun}: quello che scegli qui diventa quello del progetto.`
-            : `Questa storia ha ${noun} suo: le modifiche restano qui e non toccano il progetto.`}
-        </p>
-        {st.inherit ? (
-          <button type="button" disabled={run.isPending || !hasProject} onClick={() => setInherit(false)} className={linkButton}>
-            Personalizza per questa storia
-          </button>
-        ) : (
-          <button type="button" disabled={run.isPending || !hasProject} onClick={() => setInherit(true)} className={linkButton}>
-            Torna a quello del progetto
-          </button>
-        )}
-        {bibleLink()}
+      <div className="-mt-3 mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+        <span>{st.inherit ? (hasProject ? `Uguale in tutto il progetto` : `Diventa quello del progetto`) : "Solo per questa storia"}</span>
+        <button type="button" disabled={run.isPending || !hasProject} onClick={() => setInherit(!st.inherit)} className="text-accent hover:underline disabled:hidden">
+          {st.inherit ? "Personalizza per questa storia" : "Torna a quello del progetto"}
+        </button>
         <ErrorNote error={run.error} />
       </div>
     );
   }
 
-  const kind = section === "characters" ? "character" : "location";
-  const items = (section === "characters" ? b.characters : b.locations) ?? [];
-  const prefix = kind === "character" ? "c:" : "l:";
-  const local = s.projectLinks.localOnly
-    .filter((k) => k.startsWith(prefix))
-    .map((k) => (kind === "character" ? s.characters : s.locations).find((e) => e.id === k.slice(2)))
-    .filter((e): e is NonNullable<typeof e> => Boolean(e));
-  const toggle = async (it: Item) => {
-    if (it.used && !(await askConfirm({ title: `Togliere ${it.name} da questa storia?`, message: "Resta nel progetto e nelle altre storie: puoi rimetterlo quando vuoi.", confirmLabel: "Togli" }))) return;
-    run.mutate(() => api("POST", `/stories/${sid}/bible/use`, { kind, id: it.id, on: !it.used }));
-  };
-
-  return (
-    <div className={boxClass}>
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <p className="text-sm font-medium">{kind === "character" ? "Personaggi del progetto" : "Ambienti del progetto"}</p>
-        <p className="flex-1 text-xs text-zinc-500">
-          {items.length ? "Clicca per usarli in questa storia. Una modifica fatta qui vale per tutto il progetto." : "Il progetto non ne ha ancora: quelli che crei qui salgono nel progetto."}
-        </p>
-        <span className="text-xs">{bibleLink()}</span>
-      </div>
-      {items.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {items.map((it) => (
-            <button
-              key={it.id}
-              type="button"
-              disabled={run.isPending}
-              onClick={() => toggle(it)}
-              title={it.used ? "Usato in questa storia: clicca per toglierlo" : "Clicca per usarlo in questa storia"}
-              className={cx(
-                "flex items-center gap-2 rounded-full py-1 pr-3 pl-1 text-sm ring-1 transition disabled:opacity-60",
-                it.used ? "bg-accent-soft font-medium text-accent ring-accent dark:bg-orange-950" : "bg-white text-zinc-600 ring-zinc-200 hover:ring-accent dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-700",
-              )}
-            >
-              {it.file ? (
-                <StoryImage storyId={b.bibleId!} file={it.file} max={128} variant={kind === "character" ? "figure" : undefined} alt="" className="size-7 rounded-full bg-zinc-100 object-cover object-top" />
-              ) : (
-                <span className="flex size-7 items-center justify-center rounded-full bg-zinc-200 text-xs dark:bg-zinc-700">{it.name.charAt(0)}</span>
-              )}
-              {it.name}
-              <span className="text-xs">{it.used ? "✓" : "+"}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {local.length > 0 && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800">
-          <span className="text-xs text-zinc-500">Solo in questa storia:</span>
-          {local.map((e) => (
-            <span key={e.id} className="inline-flex items-center gap-1.5">
-              {e.name}
-              <button type="button" disabled={run.isPending} onClick={() => run.mutate(() => api("POST", `/stories/${sid}/bible/promote`, { kind, id: e.id }))} className={cx("text-xs", linkButton)}>
-                porta nel progetto
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-      <ErrorNote error={run.error} />
-    </div>
-  );
+  // personaggi e ambienti del progetto si importano dalla card "+" (ProjectAddCard)
+  return null;
 }
 
-/** Nella Bibbia: cosa vale per tutte le storie e chi usa cosa. */
-function ProjectSectionNote({ pid, section }: { pid: string; section: Section }) {
+/**
+ * Card "+" di Personaggi e Ambienti. Se il progetto ha elementi che la storia
+ * non usa ancora si divide in due: "Importa dal progetto" (elenco da cui
+ * sceglierne uno) e "Crea con la chat" (precompila la chat come prima).
+ */
+export function ProjectAddCard({ sid, kind, label, prompt, className }: { sid: string; kind: "character" | "location"; label: string; prompt: string; className?: string }) {
   const qc = useQueryClient();
-  const overview = useProjectBible(pid);
-  const imp = useMutation({
-    mutationFn: () => api<{ added: string[]; adopted: string[]; conflicts: string[]; styles: string[] }>("POST", `/projects/${pid}/bible/import`),
-    onSettled: () => void qc.invalidateQueries(),
+  const bible = useStoryBible(sid).data;
+  const [mode, setMode] = useState<"idle" | "choose" | "list">("idle");
+  const ref = useRef<HTMLDivElement>(null);
+  const run = useMutation({
+    mutationFn: (id: string) => api("POST", `/stories/${sid}/bible/use`, { kind, id, on: true }),
+    onSuccess: () => setMode("idle"),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["story", sid] }),
   });
-  const o = overview.data;
-  if (!o) return null;
-  const items = section === "characters" ? o.characters : section === "locations" ? o.locations : [];
-  const text = {
-    characters: "Sono i personaggi di tutto il progetto: ogni storia sceglie quali usare, e una modifica fatta qui arriva in tutte quelle che li usano.",
-    locations: "Sono gli ambienti di tutto il progetto: ogni storia sceglie quali usare, e una modifica fatta qui arriva in tutte quelle che li usano.",
-    style: "È lo stile grafico di tutto il progetto: ogni storia lo eredita, salvo quelle che lo hanno personalizzato.",
-    narrative: "È lo stile narrativo di tutto il progetto: ogni storia parte da qui e può personalizzarlo per il suo episodio.",
-  }[section];
+  const available = bible?.available && !bible.isBible ? ((kind === "character" ? bible.characters : bible.locations) ?? []).filter((x) => !x.used) : [];
+
+  useEffect(() => {
+    if (mode === "idle") return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setMode("idle");
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [mode]);
+
+  const dashed = "rounded-2xl border-2 border-dashed border-zinc-300 text-sm text-zinc-500 dark:border-zinc-700";
+  const half = "flex flex-1 flex-col items-center justify-center gap-1 px-3 text-center transition hover:bg-accent-soft hover:text-accent dark:hover:bg-orange-950";
+
+  if (mode === "idle" || !available.length) {
+    return (
+      <button
+        type="button"
+        onClick={() => (available.length ? setMode("choose") : prefillChat(prompt))}
+        className={cx("flex flex-col items-center justify-center gap-2 transition hover:border-accent hover:text-accent", dashed, className)}
+      >
+        <span className="text-3xl leading-none">+</span>
+        {label}
+      </button>
+    );
+  }
+
   return (
-    <div className={boxClass}>
-      <p className="text-sm font-medium">Bibbia del progetto</p>
-      <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{text}</p>
-      {items.length > 0 && (
-        <ul className="mt-3 grid gap-x-6 gap-y-1 text-xs text-zinc-500 sm:grid-cols-2">
-          {items.map((it) => (
-            <li key={it.id}>
-              <span className="font-medium text-zinc-700 dark:text-zinc-300">{it.name}</span>
-              {" · "}
-              {it.usedBy.length ? it.usedBy.map((s) => s.title).join(", ") : "non ancora usato"}
-            </li>
-          ))}
-        </ul>
-      )}
-      {(section === "characters" || section === "locations") && (
-        <div className="mt-3 text-xs text-zinc-500">
-          <button type="button" disabled={imp.isPending} onClick={() => imp.mutate()} className={cx("text-sm", linkButton)}>
-            {imp.isPending ? "Importo…" : "Importa nel progetto personaggi, ambienti e stili delle storie"}
+    <div ref={ref} className={cx("flex flex-col overflow-hidden border-accent", dashed, className)}>
+      {mode === "choose" ? (
+        <>
+          <button type="button" onClick={() => setMode("list")} className={half}>
+            <span className="text-2xl leading-none">↓</span>
+            <span className="font-medium">Importa dal progetto</span>
+            <span className="text-xs text-zinc-400">{available.length === 1 ? "1 disponibile" : `${available.length} disponibili`}</span>
           </button>
-          {imp.data && (
-            <p className="mt-1">
-              {imp.data.added.length ? `Aggiunti: ${imp.data.added.join(", ")}.` : "Niente di nuovo da importare."}
-              {imp.data.styles.length > 0 && ` ${imp.data.styles.join("; ")}.`}
-              {imp.data.conflicts.length > 0 && ` Non importati (c'è già un altro personaggio con lo stesso id): ${imp.data.conflicts.join(", ")}.`}
-            </p>
-          )}
-          <ErrorNote error={imp.error} />
+          <div className="border-t-2 border-dashed border-zinc-300 dark:border-zinc-700" />
+          <button type="button" onClick={() => (setMode("idle"), prefillChat(prompt))} className={half}>
+            <span className="text-2xl leading-none">✦</span>
+            <span className="font-medium">Crea con la chat</span>
+          </button>
+        </>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center justify-between px-3 py-2 text-xs">
+            <span className="font-medium text-ink dark:text-zinc-200">Dal progetto</span>
+            <button type="button" onClick={() => setMode("choose")} className="text-zinc-400 hover:text-accent">
+              ← indietro
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+            {available.map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                disabled={run.isPending}
+                onClick={() => run.mutate(it.id)}
+                className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-sm text-zinc-700 hover:bg-accent-soft hover:text-accent disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-orange-950"
+              >
+                {it.file ? (
+                  <StoryImage storyId={bible!.bibleId!} file={it.file} max={128} variant={kind === "character" ? "figure" : undefined} alt="" className="size-8 shrink-0 rounded-full bg-zinc-100 object-cover object-top" />
+                ) : (
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-xs dark:bg-zinc-700">{it.name.charAt(0)}</span>
+                )}
+                <span className="truncate">{it.name}</span>
+              </button>
+            ))}
+          </div>
+          <ErrorNote error={run.error} />
         </div>
-      )}
-      {o.unlinked.length > 0 && (
-        <p className="mt-3 text-xs text-zinc-500">
-          Storie nate prima della Bibbia, ancora da collegare: {o.unlinked.map((s) => s.title).join(", ")}. Aprile e usa «Porta tutto nel progetto».
-        </p>
       )}
     </div>
   );
