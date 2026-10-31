@@ -21,6 +21,7 @@ import {
   addLocationViewImage,
   LocationViewInput,
   orderLocationViews,
+  outdatedOf,
   removeLocationView,
   selectLocationViewImage,
   upsertLocationView,
@@ -97,6 +98,7 @@ stories.get("/:sid", async (c) => {
     productionSpentUsd: await storySpend(story.id, PRODUCTION_JOBS),
     spentUsd: await storySpend(story.id),
     production: productionSummary(story),
+    outdated: outdatedOf(story),
     exports: await listExports(story.id),
   });
 });

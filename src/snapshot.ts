@@ -1,3 +1,4 @@
+import { outdatedOf } from "./deps.js";
 import { jobSummary } from "./jobs.js";
 import { panelsOfPage } from "./layout.js";
 import { mainOutfitFor, outfitImageFor, selectedVersion, usableImage } from "./prompts.js";
@@ -12,6 +13,10 @@ export type Section = "overview" | "pitches" | "cast" | "script" | "production" 
 
 export function storyForModel(story: Story, sections: Section[]): Record<string, unknown> {
   const out: Record<string, unknown> = { id: story.id, title: story.title, phase: story.phase };
+  // immagini rimaste indietro rispetto a stile, personaggi, luoghi o sceneggiatura
+  const outdated = sections.includes("cast") || sections.includes("script") ? outdatedOf(story) : undefined;
+  const why = (item?: { reasons: { text: string }[]; first?: string[] }) =>
+    item ? { reasons: item.reasons.map((r) => r.text), first: item.first } : undefined;
   if (sections.includes("overview")) {
     const pitch = story.pitches.find((p) => p.id === story.selectedPitchId);
     Object.assign(out, {
@@ -71,6 +76,7 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
               main: o.id === mainOutfitFor(c, usableImage(c.sheet)?.id)?.id || undefined,
             }))
         : undefined,
+      outdated: why(outdated?.characters[c.id]),
     }));
     out.locations = story.locations.map((l) => ({
       id: l.id,
@@ -98,6 +104,7 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
           }))
         : undefined,
       templateRef: l.templateRef,
+      outdated: why(outdated?.locations[l.id]),
     }));
   }
   if (sections.includes("script")) {
@@ -127,6 +134,8 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
         selectedVersionId: p.selectedVersionId,
         qa: p.qa,
         error: p.error,
+        outdated: why(outdated?.panels[p.id]),
+        thumbOutdated: why(outdated?.thumbs[p.id]),
       })),
     }));
   }

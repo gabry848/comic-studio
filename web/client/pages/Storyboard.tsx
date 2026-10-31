@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { api, get, storyImage, type Story, type StoryView } from "../api";
+import { api, get, storyImage, type Outdated, type OutdatedItem, type Story, type StoryView } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { Lightbox } from "../components/Lightbox";
 import { PageSheet, PanelScript, PanelSketch, panelLabel, scenesLabel, storyPages, type Panel } from "../components/PageSheet";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
-import { backLinkClass, ChatChips, DrawingEffect, Icon, ICON, Notice, OverlayActions, OverlayButton, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
+import { backLinkClass, ChatChips, DrawingEffect, Icon, ICON, Notice, OutdatedMark, OutdatedNote, OverlayActions, OverlayButton, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
 import { cx, ErrorNote } from "../components/ui";
 
 /**
@@ -75,6 +75,7 @@ export function StoryboardPage() {
           s={s}
           p={selected}
           drawing={isDrawing(selected)}
+          outdated={story.data.outdated.thumbs[selected.id]}
           pending={thumbs.isPending}
           onRedraw={() => thumbs.mutate({ panelIds: [selected.id], onlyMissing: false })}
           error={thumbs.error}
@@ -123,6 +124,7 @@ export function StoryboardPage() {
                 storyId={sid}
                 pg={pg}
                 isDrawing={isDrawing}
+                outdated={story.data.outdated.thumbs}
                 onOpen={open}
                 onRedraw={(p) => thumbs.mutate({ panelIds: [p.id], onlyMissing: false })}
                 busy={thumbs.isPending}
@@ -140,6 +142,7 @@ function PageCard({
   storyId,
   pg,
   isDrawing,
+  outdated,
   onOpen,
   onRedraw,
   busy,
@@ -148,6 +151,7 @@ function PageCard({
   storyId: string;
   pg: ReturnType<typeof storyPages>[number];
   isDrawing: (p: Panel) => boolean;
+  outdated: Outdated["thumbs"];
   onOpen: (id: string) => void;
   onRedraw: (p: Panel) => void;
   busy: boolean;
@@ -195,6 +199,11 @@ function PageCard({
               )}
             </button>
             {isDrawing(p) && <DrawingEffect hasImage={Boolean(p.thumb)} label="Bozza…" />}
+            {p.thumb && !isDrawing(p) && outdated[p.id] && (
+              <span className="absolute top-1.5 left-1.5">
+                <OutdatedMark item={outdated[p.id]} compact />
+              </span>
+            )}
             {p.thumb && !isDrawing(p) && (
               <OverlayActions>
                 <OverlayButton label="Rifai la bozza" disabled={busy} onClick={() => onRedraw(p)}>
@@ -210,7 +219,7 @@ function PageCard({
   );
 }
 
-function PanelDetail({ s, p, drawing, pending, onRedraw, error }: { s: Story; p: Panel; drawing: boolean; pending: boolean; onRedraw: () => void; error: unknown }) {
+function PanelDetail({ s, p, drawing, outdated, pending, onRedraw, error }: { s: Story; p: Panel; drawing: boolean; outdated?: OutdatedItem; pending: boolean; onRedraw: () => void; error: unknown }) {
   const [zoom, setZoom] = useState<{ src: string; label: string }>();
   const page = s.pages.find((pg) => pg.number === p.page);
   const slot = page?.slots[p.id];
@@ -253,6 +262,7 @@ function PanelDetail({ s, p, drawing, pending, onRedraw, error }: { s: Story; p:
           {p.beat && <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">Il senso: {p.beat}</p>}
           {(p.mood || p.lighting) && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">{[p.mood, p.lighting].filter(Boolean).join(" · ")}</p>}
         </div>
+        {!drawing && <OutdatedNote item={outdated} what="La bozza" hint="Resta com'è finché non la rifai: usa «Rifai la bozza» sull'immagine." />}
         <ChatChips items={["Cambia l'inquadratura: ", "Rifai la bozza", "Cambia i dialoghi: ", "Sposta la vignetta "]} />
         <PanelScript s={s} p={p} />
         {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}

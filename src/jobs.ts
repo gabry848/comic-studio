@@ -2,7 +2,8 @@ import { BudgetExceededError } from "./budget.js";
 import { getConfig, type EngineId, type Quality } from "./config.js";
 import { EngineError, getEngine, type ImageEngine } from "./engines/index.js";
 import { loadRef, saveImageVersion } from "./images.js";
-import { generationSize, pageAspect, slotOf } from "./layout.js";
+import { basisOf } from "./deps.js";
+import { generationSize, pageAspect, panelGenerationSize } from "./layout.js";
 import {
   characterSheetPackage,
   coverPackage,
@@ -283,13 +284,14 @@ async function generate(job: Job, engine: ImageEngine, story: Story, pkg: GenPac
 async function runJob(job: Job, engine: ImageEngine): Promise<number> {
   if (job.kind !== "thumb" && job.kind !== "page") await setStatus(job, "generating");
   const story = await loadStory(job.storyId);
-  const meta = (pkgPrompt: string, refs: string[], model: string, cost: number) => ({
+  const meta = (pkgPrompt: string, refs: string[], model: string, cost: number, deps?: Record<string, unknown>) => ({
     engine: engine.id,
     model,
     quality: job.quality,
     costUsd: cost,
     prompt: pkgPrompt,
     refs,
+    basis: basisOf(deps),
   });
 
   switch (job.kind) {
@@ -297,17 +299,15 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
     case "thumb": {
       const panel = story.panels.find((p) => p.id === job.targetId);
       if (!panel) throw new Error(`Vignetta ${job.targetId} non trovata`);
-      const slot = slotOf(story, panel);
-      const aspect = slot ? slot.w / slot.h : 1;
       const isThumb = job.kind === "thumb";
-      const size = generationSize(aspect, isThumb ? 1024 : Number(process.env.COMIC_PANEL_LONG_SIDE ?? 1536));
+      const size = panelGenerationSize(story, panel, isThumb);
       // i thumbnail restano senza testo (bozze economiche); le vignette finali seguono la modalità di lettering
       const letteringMode = isThumb ? "code" : (job.lettering ?? story.preferences.lettering ?? getConfig().lettering);
       const withModelLettering = letteringMode === "model" && panel.balloons.length > 0;
       const pkg = panelPackage(story, panel, { withRefs: !isThumb, lettering: withModelLettering ? "model" : "none", ...size });
       const res = await generate(job, engine, story, pkg, size, 1, isThumb ? "thumb" : "panel");
       const version = await saveImageVersion(story.id, isThumb ? "thumbs" : `panels/${panel.id}`, res.images[0]!, {
-        ...meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd),
+        ...meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd, pkg.deps),
         lettering: withModelLettering ? "model" : "none",
       });
       await updateStory(story.id, (s) => {
@@ -334,7 +334,7 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       const versions: ImageVersion[] = [];
       for (const img of res.images) {
         versions.push(
-          await saveImageVersion(story.id, `characters/${c.id}`, img, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd / res.images.length)),
+          await saveImageVersion(story.id, `characters/${c.id}`, img, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd / res.images.length, pkg.deps)),
         );
       }
       await updateStory(story.id, (s) => {
@@ -357,7 +357,7 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       const versions: ImageVersion[] = [];
       for (const img of res.images) {
         versions.push(
-          await saveImageVersion(story.id, `locations/${l.id}`, img, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd / res.images.length)),
+          await saveImageVersion(story.id, `locations/${l.id}`, img, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd / res.images.length, pkg.deps)),
         );
       }
       await updateStory(story.id, (s) => {

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getConfig } from "./config.js";
+import { stampMissingBasis } from "./deps.js";
 import { Story, type Phase } from "./schemas.js";
 
 /**
@@ -106,6 +107,8 @@ export async function updateStory<T>(
 ): Promise<{ story: Story; result: T }> {
   const out = await withLock(storyId, async () => {
     const story = await loadStory(storyId);
+    // le immagini senza impronta prendono quella di prima della modifica
+    stampMissingBasis(story);
     const result = await fn(story);
     await saveStoryUnlocked(story);
     return { story, result };

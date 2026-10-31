@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { get, type StoryView } from "../api";
+import { get, type OutdatedItem, type StoryView } from "../api";
 import { prefillChat } from "../events";
 import { SectionLayout } from "./Shell";
 import { cx, ErrorNote } from "./ui";
@@ -109,6 +109,7 @@ export const ICON = {
   camera: "M4 8h3l2-3h6l2 3h3v11H4z",
   chevron: "M6 9l6 6 6-6",
   book: "M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13",
+  clock: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7.5V12l3 2",
 };
 
 export function Icon({ d, filled, className = "size-3.5" }: { d: string; filled?: boolean; className?: string }) {
@@ -202,6 +203,51 @@ export function Notice({ title, children }: { title: string; children?: ReactNod
     <section className="mb-8 rounded-2xl bg-accent-soft/60 p-5 dark:bg-orange-950/40">
       <p className="font-medium">{title}</p>
       {children && <div className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{children}</div>}
+    </section>
+  );
+}
+
+/** Perché è da aggiornare, una riga per motivo: è il title delle etichette. */
+function outdatedTitle(item: OutdatedItem): string {
+  return ["Disegnata prima di queste modifiche:", ...item.reasons.map((r) => `• ${r.text}`), ...(item.first ? [`Prima conviene ridisegnare ${item.first.join(", ")}.`] : [])].join("\n");
+}
+
+/** Etichetta ambra sopra un'immagine disegnata prima di modifiche che la riguardano; compact = solo l'icona (vignette piccole). */
+export function OutdatedMark({ item, compact }: { item?: OutdatedItem; compact?: boolean }) {
+  if (!item) return null;
+  return (
+    <span
+      role="img"
+      aria-label={outdatedTitle(item)}
+      title={outdatedTitle(item)}
+      className={cx(
+        "inline-flex items-center gap-1 rounded-full bg-amber-100 font-medium text-amber-800 shadow-sm ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-800",
+        compact ? "size-5 justify-center" : "px-2 py-0.5 text-[11px]",
+      )}
+    >
+      <Icon d={ICON.clock} className="size-3" />
+      {!compact && "Da aggiornare"}
+    </span>
+  );
+}
+
+/** Riquadro ambra nella scheda: che cosa è cambiato dopo il disegno. what = "La model sheet", "La bozza"... */
+export function OutdatedNote({ item, what, hint }: { item?: OutdatedItem; what: string; hint: string }) {
+  if (!item) return null;
+  return (
+    <section className="rounded-xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-900">
+      <p className="flex items-center gap-1.5 font-medium text-amber-900 dark:text-amber-200">
+        <Icon d={ICON.clock} className="size-4" />
+        Da aggiornare
+      </p>
+      <p className="mt-1 text-zinc-700 dark:text-zinc-300">{what} è stata disegnata prima di queste modifiche:</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-zinc-700 dark:text-zinc-300">
+        {item.reasons.map((r) => (
+          <li key={r.key}>{r.text}</li>
+        ))}
+      </ul>
+      {item.first && <p className="mt-2 text-zinc-600 dark:text-zinc-400">Prima conviene ridisegnare {item.first.join(", ")}.</p>}
+      <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{hint}</p>
     </section>
   );
 }

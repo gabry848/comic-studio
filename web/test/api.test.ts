@@ -92,6 +92,23 @@ test("REST: progetto, cast, upload, immagini, libreria", async () => {
   assert.equal(notFound.status, 404);
 });
 
+test("REST: la storia dice quali immagini sono da aggiornare e perché", async () => {
+  // progetto a parte: gli altri test contano le storie del progetto comune
+  const pid = (await api("POST", "/projects", { name: "Impronte", brief: "" })).id;
+  const sid = (await api("POST", `/projects/${pid}/stories`, { request: "impronte" })).id;
+  await api("PATCH", `/stories/${sid}`, { style: { name: "Ligne claire", kind: "cartoon", basePrompt: "clean lines" } });
+  await api("POST", `/stories/${sid}/cast`, { characters: [{ name: "Ivo", description: "Un pescatore", visual: "old fisherman" }] });
+  await api("POST", `/stories/${sid}/design`, { characterIds: ["ivo"], variants: 1 });
+  await core.waitForIdle(sid, 10_000);
+  assert.deepEqual((await api("GET", `/stories/${sid}`)).outdated.characters, {});
+
+  await api("POST", `/stories/${sid}/cast`, { characters: [{ id: "ivo", name: "Ivo", description: "Un vecchio pescatore" }] });
+  assert.deepEqual((await api("GET", `/stories/${sid}`)).outdated.characters, {}, "la descrizione per l'autore non conta");
+  await api("POST", `/stories/${sid}/cast`, { characters: [{ id: "ivo", name: "Ivo", visual: "old fisherman, yellow raincoat" }] });
+  const { outdated } = await api("GET", `/stories/${sid}`);
+  assert.deepEqual(outdated.characters.ivo.reasons.map((r: { text: string }) => r.text), ["Nome, aspetto, vestito o carattere sono cambiati"]);
+});
+
 test("modelli: il faux provider compare nell'elenco", async () => {
   const m = await api("GET", "/chats/models");
   assert.ok(m.providers.some((p: { provider: string }) => p.provider === "faux"));

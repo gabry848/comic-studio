@@ -177,3 +177,55 @@ test("resolveImage trova anche le immagini caricate dall'autore", async () => {
   const fallback = await core.resolveImage(id, { characterId: "eva" });
   assert.equal(fallback.file, up.file, "senza model sheet mostra l'ultima immagine caricata");
 });
+
+test("impronte: una modifica al prompt segnala cosa è da aggiornare, una nota per l'autore no", async () => {
+  const id = await newStory();
+  await core.upsertCast(id, {
+    characters: [{ name: "Lia", description: "Una ragazzina curiosa", visual: "girl, red coat" }],
+    locations: [{ name: "Porto", description: "Il porto del paese", visual: "small harbour" }],
+  });
+  await core.generateDesign(id, { variants: 1 });
+  await core.waitForIdle(id, 10_000);
+  let s = await core.loadStory(id);
+  await core.approveDesign(id, "character", "lia", s.characters[0]!.sheet.candidates[0]!.id);
+  await core.approveDesign(id, "location", "porto", s.locations[0]!.image.candidates[0]!.id);
+  await core.saveScript(id, { pages: [{ panels: [{ description: "Lia on the pier", locationId: "porto", characters: [{ characterId: "lia" }] }] }] });
+  await core.startProduction(id);
+  await core.generateThumbnails(id);
+  await core.waitForIdle(id, 10_000);
+  s = await core.loadStory(id);
+  const panelId = s.panels[0]!.id;
+  assert.ok(s.panels[0]!.versions[0]!.basis?.["c:lia/ref"], "la vignetta ricorda la model sheet usata");
+  assert.deepEqual(core.outdatedOf(s), { characters: {}, locations: {}, panels: {}, thumbs: {} });
+
+  // la descrizione per l'autore non entra nei prompt
+  await core.upsertCast(id, { characters: [{ id: "lia", name: "Lia", description: "Ora è più grande" }] });
+  assert.deepEqual(core.outdatedOf(await core.loadStory(id)), { characters: {}, locations: {}, panels: {}, thumbs: {} });
+
+  await core.upsertCast(id, { characters: [{ id: "lia", name: "Lia", visual: "girl, green coat" }] });
+  let out = core.outdatedOf(await core.loadStory(id));
+  assert.deepEqual(out.characters.lia?.reasons.map((r) => r.key), ["char"]);
+  assert.deepEqual(out.panels[panelId]?.reasons.map((r) => r.text), ["Lia: nome, aspetto o vestito sono cambiati"]);
+  assert.deepEqual(out.panels[panelId]?.first, ["la model sheet di Lia"]);
+  assert.ok(out.thumbs[panelId], "anche la bozza");
+  assert.deepEqual(out.locations, {});
+
+  await core.patchStory(id, { style: { ...style, palette: "muted pastels" } });
+  out = core.outdatedOf(await core.loadStory(id));
+  assert.equal(out.locations.porto?.reasons[0]?.text, "Lo stile grafico è cambiato");
+});
+
+test("impronte: le immagini nate prima prendono lo stato di prima della modifica", async () => {
+  const id = await newStory();
+  await core.upsertCast(id, { characters: [{ name: "Ugo", visual: "old man" }] });
+  await core.generateDesign(id, { variants: 1 });
+  await core.waitForIdle(id, 10_000);
+  // come una storia di prima delle impronte
+  await core.updateStory(id, (s) => {
+    for (const v of s.characters[0]!.sheet.candidates) delete v.basis;
+  });
+  assert.equal((await core.loadStory(id)).characters[0]!.sheet.candidates[0]!.basis, undefined);
+  assert.deepEqual(core.outdatedOf(await core.loadStory(id)).characters, {}, "senza impronta non si sa: niente avvisi");
+  await core.upsertCast(id, { characters: [{ id: "ugo", name: "Ugo", visual: "old man, beard" }] });
+  assert.ok(core.outdatedOf(await core.loadStory(id)).characters.ugo, "la prima modifica dopo si vede");
+});

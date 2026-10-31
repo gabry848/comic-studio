@@ -1,8 +1,9 @@
+import type { Outdated, OutdatedItem } from "../../src/deps";
 import type { Character, ImageVersion, Location, NarrativeStyle, Story, Style } from "../../src/schemas";
 
 /** Chiamate al servizio web e tipi condivisi con il core. */
 
-export type { Character, ImageVersion, Location, NarrativeStyle, Story, Style };
+export type { Character, ImageVersion, Location, NarrativeStyle, Outdated, OutdatedItem, Story, Style };
 
 export async function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${url}`, {
@@ -80,6 +81,8 @@ export interface StoryView {
   productionSpentUsd: number;
   /** Spesa registrata di tutta la storia: personaggi, luoghi, copertine, bozze e vignette */
   spentUsd: number;
+  /** Immagini in uso disegnate prima di modifiche a stile, personaggi, ambienti o sceneggiatura */
+  outdated: Outdated;
   exports?: { file: string; bytes: number; at: string }[];
 }
 

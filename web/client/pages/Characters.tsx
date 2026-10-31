@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, coverOf, get, storyImage, type Character, type StoryView } from "../api";
+import { api, coverOf, get, storyImage, type Character, type OutdatedItem, type StoryView } from "../api";
 
 type Outfit = Character["outfits"][number];
 
@@ -12,7 +12,7 @@ import { Lightbox } from "../components/Lightbox";
 import { StoryImage } from "../components/StoryImage";
 import { LibraryPicker } from "../components/LibraryPicker";
 import { PresetPicker } from "../components/StylePresets";
-import { busy, DrawingEffect, Icon, ICON, MenuItem, OverlayButton, SmallButton } from "../components/section";
+import { busy, DrawingEffect, Icon, ICON, MenuItem, OutdatedMark, OutdatedNote, OverlayButton, SmallButton } from "../components/section";
 import { askConfirm } from "../components/ConfirmDialog";
 import { cx, ErrorNote } from "../components/ui";
 import { prefillChat } from "../events";
@@ -38,6 +38,7 @@ export function Characters() {
       q.state.data?.story.characters.some((c) => drawing(c) || c.outfits.some((o) => busy(o.image.status))) ? 5000 : false,
   });
   const s = story.data?.story;
+  const outdated = story.data?.outdated.characters;
   const selected = s?.characters.find((c) => c.id === cid);
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -71,7 +72,7 @@ export function Characters() {
         }
         chat={chat}
       >
-        <CharacterView storyId={sid} c={selected} onChanged={refresh} />
+        <CharacterView storyId={sid} c={selected} outdated={outdated?.[selected.id]} onChanged={refresh} />
       </SectionLayout>
     );
   }
@@ -103,7 +104,7 @@ export function Characters() {
       {libraryOpen && <LibraryPicker kind="character" storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
         {s.characters.map((c) => (
-          <CharacterCard key={c.id} storyId={sid} c={c} to={`/p/${pid}/s/${sid}/characters/${c.id}`} />
+          <CharacterCard key={c.id} storyId={sid} c={c} outdated={outdated?.[c.id]} to={`/p/${pid}/s/${sid}/characters/${c.id}`} />
         ))}
         <ProjectAddCard
           sid={sid}
@@ -118,7 +119,7 @@ export function Characters() {
 }
 
 /** Figura del personaggio: ritagliata dalla model sheet, oppure la sua immagine caricata. */
-function Portrait({ storyId, c, max = 700, className }: { storyId: string; c: Character; max?: number; className?: string }) {
+function Portrait({ storyId, c, outdated, max = 700, className }: { storyId: string; c: Character; outdated?: OutdatedItem; max?: number; className?: string }) {
   const sheet = coverOf(c.sheet);
   const cover = sheet ?? c.uploads.at(-1);
   const isSheet = Boolean(sheet && sheet.engine !== "upload");
@@ -137,6 +138,11 @@ function Portrait({ storyId, c, max = 700, className }: { storyId: string; c: Ch
         <div className={cx("flex size-full items-center justify-center font-display text-6xl text-zinc-300 dark:text-zinc-600", drawing(c) && "animate-pulse")}>{c.name.charAt(0)}</div>
       )}
       {drawing(c) && <DrawingEffect hasImage={Boolean(cover)} />}
+      {!drawing(c) && outdated && (
+        <span className="absolute top-2 left-2">
+          <OutdatedMark item={outdated} />
+        </span>
+      )}
       {c.sheet.status === "failed" && (
         <div className="absolute inset-x-2 bottom-2 rounded-lg bg-red-50/95 px-2 py-1 text-xs text-red-700 dark:bg-red-950/95 dark:text-red-300">Immagine non riuscita: chiedi alla chat di riprovare.</div>
       )}
@@ -144,17 +150,17 @@ function Portrait({ storyId, c, max = 700, className }: { storyId: string; c: Ch
   );
 }
 
-function CharacterCard({ storyId, c, to }: { storyId: string; c: Character; to: string }) {
+function CharacterCard({ storyId, c, outdated, to }: { storyId: string; c: Character; outdated?: OutdatedItem; to: string }) {
   return (
     <Link to={to} className="group block">
-      <Portrait storyId={storyId} c={c} max={600} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800" />
+      <Portrait storyId={storyId} c={c} outdated={outdated} max={600} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800" />
       <p className="mt-2 font-medium">{c.name}</p>
       <p className="text-xs text-zinc-500">{ROLE_LABEL[c.role]}</p>
     </Link>
   );
 }
 
-function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Character; onChanged: () => void }) {
+function CharacterView({ storyId, c, outdated, onChanged }: { storyId: string; c: Character; outdated?: OutdatedItem; onChanged: () => void }) {
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged });
   const fileRef = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState(false);
@@ -185,7 +191,7 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
   return (
     <div className="space-y-10">
     <div className="grid gap-8 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)_auto]">
-      <Portrait storyId={storyId} c={c} max={1000} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 dark:ring-zinc-800" />
+      <Portrait storyId={storyId} c={c} outdated={outdated} max={1000} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 dark:ring-zinc-800" />
 
       <aside className="space-y-5 text-sm">
         <div className="space-y-2">
@@ -199,6 +205,8 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
           )}
           {c.personality && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">{c.personality}</p>}
         </div>
+
+        {!drawing(c) && <OutdatedNote item={outdated} what="La model sheet" hint="Resta com'è finché non la ridisegni: chiedi alla chat una nuova versione e poi sceglila." />}
 
         <div className="flex flex-wrap gap-2">
           {["Cambia l'aspetto: ", "Fammi altre 3 versioni", "Rendilo più espressivo"].map((s) => (

@@ -11,6 +11,7 @@ export * from "./jobs.js";
 export * from "./budget.js";
 export * from "./layout.js";
 export * from "./snapshot.js";
+export { outdatedOf, type Outdated, type OutdatedItem, type OutdatedReason } from "./deps.js";
 export { getConfig, loadEnvFiles, PROJECT_ROOT, type Config, type EngineId, type Quality } from "./config.js";
 export { ENGINE_IDS, getEngine } from "./engines/index.js";
 export { cachedPreview, figureFile, imageForModel, previewDataUrl, previewFile, saveImageVersion, SHEET_VIEWS, sheetViewFile, type SheetView } from "./images.js";

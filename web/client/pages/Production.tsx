@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { api, storyImage, type Story, type StoryView } from "../api";
+import { api, storyImage, type OutdatedItem, type Story, type StoryView } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { Lightbox } from "../components/Lightbox";
 import { finalImage, PageSheet, PanelScript, PanelSketch, PanelStatus, panelLabel, storyPages, type Panel } from "../components/PageSheet";
@@ -16,6 +16,8 @@ import {
   Icon,
   ICON,
   Notice,
+  OutdatedMark,
+  OutdatedNote,
   OverlayActions,
   OverlayButton,
   PrimaryButton,
@@ -84,6 +86,7 @@ export function ProductionPage() {
         <PanelDetail
           s={s}
           p={selected}
+          outdated={story.data.outdated.panels[selected.id]}
           pending={run.isPending}
           error={run.error}
           onApprove={() => approve(selected)}
@@ -162,7 +165,7 @@ export function ProductionPage() {
                 page={pg.page}
                 panels={pg.panels}
                 cover={sheet && <StoryImage storyId={sid} file={sheet.file} max={1000} alt={`Tavola ${pg.number}`} className="size-full object-cover" />}
-                renderPanel={(p) => <PanelTile storyId={sid} p={p} pending={run.isPending} onOpen={() => open(p.id)} onApprove={() => approve(p)} onRegenerate={() => regenerate(p)} />}
+                renderPanel={(p) => <PanelTile storyId={sid} p={p} outdated={story.data.outdated.panels[p.id]} pending={run.isPending} onOpen={() => open(p.id)} onApprove={() => approve(p)} onRegenerate={() => regenerate(p)} />}
               />
             </section>
           );
@@ -205,7 +208,23 @@ function Progress({ s, costUsd, active, queued }: { s: Story; costUsd: number; a
   );
 }
 
-function PanelTile({ storyId, p, pending, onOpen, onApprove, onRegenerate }: { storyId: string; p: Panel; pending: boolean; onOpen: () => void; onApprove: () => void; onRegenerate: () => void }) {
+function PanelTile({
+  storyId,
+  p,
+  outdated,
+  pending,
+  onOpen,
+  onApprove,
+  onRegenerate,
+}: {
+  storyId: string;
+  p: Panel;
+  outdated?: OutdatedItem;
+  pending: boolean;
+  onOpen: () => void;
+  onApprove: () => void;
+  onRegenerate: () => void;
+}) {
   const img = finalImage(p);
   const shown = img ?? p.thumb;
   const drawing = drawingPanel(p);
@@ -220,8 +239,11 @@ function PanelTile({ storyId, p, pending, onOpen, onApprove, onRegenerate }: { s
       </button>
       {drawing && <DrawingEffect hasImage={Boolean(shown)} label={p.status === "queued" ? "In coda" : "Disegno…"} />}
       {!drawing && (
-        <span className="pointer-events-none absolute top-1.5 left-1.5">
-          <PanelStatus status={p.status} />
+        <span className="absolute top-1.5 left-1.5 flex items-center gap-1">
+          <span className="pointer-events-none">
+            <PanelStatus status={p.status} />
+          </span>
+          {img && <OutdatedMark item={outdated} compact />}
         </span>
       )}
       {p.status === "failed" && p.error && (
@@ -248,6 +270,7 @@ function PanelTile({ storyId, p, pending, onOpen, onApprove, onRegenerate }: { s
 function PanelDetail({
   s,
   p,
+  outdated,
   pending,
   error,
   onApprove,
@@ -256,6 +279,7 @@ function PanelDetail({
 }: {
   s: Story;
   p: Panel;
+  outdated?: OutdatedItem;
   pending: boolean;
   error: unknown;
   onApprove: () => void;
@@ -296,6 +320,7 @@ function PanelDetail({
         </div>
 
         {p.status === "failed" && p.error && <p className="rounded-lg bg-red-50 px-3 py-2 text-red-700 dark:bg-red-950 dark:text-red-300">Non riuscita: {p.error}</p>}
+        {img && !drawing && <OutdatedNote item={outdated} what="La vignetta" hint="Resta com'è finché non la rigeneri: «Rigenera» ne disegna una nuova versione e quella attuale resta tra le versioni." />}
         {p.qa && (
           <div className={cx("rounded-xl px-4 py-3", p.qa.ok ? "bg-emerald-50 dark:bg-emerald-950/50" : "bg-accent-soft dark:bg-orange-950")}>
             <p className="text-xs tracking-wide text-zinc-500 uppercase">

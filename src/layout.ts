@@ -361,6 +361,12 @@ export function generationSize(aspect: number, longSide = 1536): { width: number
   return { width, height };
 }
 
+/** Dimensioni con cui si disegna una vignetta: le bozze più piccole, le finali con il lato lungo configurato. */
+export function panelGenerationSize(story: Story, panel: Panel, thumb = false): { width: number; height: number } {
+  const slot = slotOf(story, panel);
+  return generationSize(slot ? slot.w / slot.h : 1, thumb ? 1024 : Number(process.env.COMIC_PANEL_LONG_SIDE ?? 1536));
+}
+
 export function pageAspect(story: Story): number {
   return story.pageFormat.width / story.pageFormat.height;
 }

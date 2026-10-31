@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, coverOf, storyImage, type Location, type Story } from "../api";
+import { api, coverOf, storyImage, type Location, type OutdatedItem, type Story } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { LibraryPicker } from "../components/LibraryPicker";
 import { Lightbox } from "../components/Lightbox";
@@ -16,6 +16,8 @@ import {
   Icon,
   ICON,
   MenuItem,
+  OutdatedMark,
+  OutdatedNote,
   OverlayActions,
   OverlayButton,
   SectionHeading,
@@ -47,6 +49,7 @@ export function Locations() {
   const qc = useQueryClient();
   const story = useStory(sid, (v) => v.story.locations.some(drawingAny));
   const s = story.data?.story;
+  const outdated = story.data?.outdated.locations;
   const selected = s?.locations.find((l) => l.id === lid);
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -70,7 +73,7 @@ export function Locations() {
         }
         chat={chat}
       >
-        <LocationView storyId={sid} story={s} l={selected} onChanged={refresh} />
+        <LocationView storyId={sid} story={s} l={selected} outdated={outdated?.[selected.id]} onChanged={refresh} />
       </SectionLayout>
     );
   }
@@ -90,7 +93,7 @@ export function Locations() {
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {s.locations.map((l) => (
           <Link key={l.id} to={`${list}/${l.id}`} className="group block">
-            <Scene storyId={sid} l={l} max={800} className="aspect-[3/2] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800" />
+            <Scene storyId={sid} l={l} outdated={outdated?.[l.id]} max={800} className="aspect-[3/2] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800" />
             <p className="mt-2 font-medium">{l.name}</p>
             <p className="line-clamp-1 text-xs text-zinc-500">
               {scenesLabel(usedIn(s, l.id).length)}
@@ -115,7 +118,7 @@ const scenesLabel = (n: number) => (n === 0 ? "non ancora usato nelle vignette" 
 const viewsLabel = (n: number) => (n === 1 ? "1 vista" : `${n} viste`);
 
 /** Immagine del luogo: quella scelta, o l'ultima caricata dall'autore. */
-function Scene({ storyId, l, max = 900, className }: { storyId: string; l: Location; max?: number; className?: string }) {
+function Scene({ storyId, l, outdated, max = 900, className }: { storyId: string; l: Location; outdated?: OutdatedItem; max?: number; className?: string }) {
   const img = coverOf(l.image) ?? l.uploads.at(-1);
   return (
     <div className={cx("relative overflow-hidden bg-zinc-100 dark:bg-zinc-800", className)}>
@@ -125,6 +128,11 @@ function Scene({ storyId, l, max = 900, className }: { storyId: string; l: Locat
         <div className={cx("flex size-full items-center justify-center font-display text-6xl text-zinc-300 dark:text-zinc-600", drawing(l) && "animate-pulse")}>{l.name.charAt(0)}</div>
       )}
       {drawing(l) && <DrawingEffect hasImage={Boolean(img)} />}
+      {!drawing(l) && outdated && (
+        <span className="absolute top-2 left-2">
+          <OutdatedMark item={outdated} />
+        </span>
+      )}
       {l.image.status === "failed" && (
         <div className="absolute inset-x-2 bottom-2 rounded-lg bg-red-50/95 px-2 py-1 text-xs text-red-700 dark:bg-red-950/95 dark:text-red-300">Immagine non riuscita: chiedi alla chat di riprovare.</div>
       )}
@@ -132,7 +140,7 @@ function Scene({ storyId, l, max = 900, className }: { storyId: string; l: Locat
   );
 }
 
-function LocationView({ storyId, story, l, onChanged }: { storyId: string; story: Story; l: Location; onChanged: () => void }) {
+function LocationView({ storyId, story, l, outdated, onChanged }: { storyId: string; story: Story; l: Location; outdated?: OutdatedItem; onChanged: () => void }) {
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged });
   const fileRef = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState(false);
@@ -159,7 +167,7 @@ function LocationView({ storyId, story, l, onChanged }: { storyId: string; story
           onClick={() => img && setZoom({ src: storyImage(storyId, img.file, 2048), label: l.name })}
           className="block self-start overflow-hidden rounded-2xl ring-1 ring-zinc-200 transition enabled:hover:ring-2 enabled:hover:ring-accent dark:ring-zinc-800"
         >
-          <Scene storyId={storyId} l={l} max={1600} className="aspect-[3/2]" />
+          <Scene storyId={storyId} l={l} outdated={outdated} max={1600} className="aspect-[3/2]" />
         </button>
 
         <aside className="space-y-5 text-sm">
@@ -171,6 +179,8 @@ function LocationView({ storyId, story, l, onChanged }: { storyId: string; story
               <AskChat prompt={`Scrivi la descrizione di ${l.name}`}>Ancora nessuna descrizione: chiedila alla chat.</AskChat>
             )}
           </div>
+
+          {!drawing(l) && <OutdatedNote item={outdated} what="L'immagine dell'ambiente" hint="Resta com'è finché non la ridisegni: chiedi alla chat una nuova versione e poi sceglila." />}
 
           <ChatChips items={["Cambia l'atmosfera: ", "Fammi altre 2 versioni", "Di notte, con la pioggia", "Più dettagli nell'architettura"]} />
 

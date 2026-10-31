@@ -53,6 +53,10 @@ export const ImageVersion = z.object({
     .optional()
     .describe("'model' = nuvolette e testo già disegnati nell'immagine dal modello"),
   basedOn: z.string().optional().describe("Versione della model sheet da cui è stata disegnata (vestiti)"),
+  basis: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe("Impronta di ciò da cui è stata disegnata (dipendenza → hash): dice se stile, personaggi, luoghi o sceneggiatura sono cambiati dopo"),
   createdAt: z.string(),
 });
 export type ImageVersion = z.infer<typeof ImageVersion>;

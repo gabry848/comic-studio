@@ -15,6 +15,11 @@ export interface RefSpec {
 export interface GenPackage {
   prompt: string;
   refs: RefSpec[];
+  /**
+   * Da cosa dipende l'immagine (chiave → valore): solo ciò che entra nel prompt
+   * o nei riferimenti, così una nota per l'autore non la fa invecchiare. Vedi deps.ts.
+   */
+  deps?: Record<string, unknown>;
 }
 
 /** Recitazione credibile: il modello tende al sorriso generico e alle smorfie. */
@@ -57,6 +62,12 @@ export function selectedVersion(panel: Panel): ImageVersion | undefined {
   return panel.versions.find((v) => v.id === panel.selectedVersionId) ?? panel.versions.at(-1);
 }
 
+/** La parte dello stile grafico che finisce nei prompt (vedi styleBlock). */
+function styleDep(story: Story) {
+  const s = story.style;
+  return s ? { basePrompt: s.basePrompt, palette: s.palette, avoid: s.avoid } : undefined;
+}
+
 function styleBlock(story: Story): string {
   const s = story.style;
   if (!s) return "STYLE: expressive modern comic book art, clean inks, flat colors.";
@@ -69,8 +80,12 @@ function styleBlock(story: Story): string {
     .join(" ");
 }
 
+function clothesOf(c: Character, outfit?: Outfit): string {
+  return outfit ? outfit.visual || outfit.description || outfit.name : c.outfit;
+}
+
 function charLine(c: Character, outfit?: Outfit): string {
-  const clothes = outfit ? outfit.visual || outfit.description || outfit.name : c.outfit;
+  const clothes = clothesOf(c, outfit);
   return `${c.name}: ${c.visual}${clothes ? ` Outfit: ${clothes}.` : ""}`;
 }
 
@@ -117,6 +132,23 @@ export function panelPackage(
   const scene = sceneOf(story, panel);
   const location: Location | undefined = story.locations.find((l) => l.id === (panel.locationId ?? scene?.locationId));
   const castLines: string[] = [];
+  // la vignetta precedente (continuità) non conta: ridisegnarne una farebbe invecchiare tutte quelle dopo
+  const deps: Record<string, unknown> = {
+    style: styleDep(story),
+    format: aspectWord(opts.width, opts.height),
+    panel: {
+      shot: panel.shot,
+      description: panel.description,
+      beat: panel.beat,
+      characters: panel.characters,
+      lighting: panel.lighting,
+      mood: panel.mood,
+      extraPrompt: panel.extraPrompt,
+      freeSpace: modelLettering ? undefined : panel.freeSpace,
+    },
+    balloons: modelLettering ? panel.balloons : undefined,
+  };
+  if (scene) deps[`s:${scene.id}`] = { time: scene.time, weather: scene.weather, notes: scene.notes };
 
   // da sinistra a destra: chi parla per primo sta a sinistra, e le nuvolette seguono
   const rank = { left: 0, foreground: 1, center: 2, right: 3, background: 4 } as const;
@@ -131,9 +163,11 @@ export function panelPackage(
     const outfit = chosen ?? (main && !main.baseOf ? main : undefined);
     const outfitImg = outfit ? (outfitImageFor(outfit, sheetId) ?? usableImage(outfit.image)) : undefined;
     const img = outfitImg ?? usableImage(c.sheet);
+    deps[`c:${c.id}`] = { name: c.name, visual: c.visual, clothes: clothesOf(c, outfit) };
     let refTag = "";
     if (opts.withRefs && c.role !== "extra" && img && refs.length < maxRefs) {
       refs.push({ label: outfitImg ? `${c.name} in "${outfit!.name}"` : `model sheet of ${c.name}`, file: img.file });
+      deps[`c:${c.id}/ref`] = img.file;
       refTag = ` (see reference image ${refs.length})`;
       refNotes.push(
         outfitImg
@@ -151,6 +185,7 @@ export function panelPackage(
     castLines.push(`- ${charLine(c, outfit)}${refTag}. In this panel → ${bits || "as described in the scene"}.`);
   }
 
+  const locationRefsFrom = refs.length;
   if (opts.withRefs && location) {
     // la vista scelta per la vignetta viene prima; le altre, se c'è posto, spiegano com'è fatto lo spazio
     const chosen = location.views.find((v) => v.id === panel.locationViewId);
@@ -179,6 +214,10 @@ export function panelPackage(
       refs.push({ label: `location ${location.name}, ${v.name}`, file: img.file });
       refNotes.push(`- Reference image ${refs.length} shows the same location from another viewpoint ("${v.name}"): use it only to understand the layout of the space.`);
     }
+  }
+  if (location) {
+    deps[`l:${location.id}`] = { name: location.name, visual: location.visual };
+    if (refs.length > locationRefsFrom) deps[`l:${location.id}/ref`] = refs.slice(locationRefsFrom).map((r) => r.file);
   }
 
   if (opts.withRefs && panel.continuity && refs.length < maxRefs) {
@@ -219,7 +258,7 @@ export function panelPackage(
       ? "RULES: no other text besides the lettering above, no signatures, no watermarks, no panel border. Keep every character identical to their reference."
       : `RULES: ${NO_TEXT_RULE} Keep every character identical to their reference.`,
   ];
-  return { prompt: lines.filter(Boolean).join("\n"), refs };
+  return { prompt: lines.filter(Boolean).join("\n"), refs, deps };
 }
 
 const ANCHOR_WORDS: Record<string, string> = {
@@ -321,21 +360,23 @@ function identityLine(c: Character, refs: RefSpec[]): string {
  */
 export function characterSheetPackage(story: Story, c: Character, opts: { keepIdentity?: boolean } = {}): GenPackage {
   const base = characterSheetPrompt(story, c);
+  // la sheet attuale passata con keepIdentity è solo il punto di partenza: non è una dipendenza
+  const deps = { style: styleDep(story), char: { name: c.name, visual: c.visual, outfit: c.outfit, personality: c.personality }, uploads: c.uploads.map((u) => u.file) };
   if (opts.keepIdentity && usableImage(c.sheet)) {
     const refs = identityRefs(c);
     const [first, ...rest] = base.split("\n");
     const identity = `${identityLine(c, refs)} Change ONLY what the written notes describe differently from reference image 1 (for example the outfit).`;
-    return { prompt: [first, identity, ...rest].join("\n"), refs };
+    return { prompt: [first, identity, ...rest].join("\n"), refs, deps };
   }
   const refs = uploadRefs(c.uploads, `author reference of ${c.name}`);
-  if (!refs.length) return { prompt: base, refs };
+  if (!refs.length) return { prompt: base, refs, deps };
   const [first, ...rest] = base.split("\n");
   const identity = [
     `IDENTITY: ${c.name} is the person shown in ${refWords(refs.length)} (photos or drawings provided by the author).`,
     "Reproduce faithfully: face shape, eyes, nose, mouth, eyebrows, skin tone, freckles or marks, apparent age, hair colour, length and texture, body type.",
     "Translate them into the STYLE below without changing who they are. The references always win over the written notes: use the notes only for what the references do not show (outfit, accessories, attitude).",
   ].join("\n");
-  return { prompt: [first, identity, ...rest.map((l) => l.replace(/^APPEARANCE:/, "WRITTEN NOTES (secondary to the references):"))].join("\n"), refs };
+  return { prompt: [first, identity, ...rest.map((l) => l.replace(/^APPEARANCE:/, "WRITTEN NOTES (secondary to the references):"))].join("\n"), refs, deps };
 }
 
 /** Scheda di un vestito del guardaroba: la stessa persona, solo con abiti diversi. */
@@ -364,9 +405,10 @@ export function outfitPackage(story: Story, c: Character, o: Outfit, sheet = usa
 export function locationPackage(story: Story, l: Location): GenPackage {
   const refs = uploadRefs(l.uploads, `author reference of ${l.name}`);
   const base = locationPrompt(story, l);
-  if (!refs.length) return { prompt: base, refs };
+  const deps = { style: styleDep(story), loc: { name: l.name, visual: l.visual }, uploads: l.uploads.map((u) => u.file) };
+  if (!refs.length) return { prompt: base, refs, deps };
   const line = `REFERENCES: ${refWords(refs.length)} show this place as provided by the author: keep its layout, architecture, landmarks and colours, redrawn in the STYLE below. The references win over the written description.`;
-  return { prompt: [base, line].join("\n"), refs };
+  return { prompt: [base, line].join("\n"), refs, deps };
 }
 
 /**
