@@ -100,7 +100,7 @@ export function ProjectHome() {
               drawing={s.coverStatus === "queued" || s.coverStatus === "generating"}
               title={s.title}
               badge={PHASE[s.phase] ?? s.phase}
-              className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800"
+              className="aspect-[2/3] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800"
             />
             <p className="mt-2 font-medium">{s.title}</p>
             <p className="text-xs text-zinc-500">

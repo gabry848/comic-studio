@@ -195,7 +195,7 @@ function CoverBlock({ storyId, story, onChanged }: { storyId: string; story: Sto
         className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-zinc-100 ring-1 ring-zinc-200 transition enabled:hover:ring-2 enabled:hover:ring-accent dark:bg-zinc-800 dark:ring-zinc-800"
       >
         {cover ? (
-          <StoryImage storyId={storyId} file={cover.file} max={1000} alt={`Copertina di ${story.title}`} className={cx("size-full object-cover", drawing && "opacity-40 blur-[1px]")} />
+          <StoryImage storyId={storyId} file={cover.file} max={1000} alt={`Copertina di ${story.title}`} className={cx("size-full object-contain", drawing && "opacity-40 blur-[1px]")} />
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-2 bg-accent-soft bg-[radial-gradient(color-mix(in_oklch,var(--color-accent)_35%,transparent)_1.2px,transparent_1.7px)] bg-[size:10px_10px] px-6 text-center dark:bg-orange-950">
             <span className="font-display text-6xl text-accent drop-shadow-[3px_3px_0_var(--color-ink)]">{story.title.trim().charAt(0).toUpperCase() || "?"}</span>
@@ -243,7 +243,7 @@ function CoverBlock({ storyId, story, onChanged }: { storyId: string; story: Sto
                   onClick={() => v.id !== cover?.id && run.mutate(() => api("POST", `/stories/${storyId}/cover/${v.id}/approve`, {}))}
                   className={cx("relative w-20 shrink-0 overflow-hidden rounded-xl ring-2 transition", v.id === cover?.id ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
                 >
-                  <StoryImage storyId={storyId} file={v.file} max={300} alt="" className="aspect-[2/3] w-full object-cover" />
+                  <StoryImage storyId={storyId} file={v.file} max={300} alt="" className="aspect-[2/3] w-full bg-ink object-contain" />
                   {v.engine === "upload" && (
                     <span title="Immagine caricata" className="absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full bg-black/60 text-white">
                       <Icon d={ICON.camera} className="size-3" />
@@ -325,7 +325,7 @@ function PageReader({ storyId, leaves, rtl }: { storyId: string; leaves: Leaf[];
             onClick={() => setIndex(n)}
             className={cx("w-16 shrink-0 overflow-hidden rounded-lg ring-2 transition", n === i ? "ring-accent" : "ring-transparent opacity-70 hover:opacity-100 hover:ring-zinc-300")}
           >
-            <StoryImage storyId={storyId} file={l.file} max={200} alt="" className="aspect-[2/3] w-full object-cover" />
+            <StoryImage storyId={storyId} file={l.file} max={200} alt="" className="aspect-[2/3] w-full bg-ink object-contain" />
           </button>
         ))}
       </div>

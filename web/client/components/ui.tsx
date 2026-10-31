@@ -106,7 +106,7 @@ export function AddCard({ label, onClick, disabled, className }: { label: string
       onClick={onClick}
       disabled={disabled}
       className={cx(
-        "flex aspect-[4/5] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 text-sm text-zinc-500 transition hover:border-accent hover:text-accent disabled:opacity-50 dark:border-zinc-700",
+        "flex aspect-[2/3] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 text-sm text-zinc-500 transition hover:border-accent hover:text-accent disabled:opacity-50 dark:border-zinc-700",
         className,
       )}
     >

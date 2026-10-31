@@ -100,7 +100,7 @@ export function PlotPage() {
               onClick={() => setZoom({ src: storyImage(sid, cover.file, 2048), label: `${s.title} · copertina` })}
               className="block w-full overflow-hidden rounded-2xl ring-1 ring-zinc-200 transition hover:ring-2 hover:ring-accent dark:ring-zinc-800"
             >
-              <StoryImage storyId={sid} file={cover.file} max={900} alt={`Copertina di ${s.title}`} className="aspect-[2/3] w-full object-cover" />
+              <StoryImage storyId={sid} file={cover.file} max={900} alt={`Copertina di ${s.title}`} className="aspect-[2/3] w-full bg-ink object-contain" />
             </button>
             {covers.length > 1 && (
               <div className="-m-1 flex gap-2 overflow-x-auto p-1">
@@ -113,7 +113,7 @@ export function PlotPage() {
                     onClick={() => v.id !== s.cover.approvedId && run.mutate(() => api("POST", `/stories/${sid}/cover/${v.id}/approve`))}
                     className={cx("w-14 shrink-0 overflow-hidden rounded-lg ring-2 transition", v.id === s.cover.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
                   >
-                    <StoryImage storyId={sid} file={v.file} max={200} alt="" className="aspect-[2/3] w-full object-cover" />
+                    <StoryImage storyId={sid} file={v.file} max={200} alt="" className="aspect-[2/3] w-full bg-ink object-contain" />
                   </button>
                 ))}
               </div>
