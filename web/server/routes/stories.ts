@@ -58,6 +58,7 @@ import {
   z,
 } from "../core.js";
 import { body, HttpError } from "../http.js";
+import { applyStylePreset } from "../presets.js";
 
 /** Rotte REST di una storia: lettura, modifiche manuali, generazioni, export. */
 
@@ -180,6 +181,13 @@ stories.post("/:sid/cast/character/:id/outfits/:oid/default", async (c) => {
 });
 
 // --- stile grafico e narrativo
+
+stories.post("/:sid/style/preset", async (c) => {
+  const { presetId, notes } = await body(c, z.object({ presetId: z.string(), notes: z.string().optional() }));
+  const style = await applyStylePreset(c.req.param("sid"), presetId, notes);
+  changed(c.req.param("sid"));
+  return c.json(style);
+});
 
 stories.post("/:sid/style/samples", async (c) => {
   const opts = await body(c, z.object({ subject: z.string().optional(), n: z.number().int().min(1).max(4).optional(), ...ImageOpts }));

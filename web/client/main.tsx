@@ -6,6 +6,7 @@ import "./app.css";
 import { Shell } from "./components/Shell";
 import { Characters } from "./pages/Characters";
 import { Placeholder } from "./pages/Placeholder";
+import { StylePage } from "./pages/Style";
 import { ProjectHome } from "./pages/ProjectHome";
 import { Projects } from "./pages/Projects";
 
@@ -20,6 +21,7 @@ const router = createBrowserRouter([
       { path: "/p/:pid/s/:sid", element: <Navigate to="characters" replace /> },
       { path: "/p/:pid/s/:sid/characters", element: <Characters /> },
       { path: "/p/:pid/s/:sid/characters/:cid", element: <Characters /> },
+      { path: "/p/:pid/s/:sid/style", element: <StylePage /> },
       { path: "/p/:pid/s/:sid/:section", element: <Placeholder /> },
       { path: "/library", element: <Placeholder /> },
       { path: "/import", element: <Placeholder /> },

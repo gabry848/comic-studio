@@ -170,16 +170,57 @@ test("guardaroba: vestiti con la stessa identità e vestito principale", async (
   assert.equal(ada.sheet.approvedId, redrawn.id, "la nuova model sheet è approvata");
   assert.ok(redrawn.refs[0]!.endsWith(`${sheet}.png`), "ridisegnata partendo dalla sheet precedente");
   assert.match(redrawn.prompt, /Change ONLY what the written notes describe differently/);
+  const divisa = ada.outfits[0]!.image;
+  assert.equal(divisa.candidates.length, 2, "nuova versione: il vestito per tutte le versioni si ridisegna da solo");
+  assert.equal(divisa.candidates[1]!.basedOn, redrawn.id);
 
   await core.saveScript(s.id, { pages: [{ panels: [{ description: "Ada in divisa", characters: [{ characterId: "ada", outfitId: "divisa" }] }] }] });
   const st = await core.loadStory(s.id);
   const { panelPackage } = await import("../src/prompts.js");
   const pkg = panelPackage(st, st.panels[0]!, { withRefs: true, width: 1024, height: 1024 });
-  assert.equal(pkg.refs[0]!.file, outfitImg.candidates[0]!.file, "la vignetta usa l'immagine del vestito");
+  assert.equal(pkg.refs[0]!.file, divisa.candidates[1]!.file, "la vignetta usa il vestito disegnato sulla versione attuale");
   assert.match(pkg.prompt, /wearing "Divisa"/);
 
   await core.removeOutfit(s.id, "ada", "divisa");
   const after = await core.loadStory(s.id);
   assert.equal(after.characters[0]!.outfits.length, 0);
   assert.equal(after.panels[0]!.characters[0]!.outfitId, undefined, "le vignette non puntano a vestiti tolti");
+});
+
+test("guardaroba per versione: vestiti di una sola versione e ritorno a una versione vecchia", async () => {
+  const s = await core.createStory({ request: "versioni" });
+  await core.patchStory(s.id, { style });
+  await core.upsertCast(s.id, { characters: [{ name: "Ivo", visual: "blond boy" }] });
+  await core.generateDesign(s.id, { variants: 1, autoApprove: true });
+  await core.waitForIdle(s.id, 10_000);
+  const v1 = (await core.loadStory(s.id)).characters[0]!.sheet.approvedId!;
+
+  await core.upsertOutfit(s.id, "ivo", { name: "Felpa", visual: "grey hoodie" });
+  await core.upsertOutfit(s.id, "ivo", { name: "Smoking", visual: "black tuxedo", scope: "version" });
+  await core.generateOutfitImages(s.id, "ivo");
+  await core.waitForIdle(s.id, 10_000);
+  let ivo = (await core.loadStory(s.id)).characters[0]!;
+  assert.equal(ivo.outfits[1]!.sheetId, v1, "il vestito di una sola versione ricorda quale");
+
+  // nuova versione (capelli diversi): la felpa si ridisegna, lo smoking resta della v1
+  await core.upsertCast(s.id, { characters: [{ id: "ivo", name: "Ivo", visual: "boy with dark hair" }] });
+  await core.generateDesign(s.id, { characterIds: ["ivo"], variants: 1, autoApprove: true });
+  await core.waitForIdle(s.id, 10_000);
+  ivo = (await core.loadStory(s.id)).characters[0]!;
+  const v2 = ivo.sheet.approvedId!;
+  assert.notEqual(v2, v1);
+  assert.ok(core.outfitImageFor(ivo.outfits[0]!, v2), "felpa ridisegnata per la v2");
+  assert.equal(ivo.outfits[1]!.image.candidates.length, 1, "lo smoking non si ridisegna");
+
+  // tornare alla v1 non ridisegna niente: le immagini della v1 ci sono già
+  await core.approveDesign(s.id, "character", "ivo", v1);
+  await core.waitForIdle(s.id, 10_000);
+  ivo = (await core.loadStory(s.id)).characters[0]!;
+  assert.equal(ivo.outfits[0]!.image.candidates.length, 2);
+
+  // un vestito passato a "tutte le versioni" si può ridisegnare per la versione attuale
+  await core.upsertOutfit(s.id, "ivo", { id: "smoking", name: "Smoking", scope: "all" });
+  ivo = (await core.loadStory(s.id)).characters[0]!;
+  assert.equal(ivo.outfits[1]!.scope, "all");
+  assert.equal(ivo.outfits[1]!.sheetId, undefined);
 });

@@ -323,6 +323,7 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
         ch.sheet.error = undefined;
         addLog(s, "studio", `Model sheet di ${ch.name}: ${versions.length} proposte`);
       });
+      if (job.autoApprove && versions[0]) await refreshOutfitsForVersion(story.id, c.id, { engine: job.engine as EngineId, quality: job.quality as Quality });
       return res.costUsd;
     }
     case "location": {
@@ -408,6 +409,35 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       return res.costUsd;
     }
   }
+}
+
+/**
+ * Vestiti "per tutte le versioni" disegnati su versioni più vecchie di quella
+ * scelta ora: li rimette in coda perché seguano il nuovo aspetto del personaggio.
+ * Tornando a una versione vecchia non si ridisegna nulla da solo.
+ */
+export async function refreshOutfitsForVersion(storyId: string, characterId: string, opts: { engine?: EngineId; quality?: Quality } = {}): Promise<string[]> {
+  const cfg = getConfig();
+  const engine = opts.engine ?? cfg.engine;
+  const quality = opts.quality ?? cfg.defaultQuality;
+  const { result: ids } = await updateStory(storyId, (s) => {
+    const c = s.characters.find((x) => x.id === characterId);
+    const sheetId = c && usableImage(c.sheet)?.id;
+    if (!c || !sheetId || !s.style) return [];
+    const index = (id?: string) => c.sheet.candidates.findIndex((v) => v.id === id);
+    const out: string[] = [];
+    for (const o of c.outfits) {
+      if (o.scope !== "all" || o.image.status === "queued" || o.image.status === "generating" || !o.image.candidates.length) continue;
+      if (index(sheetId) <= Math.max(...o.image.candidates.map((v) => index(v.basedOn)))) continue;
+      o.image.status = "queued";
+      o.image.queuedWith = { engine, quality, n: 1 };
+      out.push(o.id);
+    }
+    if (out.length) addLog(s, "studio", `Nuova versione di ${c.name}: ridisegno ${out.length} vestiti del guardaroba`);
+    return out;
+  });
+  for (const id of ids) enqueue({ storyId, kind: "outfit", targetId: `${characterId}/${id}`, engine, quality, n: 1 });
+  return ids;
 }
 
 /**

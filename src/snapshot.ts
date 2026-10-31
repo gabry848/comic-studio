@@ -1,6 +1,6 @@
 import { jobSummary } from "./jobs.js";
 import { panelsOfPage } from "./layout.js";
-import { selectedVersion, usableImage } from "./prompts.js";
+import { outfitImageFor, selectedVersion, usableImage } from "./prompts.js";
 import type { Story } from "./schemas.js";
 
 /**
@@ -53,7 +53,15 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
       uploads: c.uploads.length ? c.uploads.map((u) => u.id) : undefined,
       templateRef: c.templateRef,
       outfits: c.outfits.length
-        ? c.outfits.map((o) => ({ id: o.id, name: o.name, description: o.description, visual: o.visual, image: o.image.status, default: o.id === c.defaultOutfitId || undefined }))
+        ? c.outfits.map((o) => ({
+            id: o.id,
+            name: o.name,
+            description: o.description,
+            visual: o.visual,
+            scope: o.scope === "version" ? `solo versione ${o.sheetId}` : "tutte le versioni",
+            image: outfitImageFor(o, usableImage(c.sheet)?.id) ? "disegnato per la versione attuale" : o.image.status,
+            default: o.id === c.defaultOutfitId || undefined,
+          }))
         : undefined,
     }));
     out.locations = story.locations.map((l) => ({

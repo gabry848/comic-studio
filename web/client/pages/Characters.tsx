@@ -8,7 +8,9 @@ type Outfit = Character["outfits"][number];
 const busy = (status: string) => status === "queued" || status === "generating";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
+import { Lightbox } from "../components/Lightbox";
 import { StoryImage } from "../components/StoryImage";
+import { PresetPicker } from "../components/StylePresets";
 import { cx, ErrorNote, Spinner } from "../components/ui";
 import { prefillChat } from "../events";
 
@@ -82,13 +84,17 @@ export function Characters() {
       chat={chat}
     >
       {!s.style && (
-        <button
-          type="button"
-          onClick={() => prefillChat("Scegli uno stile grafico adatto alla storia e disegna i personaggi")}
-          className="mb-6 w-full rounded-2xl bg-accent-soft px-4 py-3 text-left text-sm dark:bg-orange-950"
-        >
-          <span className="font-medium">Manca lo stile grafico.</span> Dillo alla chat (es. «stile ligne claire, colori pastello») o lascia che lo scelga lei.
-        </button>
+        <section className="mb-8 rounded-2xl bg-accent-soft/60 p-5 dark:bg-orange-950/40">
+          <p className="font-medium">Prima scegli lo stile grafico</p>
+          <p className="mb-4 text-sm text-zinc-600 dark:text-zinc-400">
+            I personaggi vengono disegnati in questo stile. Lo rifinisci quando vuoi nella sezione{" "}
+            <Link to={`/p/${pid}/s/${sid}/style`} className="text-accent hover:underline">
+              Stile grafico
+            </Link>
+            .
+          </p>
+          <PresetPicker storyId={sid} drawnCharacters={0} compact onApplied={refresh} />
+        </section>
       )}
       {libraryOpen && <LibraryPicker storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
@@ -173,6 +179,8 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
   const sheet = coverOf(c.sheet);
   const isSheet = Boolean(sheet && sheet.engine !== "upload");
   const [zoom, setZoom] = useState<{ src: string; label: string }>();
+  const ownOutfits = c.outfits.filter((o) => o.scope !== "version" || o.sheetId === sheet?.id);
+  const otherOutfits = c.outfits.filter((o) => !ownOutfits.includes(o));
 
   const upload = (files: FileList | null) =>
     run.mutate(async () => {
@@ -311,15 +319,16 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
       <section>
         <div className="mb-3 flex items-baseline gap-3">
           <h2 className="text-lg font-semibold">Guardaroba</h2>
-          <span className="text-xs text-zinc-400">stesso viso e stesso fisico, vestiti diversi</span>
+          <span className="text-xs text-zinc-400">stesso viso e stesso fisico, vestiti diversi · si vedono quelli della versione scelta</span>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {c.outfits.map((o) => (
+          {ownOutfits.map((o) => (
             <OutfitCard
               key={o.id}
               storyId={storyId}
               c={c}
               o={o}
+              sheetId={sheet?.id}
               busy={run.isPending}
               onZoom={(file) => setZoom({ src: storyImage(storyId, file, 2048), label: `${c.name} · ${o.name}` })}
               onAction={(fn) => run.mutate(fn)}
@@ -334,6 +343,28 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
             Aggiungi un vestito
           </button>
         </div>
+        {otherOutfits.length > 0 && (
+          <details className="mt-4">
+            <summary className="cursor-pointer text-sm text-zinc-500 hover:text-ink dark:hover:text-zinc-200">
+              {otherOutfits.length === 1 ? "1 vestito di un'altra versione" : `${otherOutfits.length} vestiti di altre versioni`}
+            </summary>
+            <div className="mt-3 grid gap-4 opacity-80 sm:grid-cols-2 xl:grid-cols-3">
+              {otherOutfits.map((o) => (
+                <OutfitCard
+                  key={o.id}
+                  storyId={storyId}
+                  c={c}
+                  o={o}
+                  sheetId={o.sheetId}
+                  foreignVersion={versions.findIndex((v) => v.id === o.sheetId) + 1}
+                  busy={run.isPending}
+                  onZoom={(file) => setZoom({ src: storyImage(storyId, file, 2048), label: `${c.name} · ${o.name}` })}
+                  onAction={(fn) => run.mutate(fn)}
+                />
+              ))}
+            </div>
+          </details>
+        )}
       </section>
 
       {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}
@@ -345,6 +376,8 @@ function OutfitCard({
   storyId,
   c,
   o,
+  sheetId,
+  foreignVersion,
   busy: disabled,
   onZoom,
   onAction,
@@ -352,21 +385,33 @@ function OutfitCard({
   storyId: string;
   c: Character;
   o: Outfit;
+  /** Versione del personaggio di cui mostrare il vestito. */
+  sheetId?: string;
+  /** Numero della versione, per i vestiti che appartengono solo a un'altra versione. */
+  foreignVersion?: number;
   busy: boolean;
   onZoom: (file: string) => void;
   onAction: (fn: () => Promise<unknown>) => void;
 }) {
-  const img = coverOf(o.image);
+  const own = sheetId ? [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId) : undefined;
+  const older = own ? undefined : coverOf(o.image);
+  const img = own ?? older;
   const generating = busy(o.image.status);
   const base = `/stories/${storyId}/cast/character/${c.id}/outfits`;
   const isDefault = c.defaultOutfitId === o.id;
+  const setScope = (scope: Outfit["scope"]) => onAction(() => api("POST", base, { id: o.id, name: o.name, scope }));
   return (
     <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
       <button type="button" disabled={!img} onClick={() => img && onZoom(img.file)} className="relative block aspect-[3/2] w-full bg-zinc-50 dark:bg-zinc-950">
         {img ? (
-          <StoryImage storyId={storyId} file={img.file} max={900} alt={o.name} className={cx("size-full", generating && "opacity-40")} />
+          <StoryImage storyId={storyId} file={img.file} max={900} alt={o.name} className={cx("size-full", (generating || older) && "opacity-40")} />
         ) : (
           !generating && <span className="text-xs text-zinc-400">ancora da disegnare</span>
+        )}
+        {older && !generating && (
+          <span className="absolute top-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-zinc-600 shadow-sm dark:bg-zinc-900/90 dark:text-zinc-300">
+            di una versione precedente
+          </span>
         )}
         {generating && <DrawingEffect hasImage={Boolean(img)} />}
       </button>
@@ -377,13 +422,34 @@ function OutfitCard({
         </div>
         {o.description && <p className="text-xs leading-relaxed text-zinc-500">{o.description}</p>}
         {o.image.status === "failed" && <p className="text-xs text-red-600">Non riuscito: {o.image.error}</p>}
+        <div className="flex rounded-lg bg-zinc-100 p-0.5 text-[11px] dark:bg-zinc-800" role="radiogroup" aria-label="Per quali versioni">
+          {(
+            [
+              ["all", "Tutte le versioni"],
+              ["version", foreignVersion ? `Solo la versione ${foreignVersion}` : "Solo questa versione"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={o.scope === value}
+              disabled={disabled || o.scope === value}
+              onClick={() => setScope(value)}
+              title={value === "all" ? "Si ridisegna da solo per ogni nuova versione del personaggio" : "Resta legato a questa versione del personaggio"}
+              className={cx("flex-1 rounded-md px-2 py-1 transition", o.scope === value ? "bg-white font-medium text-ink shadow-sm dark:bg-zinc-900 dark:text-zinc-100" : "text-zinc-500 hover:text-ink dark:hover:text-zinc-200")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-1">
-          {!generating && (
+          {!generating && !foreignVersion && (
             <SmallButton disabled={disabled} onClick={() => onAction(() => api("POST", `${base}/generate`, { outfitIds: [o.id] }))}>
-              {img ? "Ridisegna" : "Disegna"}
+              {own ? "Ridisegna" : older ? "Disegna per questa versione" : "Disegna"}
             </SmallButton>
           )}
-          {!isDefault && (
+          {!isDefault && !foreignVersion && (
             <SmallButton disabled={disabled || busy(c.sheet.status)} onClick={() => onAction(() => api("POST", `${base}/${o.id}/default`, {}))}>
               Rendi principale
             </SmallButton>
@@ -413,20 +479,6 @@ function SmallButton({ children, onClick, disabled }: { children: React.ReactNod
     <button type="button" disabled={disabled} onClick={onClick} className="rounded-md px-2 py-1 text-xs text-zinc-600 ring-1 ring-zinc-200 hover:bg-zinc-50 disabled:opacity-50 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-800">
       {children}
     </button>
-  );
-}
-
-function Lightbox({ src, label, onClose }: { src: string; label: string; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div role="dialog" aria-label={label} onClick={onClose} className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 backdrop-blur-sm">
-      <img src={src} alt={label} className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl" />
-      <p className="text-sm text-white/80">{label} · Esc per chiudere</p>
-    </div>
   );
 }
 

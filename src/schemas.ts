@@ -92,13 +92,21 @@ export const CharacterRole = z.enum(["protagonist", "main", "secondary", "extra"
 export const TemplateRef = z.object({ id: z.string(), version: z.number().int() });
 export type TemplateRef = z.infer<typeof TemplateRef>;
 
-/** Un vestito del guardaroba di un personaggio, con la sua immagine (stessa persona, abiti diversi). */
+/** all = vale per tutte le versioni del personaggio (si ridisegna per le versioni nuove); version = solo per una versione. */
+export const OutfitScope = z.enum(["all", "version"]);
+
+/**
+ * Un vestito del guardaroba di un personaggio. Le sue immagini sono legate alla
+ * versione della model sheet da cui sono disegnate (ImageVersion.basedOn).
+ */
 export const Outfit = z.object({
   id: z.string(),
   name: z.string(),
   description: z.string().default("").describe("Per l'autore, in italiano"),
   visual: z.string().default("").describe("Prompt del vestito per il modello d'immagine"),
   image: VisualAsset.default({ status: "none", candidates: [] }),
+  scope: OutfitScope.default("all"),
+  sheetId: z.string().optional().describe("Versione della model sheet a cui appartiene, se scope = version"),
 });
 export type Outfit = z.infer<typeof Outfit>;
 
@@ -138,6 +146,7 @@ export const Style = z.object({
   basePrompt: z.string().describe("Prompt base in inglese applicato a ogni immagine"),
   palette: z.string().default(""),
   avoid: z.string().default("").describe("Cose da evitare nello stile"),
+  preset: z.string().optional().describe("Preset da cui è partito lo stile (web app)"),
 });
 export type Style = z.infer<typeof Style>;
 
@@ -374,6 +383,7 @@ export const OutfitInput = z.object({
   name: z.string().describe("Nome breve, es. 'Divisa da guardiano'"),
   description: z.string().optional().describe("Per l'autore, in italiano naturale"),
   visual: z.string().optional().describe("Prompt del vestito per il modello d'immagine, preciso (meglio in inglese)"),
+  scope: OutfitScope.optional().describe("all (default) = per tutte le versioni del personaggio, ridisegnato da solo per ogni versione nuova; version = solo per la versione attuale"),
 });
 export type OutfitInput = z.infer<typeof OutfitInput>;
 

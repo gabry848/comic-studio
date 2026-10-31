@@ -3,6 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { publish, subscribe, type AppEvent } from "../bus.js";
 import { budgetStatus, ENGINE_IDS, getConfig, getEngine, importStories, listImportable, listTemplates, z } from "../core.js";
 import { body } from "../http.js";
+import { STYLE_PRESETS } from "../presets.js";
 import { getSettings, saveSettings } from "../settings.js";
 
 /** Stato, impostazioni, template di tavola, importatore ed eventi SSE. */
@@ -22,6 +23,8 @@ misc.get("/status", async (c) => {
 
 misc.get("/settings", async (c) => c.json(await getSettings()));
 misc.put("/settings", async (c) => c.json(await saveSettings(await c.req.json())));
+
+misc.get("/style-presets", (c) => c.json(STYLE_PRESETS.map(({ id, label, description }) => ({ id, label, description }))));
 
 misc.get("/layout/templates", (c) => c.json(listTemplates(Number(c.req.query("panels")) || undefined)));
 

@@ -1,6 +1,7 @@
 import { getConfig, type EngineId, type Quality } from "../config.js";
 import { saveImageVersion } from "../images.js";
-import { enqueue } from "../jobs.js";
+import { enqueue, refreshOutfitsForVersion } from "../jobs.js";
+import { outfitImageFor, usableImage } from "../prompts.js";
 import type { CharacterInput, ImageVersion, LocationInput, OutfitInput, Story } from "../schemas.js";
 import { addLog, loadStory, slugify, updateStory } from "../store.js";
 
@@ -139,6 +140,7 @@ export async function approveDesign(storyId: string, kind: "character" | "locati
       s.locations.filter((l) => !l.image.approvedId).length;
     addLog(s, "user", `Approvato ${kind === "character" ? "il personaggio" : "il luogo"} ${asset.name}`);
   });
+  if (kind === "character") await refreshOutfitsForVersion(storyId, id);
   return { name, remaining };
 }
 
@@ -182,6 +184,7 @@ export async function useUploadAsSheet(storyId: string, kind: CastKind, id: stri
     asset.status = "approved";
     addLog(s, "user", `Immagine caricata approvata come riferimento di ${member.name}`);
   });
+  if (kind === "character") await refreshOutfitsForVersion(storyId, id);
 }
 
 /** Toglie un personaggio o un luogo dalla storia (le immagini restano su disco). */
@@ -241,13 +244,26 @@ export async function upsertOutfit(storyId: string, characterId: string, input: 
       if (input.id) existing.name = input.name;
       if (input.description !== undefined) existing.description = input.description;
       if (input.visual !== undefined) existing.visual = input.visual;
+      if (input.scope) {
+        existing.scope = input.scope;
+        existing.sheetId = input.scope === "version" ? (existing.sheetId ?? usableImage(c.sheet)?.id) : undefined;
+      }
       if (c.defaultOutfitId === existing.id && input.visual) c.outfit = input.visual;
       addLog(s, "director", `Vestito «${existing.name}» di ${c.name} aggiornato`);
       return existing.id;
     }
     let id = slugify(input.name);
     while (c.outfits.some((o) => o.id === id)) id += "-2";
-    c.outfits.push({ id, name: input.name, description: input.description ?? "", visual: input.visual ?? "", image: { status: "none", candidates: [] } });
+    const scope = input.scope ?? "all";
+    c.outfits.push({
+      id,
+      name: input.name,
+      description: input.description ?? "",
+      visual: input.visual ?? "",
+      image: { status: "none", candidates: [] },
+      scope,
+      sheetId: scope === "version" ? usableImage(c.sheet)?.id : undefined,
+    });
     addLog(s, "director", `Nuovo vestito per ${c.name}: «${input.name}»`);
     return id;
   });
@@ -264,7 +280,10 @@ export async function removeOutfit(storyId: string, characterId: string, outfitI
   });
 }
 
-/** Disegna i vestiti (senza id: quelli che non hanno ancora un'immagine) mantenendo viso e fisico. */
+/**
+ * Disegna i vestiti sulla versione attuale del personaggio, mantenendo viso e
+ * fisico. Senza id: quelli di questa versione che non hanno ancora un'immagine.
+ */
 export async function generateOutfitImages(storyId: string, characterId: string, opts: { outfitIds?: string[]; engine?: EngineId; quality?: Quality } = {}) {
   const cfg = getConfig();
   const engine = opts.engine ?? cfg.engine;
@@ -273,7 +292,10 @@ export async function generateOutfitImages(storyId: string, characterId: string,
   await updateStory(storyId, (s) => {
     if (!s.style) throw new Error("Prima definisci lo stile grafico");
     const c = character(s, characterId);
-    const list = opts.outfitIds ? c.outfits.filter((o) => opts.outfitIds!.includes(o.id)) : c.outfits.filter((o) => !o.image.candidates.length);
+    const sheetId = usableImage(c.sheet)?.id;
+    const list = opts.outfitIds
+      ? c.outfits.filter((o) => opts.outfitIds!.includes(o.id))
+      : c.outfits.filter((o) => (o.scope === "all" || o.sheetId === sheetId) && !outfitImageFor(o, sheetId));
     for (const o of list) {
       o.image.status = "queued";
       o.image.queuedWith = { engine, quality, n: 1 };

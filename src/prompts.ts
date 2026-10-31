@@ -30,6 +30,11 @@ export function usableImage(asset: { candidates: ImageVersion[]; approvedId?: st
   return approvedImage(asset) ?? asset.candidates[0];
 }
 
+/** Immagine del vestito disegnata sulla versione indicata della model sheet (la più recente). */
+export function outfitImageFor(o: Outfit, sheetId: string | undefined): ImageVersion | undefined {
+  return sheetId ? [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId) : undefined;
+}
+
 export function selectedVersion(panel: Panel): ImageVersion | undefined {
   return panel.versions.find((v) => v.id === panel.selectedVersionId) ?? panel.versions.at(-1);
 }
@@ -83,7 +88,7 @@ export function panelPackage(
     const c = story.characters.find((x) => x.id === pc.characterId);
     if (!c) continue;
     const outfit = pc.outfitId ? c.outfits.find((o) => o.id === pc.outfitId) : undefined;
-    const outfitImg = outfit ? usableImage(outfit.image) : undefined;
+    const outfitImg = outfit ? (outfitImageFor(outfit, usableImage(c.sheet)?.id) ?? usableImage(outfit.image)) : undefined;
     const img = outfitImg ?? usableImage(c.sheet);
     let refTag = "";
     if (opts.withRefs && c.role !== "extra" && img && refs.length < maxRefs) {

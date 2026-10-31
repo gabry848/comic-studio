@@ -30,9 +30,9 @@ const LIBRARY = ["library_list", "library_publish", "library_use", "library_upda
 /** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
 export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   general: [], // tutti, vedi toolsFor
-  characters: [...READ, ...REFS, ...WARDROBE, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
+  characters: [...READ, ...REFS, ...WARDROBE, "story_update", "style_preset_apply", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
   locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
-  style: [...READ, "story_update", "style_samples_generate", "style_sample_approve", ...LIBRARY],
+  style: [...READ, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY],
   plot: [...READ, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
   storyboard: [...READ, "panel_update", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "gate"],
@@ -53,6 +53,7 @@ export const ROLE_TOOLS: Record<DelegateRole, string[]> = {
 const WEB_RULES = `
 # Regole della web app
 Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale schede, immagini e avanzamento nelle sezioni dell'interfaccia.
+- Lo stile grafico si sceglie prima dei personaggi. In modalità per parti chiedi all'utente un preset (Fumetto, Realistico, Cartoon, Pixel art) o uno stile suo; in autonomia scegli tu il preset più adatto con style_preset_apply. Non dire che uno stile è scelto se non l'hai salvato.
 - I tool show_* e role_brief non esistono: l'interfaccia si aggiorna da sola. Dove le istruzioni dicono di mostrare un widget, informa l'utente in una riga.
 - Ai gate (soggetti, cast, storyboard, produzione costosa) chiama il tool gate. Ogni messaggio dell'utente porta un blocco <contesto> con la modalità: "per parti" = gate si ferma e aspetta; "autonoma" = decidi tu e dichiara la scelta in una riga.
 - Per i sub-agent usa il tool delegate (al posto di "lancia un sub-agent"); più deleghe nello stesso turno girano in parallelo.
@@ -73,8 +74,8 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "- Modifica dell'aspetto (età, capelli, abiti...): aggiorna description e visual con cast_upsert e ridisegna subito con design_generate(characterIds=[id], variants=1, autoApprove=true). Per modifiche al carattere o alla voce non serve ridisegnare, ma aggiorna la description se cambia chi è.",
     "- Se un personaggio non ha description, scrivila (anche guardando la sua immagine con image_view) senza ridisegnarlo.",
     "- Cambiare il vestito principale tenendo uguali viso e fisico: aggiorna outfit con cast_upsert e ridisegna con design_generate(characterIds=[id], variants=1, autoApprove=true, keepIdentity=true). Se il vestito è nel guardaroba usa outfit_make_default.",
-    "- Guardaroba: per aggiungere un vestito basta outfit_upsert (description per l'autore, visual = prompt del vestito): lo disegna subito con la stessa persona. outfit_generate serve per ridisegnare vestiti esistenti. Nelle vignette un personaggio può indossare un vestito del guardaroba con characters[].outfitId.",
-    "- Se manca lo stile grafico, definiscine uno adatto alla storia con story_update(style) e dillo in una riga.",
+    "- Guardaroba: per aggiungere un vestito basta outfit_upsert (description per l'autore, visual = prompt del vestito): lo disegna subito con la stessa persona. outfit_generate serve per ridisegnare vestiti esistenti. Ogni immagine di un vestito è legata a una versione del personaggio: di default un vestito vale per tutte le versioni (scope=all) e si ridisegna da solo quando nasce una versione nuova; se l'utente lo vuole solo per la versione attuale usa scope=version. Nelle vignette un personaggio può indossare un vestito del guardaroba con characters[].outfitId.",
+    "- Lo stile grafico viene prima dei personaggi. Se manca, non disegnare: chiedi all'utente quale preset vuole (Fumetto, Realistico, Cartoon, Pixel art; può sceglierlo anche dalla sezione Stile grafico) o se ne vuole uno suo. Se ti dice di scegliere tu, usa style_preset_apply con il preset più adatto alla storia e poi disegna.",
     "- Immagini allegate al messaggio (blocco <allegati>): le vedi. Se ritraggono un personaggio salvale come riferimento con reference_add (sul personaggio selezionato o su quello indicato; se è nuovo crealo prima con cast_upsert). Poi riscrivi la descrizione visiva perché corrisponda a quello che vedi (età, viso, capelli, corporatura: le foto contano più della trama) e ridisegna con design_generate(variants=1, autoApprove=true): il modello d'immagine riceve le foto e le segue.",
     "- Le immagini di riferimento già salvate le apri con image_view(characterId, imageId); upload_use approva una di loro così com'è.",
     "- Se l'utente vuole scegliere tra più versioni, usa variants=2-4 senza autoApprove.",
@@ -86,8 +87,13 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "- Immagini allegate (blocco <allegati>): salvale come riferimento del luogo con reference_add, adegua la descrizione e ridisegna: il modello d'immagine le riceve.",
     "Rispondi in una o due frasi.",
   ].join("\n"),
-  style:
-    "Sei nella sezione Stile grafico. Definisci lo stile con story_update(style) (basePrompt in inglese, palette, cose da evitare) e lo verifichi con prove di stile economiche.",
+  style: [
+    "Sei nella sezione Stile grafico. L'utente sceglie un preset (Fumetto, Realistico, Cartoon, Pixel art) e lo rifinisce parlando con te.",
+    "- Per partire da un preset usa style_preset_apply (notes = richieste dell'utente in inglese). Per uno stile tutto suo usa story_update(style) con basePrompt in inglese, palette e cose da evitare, e lascia vuoto preset.",
+    "- Per vedere come rende, fai prove economiche con style_samples_generate.",
+    "- Se ci sono personaggi già disegnati, dopo un cambio di stile chiedi se vuole ridisegnarli (design_generate con keepIdentity=true li tiene uguali nel nuovo stile).",
+    "Rispondi in una o due frasi.",
+  ].join("\n"),
   narrative:
     "Sei nella sezione Stile narrativo. Definisci come viene raccontata la storia (voce, tono, ritmo, dialoghi, regole, esempi). Per i test scrivi tu brevi brani nello stile e salvali con narrative_test_save; per le analisi confronta testi e sceneggiatura con lo stile e salva il risultato.",
   plot: "Sei nella sezione Trama: soggetti, scelta del soggetto, sinossi e sceneggiatura. Delega soggettisti, critico, sceneggiatore e impaginatore quando il lavoro è ampio.",

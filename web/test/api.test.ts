@@ -273,3 +273,39 @@ test("progetti: copertine dai personaggi e nome dato dalla chat", async () => {
   assert.equal(project.name, "Il guardiano");
   assert.equal(project.brief, "Un ragazzo eredita un faro.");
 });
+
+test("stile grafico: preset da REST e dalla chat", async () => {
+  const presets = await api("GET", "/style-presets");
+  assert.deepEqual(presets.map((p: { id: string }) => p.id), ["comic", "realistic", "cartoon", "pixel"]);
+  const s = (await api("POST", `/projects/${projectId}/stories`, { request: "storia in pixel" })).id;
+  const style = await api("POST", `/stories/${s}/style/preset`, { presetId: "pixel" });
+  assert.equal(style.preset, "pixel");
+  assert.match((await api("GET", `/stories/${s}`)).story.style.basePrompt, /pixel art/);
+  await assert.rejects(api("POST", `/stories/${s}/style/preset`, { presetId: "acquarello" }), /non trovato/);
+
+  const chat = await api("POST", "/chats", { projectId, storyId: s, section: "style", model: MODEL });
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("style_preset_apply", { storyId: s, presetId: "cartoon", notes: "pastel colors" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Fatto.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "cartoon ma pastello", view: { storyId: s, section: "style" } });
+  await done;
+  const after = (await api("GET", `/stories/${s}`)).story.style;
+  assert.equal(after.preset, "cartoon");
+  assert.match(after.basePrompt, /pastel colors$/);
+});
+
+test("guardaroba: vestito solo per la versione attuale da REST", async () => {
+  await api("POST", `/stories/${storyId}/cast`, { characters: [{ name: "Nora", visual: "woman, red hair" }] });
+  await api("POST", `/stories/${storyId}/design`, { characterIds: ["nora"], variants: 1, autoApprove: true });
+  await core.waitForIdle(storyId, 10_000);
+  const { id } = await api("POST", `/stories/${storyId}/cast/character/nora/outfits`, { name: "Abito da sera", scope: "version" });
+  let nora = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "nora");
+  const o = nora.outfits.find((x: { id: string }) => x.id === id);
+  assert.equal(o.scope, "version");
+  assert.equal(o.sheetId, nora.sheet.approvedId);
+  await api("POST", `/stories/${storyId}/cast/character/nora/outfits`, { id, name: "Abito da sera", scope: "all" });
+  nora = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "nora");
+  assert.equal(nora.outfits[0].scope, "all");
+});

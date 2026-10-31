@@ -2,6 +2,7 @@ import { Type } from "@earendil-works/pi-ai";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import fs from "node:fs/promises";
 import { publish } from "../bus.js";
+import { applyStylePreset, STYLE_PRESETS } from "../presets.js";
 import {
   addPitches,
   addStyleTest,
@@ -208,6 +209,16 @@ export const TOOL_DEFS: ToolDef[] = [
     run: async ({ storyId: sid, ...patch }) => `Storia aggiornata (fase: ${(await patchStory(sid, patch)).phase}).`,
   }),
   def({
+    name: "style_preset_apply",
+    label: "Stile grafico",
+    description: `Imposta lo stile grafico della storia da un preset: ${STYLE_PRESETS.map((p) => `${p.id} = ${p.label} (${p.description})`).join("; ")}. notes aggiunge richieste dell'utente al prompt (in inglese, es. "pastel colors, rainy mood").`,
+    schema: z.object({ storyId, presetId: z.enum(STYLE_PRESETS.map((p) => p.id) as [string, ...string[]]), notes: z.string().optional() }),
+    run: async (a) => {
+      const style = await applyStylePreset(a.storyId, a.presetId, a.notes);
+      return `Stile grafico impostato: ${style.name}.`;
+    },
+  }),
+  def({
     name: "pitches_add",
     label: "Aggiungi soggetti",
     description: "Salva uno o più pitch (soggetti). Ogni pitch riceve un id.",
@@ -320,7 +331,7 @@ export const TOOL_DEFS: ToolDef[] = [
     name: "outfit_upsert",
     label: "Guardaroba",
     description:
-      "Aggiunge o modifica un vestito nel guardaroba di un personaggio (riconosciuto per id o nome): description per l'autore, visual = prompt del vestito. Con draw=true (default) lo disegna subito, con la stessa faccia e lo stesso fisico.",
+      "Aggiunge o modifica un vestito nel guardaroba di un personaggio (riconosciuto per id o nome): description per l'autore, visual = prompt del vestito. Con draw=true (default) lo disegna subito sulla versione attuale del personaggio, con la stessa faccia e lo stesso fisico. scope: all (default) = vale per tutte le versioni e si ridisegna da solo quando nasce una versione nuova del personaggio; version = solo per la versione attuale.",
     schema: OutfitInput.extend({ storyId, characterId: z.string(), draw: z.boolean().default(true).describe("Disegna subito il vestito") }),
     estimate: async (a) => (a.draw && paid() ? imageCost(1536, 1024, getConfig().defaultQuality, 1, 4) : 0),
     run: async ({ storyId: sid, characterId, draw, ...o }) => {
@@ -343,7 +354,7 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "outfit_generate",
     label: "Disegna i vestiti",
-    description: "Disegna il personaggio con i vestiti del guardaroba (fronte, tre quarti, retro), stessa faccia e fisico. Senza outfitIds disegna quelli che non hanno ancora un'immagine.",
+    description: "Disegna il personaggio con i vestiti del guardaroba (fronte, tre quarti, retro), stessa faccia e fisico. Disegna sempre sulla versione attuale del personaggio; senza outfitIds disegna quelli di questa versione che non hanno ancora un'immagine.",
     schema: z.object({ storyId, characterId: z.string(), outfitIds: z.array(z.string()).optional(), engine: EngineEnum.optional(), quality: QualityEnum.optional() }),
     estimate: async (a) => {
       if (!paid(a.engine)) return 0;
