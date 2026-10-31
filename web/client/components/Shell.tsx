@@ -1,0 +1,116 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, NavLink, Outlet, useParams } from "react-router";
+import { get, type Project, type StorySummary } from "../api";
+import { useLiveEvents } from "../events";
+import { cx } from "./ui";
+
+/** Layout: barra laterale (progetto → storie → sezioni) e area principale. */
+
+export const STORY_SECTIONS: { group: string; items: { id: string; label: string }[] }[] = [
+  { group: "Universo della storia", items: [
+    { id: "characters", label: "Personaggi" },
+    { id: "locations", label: "Ambienti" },
+    { id: "style", label: "Stile grafico" },
+    { id: "narrative", label: "Stile narrativo" },
+  ] },
+  { group: "Racconto", items: [
+    { id: "plot", label: "Trama" },
+    { id: "storyboard", label: "Bozze e storyboard" },
+    { id: "production", label: "Produzione" },
+    { id: "reader", label: "Lettura ed export" },
+  ] },
+];
+
+const navClass = ({ isActive }: { isActive: boolean }) =>
+  cx(
+    "block rounded-md px-2.5 py-1.5 text-sm",
+    isActive ? "bg-accent-soft font-medium text-accent dark:bg-orange-950 dark:text-orange-300" : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800",
+  );
+
+export function Shell() {
+  useLiveEvents();
+  const { pid, sid } = useParams();
+  const project = useQuery({ queryKey: ["project", pid], queryFn: () => get<{ project: Project; stories: StorySummary[] }>(`/projects/${pid}`), enabled: Boolean(pid) });
+
+  return (
+    <div className="grid h-full grid-cols-[15rem_1fr]">
+      <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-zinc-200 bg-white px-3 py-4 dark:border-zinc-800 dark:bg-zinc-900">
+        <Link to="/" className="px-2 font-display text-2xl tracking-wide text-accent">
+          Comic Studio
+        </Link>
+        <nav className="space-y-0.5">
+          <NavLink to="/" end className={navClass}>
+            Progetti
+          </NavLink>
+        </nav>
+        {pid && project.data && (
+          <div className="space-y-3">
+            <div>
+              <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Progetto</p>
+              <NavLink to={`/p/${pid}`} end className={navClass}>
+                {project.data.project.name}
+              </NavLink>
+            </div>
+            <div>
+              <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Storie</p>
+              {project.data.stories.length === 0 && <p className="px-2.5 py-1 text-xs text-zinc-400">Nessuna storia</p>}
+              {project.data.stories.map((s) => (
+                <div key={s.id}>
+                  <NavLink to={`/p/${pid}/s/${s.id}/characters`} className={() => navClass({ isActive: s.id === sid })}>
+                    {s.title}
+                  </NavLink>
+                  {s.id === sid && (
+                    <div className="mt-1 mb-2 ml-2 space-y-2 border-l border-zinc-200 pl-2 dark:border-zinc-800">
+                      {STORY_SECTIONS.map((g) => (
+                        <div key={g.group}>
+                          <p className="px-2.5 pt-1 text-[10px] text-zinc-400">{g.group}</p>
+                          {g.items.map((it) => (
+                            <NavLink key={it.id} to={`/p/${pid}/s/${s.id}/${it.id}`} className={navClass}>
+                              {it.label}
+                            </NavLink>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        <nav className="mt-auto space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+          <NavLink to="/library" className={navClass}>
+            Libreria
+          </NavLink>
+          <NavLink to="/import" className={navClass}>
+            Importa dall'MCP
+          </NavLink>
+          <NavLink to="/settings" className={navClass}>
+            Impostazioni
+          </NavLink>
+        </nav>
+      </aside>
+      <main className="min-h-0 min-w-0">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+/** Pagina di sezione: contenuto che scorre sopra, chat contestuale fissa in fondo. */
+export function SectionLayout({ title, actions, children, chat }: { title: string; actions?: React.ReactNode; children: React.ReactNode; chat: React.ReactNode }) {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-6xl px-6 py-5">
+          <div className="mb-5 flex flex-wrap items-center gap-3">
+            <h1 className="mr-auto text-xl font-semibold">{title}</h1>
+            {actions}
+          </div>
+          {children}
+        </div>
+      </div>
+      {chat}
+    </div>
+  );
+}

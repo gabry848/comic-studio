@@ -1,0 +1,40 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+
+/**
+ * Un solo EventSource per tutta l'app: gli eventi di coda e di storia
+ * invalidano le query di React Query, quelli di chat vanno a chi è iscritto.
+ */
+
+type ChatListener = (event: { kind: string; [k: string]: unknown }) => void;
+const chatListeners = new Map<string, Set<ChatListener>>();
+
+export function onChatEvent(chatId: string, fn: ChatListener): () => void {
+  const set = chatListeners.get(chatId) ?? new Set();
+  set.add(fn);
+  chatListeners.set(chatId, set);
+  return () => set.delete(fn);
+}
+
+export function useLiveEvents(): void {
+  const qc = useQueryClient();
+  useEffect(() => {
+    const es = new EventSource("/api/events");
+    const story = (e: MessageEvent) => {
+      const data = JSON.parse(e.data) as { storyId?: string };
+      if (data.storyId) void qc.invalidateQueries({ queryKey: ["story", data.storyId] });
+    };
+    es.addEventListener("queue", story);
+    es.addEventListener("story", story);
+    es.addEventListener("project", (e) => {
+      const { projectId } = JSON.parse((e as MessageEvent).data) as { projectId: string };
+      void qc.invalidateQueries({ queryKey: ["project", projectId] });
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+    });
+    es.addEventListener("chat", (e) => {
+      const { chatId, event } = JSON.parse((e as MessageEvent).data) as { chatId: string; event: { kind: string } };
+      for (const fn of chatListeners.get(chatId) ?? []) fn(event);
+    });
+    return () => es.close();
+  }, [qc]);
+}

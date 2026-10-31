@@ -1,0 +1,123 @@
+import type { Character, ImageVersion, Location, NarrativeStyle, Story, Style } from "../../src/schemas";
+
+/** Chiamate al servizio web e tipi condivisi con il core. */
+
+export type { Character, ImageVersion, Location, NarrativeStyle, Story, Style };
+
+export async function api<T = unknown>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api${url}`, {
+    method,
+    headers: body === undefined || body instanceof FormData ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Errore ${res.status}`);
+  return data as T;
+}
+
+export const get = <T,>(url: string) => api<T>("GET", url);
+
+export function storyImage(storyId: string, file: string, max = 512): string {
+  return `/api/stories/${storyId}/image?file=${encodeURIComponent(file)}&max=${max}`;
+}
+
+export function libraryImage(templateId: string, file: string, max = 512): string {
+  return `/api/library/${templateId}/image?file=${encodeURIComponent(file)}&max=${max}`;
+}
+
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  brief: string;
+  updatedAt: string;
+  archived: boolean;
+  stories: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  brief: string;
+  storyIds: string[];
+  defaults: { chatModel?: string; effort?: string; autonomous?: boolean };
+}
+
+export interface StorySummary {
+  id: string;
+  title: string;
+  phase: Story["phase"];
+  updatedAt: string;
+  panels: number;
+  pages: number;
+}
+
+export interface StoryView {
+  story: Story;
+  jobs: { queued: number; running: number; failed: number; costUsd: number };
+}
+
+export interface LibraryItem {
+  id: string;
+  kind: "character" | "location" | "style" | "narrative";
+  name: string;
+  version: number;
+  cover?: string;
+}
+
+export interface ModelInfo {
+  ref: string;
+  id: string;
+  name: string;
+  reasoning: boolean;
+  vision: boolean;
+  thinkingLevels: string[];
+}
+
+export interface ModelsResponse {
+  providers: { provider: string; configured: boolean; models: ModelInfo[] }[];
+  default?: string;
+  effort: string;
+}
+
+export type ChatSection = "general" | "characters" | "locations" | "style" | "narrative" | "plot" | "storyboard" | "production" | "reader" | "library";
+
+export interface ChatMeta {
+  id: string;
+  title: string;
+  projectId?: string;
+  storyId?: string;
+  section: ChatSection;
+  autonomous: boolean;
+  model: string;
+  effort: string;
+  pendingGate?: { type: string; storyId: string; message: string; at: string };
+}
+
+export interface UiToolCall {
+  id: string;
+  name: string;
+  label: string;
+  isError?: boolean;
+  text?: string;
+  role?: string;
+  running?: boolean;
+}
+
+export interface UiMessage {
+  role: "user" | "assistant";
+  text: string;
+  tools: UiToolCall[];
+  at: number;
+  error?: string;
+}
+
+export interface ChatView {
+  meta: ChatMeta;
+  transcript: UiMessage[];
+  running: boolean;
+}
+
+/** Immagine da mostrare per un asset: approvata, altrimenti l'ultima proposta. */
+export function coverOf(asset: { candidates: ImageVersion[]; approvedId?: string }): ImageVersion | undefined {
+  return asset.candidates.find((c) => c.id === asset.approvedId) ?? asset.candidates.at(-1);
+}
