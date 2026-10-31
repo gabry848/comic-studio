@@ -1,0 +1,583 @@
+import { Type } from "@earendil-works/pi-ai";
+import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import { publish } from "../bus.js";
+import {
+  addPitches,
+  addStyleTest,
+  applyLayout,
+  approveDesign,
+  approveStyleSample,
+  budgetStatus,
+  cancelProduction,
+  CharacterInput,
+  createProjectStory,
+  createStory,
+  EngineEnum,
+  estimateImageCostUsd,
+  exportStory,
+  generateDesign,
+  generatePageSheet,
+  generateStyleSamples,
+  generateThumbnails,
+  getConfig,
+  imageForModel,
+  LetteringEnum,
+  listLibrary,
+  listStories,
+  listTemplates,
+  loadStory,
+  LocationInput,
+  NarrativeStyle,
+  PanelPatch,
+  patchStory,
+  Phase,
+  PitchInput,
+  PitchReviewInput,
+  Preferences,
+  productionStatus,
+  projectStories,
+  publishToLibrary,
+  QualityEnum,
+  regeneratePanel,
+  removeCastMember,
+  renderPages,
+  resolveImage,
+  reviewPanel,
+  reviewPitches,
+  ScriptPageInput,
+  saveScript,
+  selectPitch,
+  setNarrativeStyle,
+  startProduction,
+  storyForModel,
+  Style,
+  TemplateKind,
+  updateFromTemplate,
+  updatePanel,
+  updateStyleTest,
+  upsertCast,
+  usePageSheet,
+  useTemplate,
+  useUploadAsSheet,
+  z,
+  type Quality,
+  type Section,
+} from "../core.js";
+
+/**
+ * Tool dell'agent: adattatori sui services del core, con gli stessi nomi dei
+ * tool MCP (così le skill dei ruoli valgono anche qui) più libreria, stile
+ * narrativo, gate e delega. Gli schemi sono gli zod del core convertiti in JSON Schema.
+ */
+
+export interface ToolContext {
+  projectId?: string;
+  /** Il regista chiede una decisione all'utente (modalità per parti) o decide da solo. */
+  gate(type: GateType, storyId: string, message: string): { wait: boolean };
+  /** Lancia un sub-agent con il ruolo indicato e restituisce il suo riassunto. */
+  delegate(role: DelegateRole, task: string, signal?: AbortSignal): Promise<string>;
+}
+
+export const GATE_TYPES = ["pitch", "cast", "storyboard", "production", "other"] as const;
+export type GateType = (typeof GATE_TYPES)[number];
+export const DELEGATE_ROLES = ["pitch-writer", "pitch-critic", "screenwriter", "page-director", "character-designer", "panel-qa"] as const;
+export type DelegateRole = (typeof DELEGATE_ROLES)[number];
+
+type Out = string | { text: string; images?: { data: string; mimeType: string }[]; terminate?: boolean };
+
+export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
+  name: string;
+  label: string;
+  description: string;
+  schema: S;
+  /** Stima in USD delle generazioni che il tool mette in coda (per il tetto della modalità autonoma). */
+  estimate?: (args: z.infer<S>) => Promise<number>;
+  run: (args: z.infer<S>, ctx: ToolContext, signal?: AbortSignal) => Promise<Out>;
+}
+
+function def<S extends z.ZodObject>(d: ToolDef<S>): ToolDef {
+  return d as unknown as ToolDef;
+}
+
+const json = (summary: string, data: unknown) => `${summary}\n${JSON.stringify(data, null, 1)}`;
+const storyId = z.string().describe("id della storia");
+const changed = (args: unknown) => {
+  const sid = (args as { storyId?: string }).storyId;
+  if (sid) publish({ type: "story", storyId: sid });
+};
+
+// --- stime di costo (0 per i motori locali o finti)
+
+function paid(engine?: string): boolean {
+  const e = engine ?? getConfig().engine;
+  return e === "openai" || e === "xai";
+}
+
+function imageCost(width: number, height: number, quality: Quality, n = 1, refImages = 0): number {
+  return estimateImageCostUsd({ width, height, quality, n, refImages });
+}
+
+async function estimatePanels(args: { storyId: string; panelIds?: string[]; pages?: number[]; onlyMissing?: boolean; engine?: string; quality?: Quality }, thumb: boolean) {
+  if (!paid(args.engine)) return 0;
+  const s = await loadStory(args.storyId);
+  let targets = s.panels;
+  if (args.panelIds?.length) targets = targets.filter((p) => args.panelIds!.includes(p.id));
+  if (args.pages?.length) targets = targets.filter((p) => args.pages!.includes(p.page));
+  if (args.onlyMissing ?? true) targets = targets.filter((p) => (thumb ? !p.thumb : p.versions.length === 0 || p.status === "failed"));
+  const cfg = getConfig();
+  const q = args.quality ?? (thumb ? cfg.thumbQuality : cfg.defaultQuality);
+  return targets.length * imageCost(1024, 1536, q, 1, thumb ? 0 : 3);
+}
+
+// --- catalogo
+
+export const TOOL_DEFS: ToolDef[] = [
+  def({
+    name: "story_create",
+    label: "Nuova storia",
+    description: "Crea una nuova storia nel progetto corrente (Bibbia vuota in fase 'pitching'). Restituisce lo storyId.",
+    schema: z.object({
+      request: z.string().describe("Richiesta dell'utente, parola per parola"),
+      title: z.string().optional(),
+      language: z.string().default("it"),
+      preferences: Preferences.optional(),
+    }),
+    run: async (a, ctx) => {
+      const s = ctx.projectId ? await createProjectStory(ctx.projectId, a) : await createStory(a);
+      if (ctx.projectId) publish({ type: "project", projectId: ctx.projectId });
+      return `Storia creata. storyId=${s.id} (fase: pitching).`;
+    },
+  }),
+  def({
+    name: "story_list",
+    label: "Elenco storie",
+    description: "Elenca le storie del progetto corrente (o tutte se non c'è un progetto).",
+    schema: z.object({}),
+    run: async (_a, ctx) => json("Storie", ctx.projectId ? await projectStories(ctx.projectId) : await listStories()),
+  }),
+  def({
+    name: "story_get",
+    label: "Leggi la Bibbia",
+    description:
+      "Legge la Bibbia della storia. Chiedi solo le sezioni che ti servono: overview, pitches, cast, script, production, narrative (stile narrativo, prove, prove di stile grafico), log.",
+    schema: z.object({
+      storyId,
+      sections: z.array(z.enum(["overview", "pitches", "cast", "script", "production", "narrative", "log"])).default(["overview", "cast", "production"]),
+    }),
+    run: async (a) => JSON.stringify(storyForModel(await loadStory(a.storyId), a.sections as Section[]), null, 1),
+  }),
+  def({
+    name: "story_update",
+    label: "Aggiorna la storia",
+    description: "Aggiorna titolo, fase, preferenze, sinossi/trattamento, stile grafico (basePrompt in inglese), verso di lettura.",
+    schema: z.object({
+      storyId,
+      title: z.string().optional(),
+      phase: Phase.optional(),
+      preferences: Preferences.partial().optional(),
+      synopsis: z.string().optional(),
+      style: Style.optional(),
+      readingDirection: z.enum(["ltr", "rtl"]).optional(),
+      note: z.string().optional(),
+    }),
+    run: async ({ storyId: sid, ...patch }) => `Storia aggiornata (fase: ${(await patchStory(sid, patch)).phase}).`,
+  }),
+  def({
+    name: "pitches_add",
+    label: "Aggiungi soggetti",
+    description: "Salva uno o più pitch (soggetti). Ogni pitch riceve un id.",
+    schema: z.object({ storyId, pitches: z.array(PitchInput).min(1).max(6) }),
+    run: async (a) => `Salvati pitch: ${(await addPitches(a.storyId, a.pitches)).join(", ")}`,
+  }),
+  def({
+    name: "pitches_review",
+    label: "Valuta i soggetti",
+    description: "Salva le valutazioni del critico: punteggi 0-10 (originalità, coerenza, resa visiva, emozione), critica e posizione.",
+    schema: z.object({ storyId, reviews: z.array(PitchReviewInput).min(1) }),
+    run: async (a) => {
+      const { missing } = await reviewPitches(a.storyId, a.reviews);
+      if (missing.length) throw new Error(`Pitch non trovati: ${missing.join(", ")}`);
+      return "Valutazioni salvate.";
+    },
+  }),
+  def({
+    name: "pitch_select",
+    label: "Scegli il soggetto",
+    description: "Registra il pitch scelto e porta la storia in fase 'scripting'. Le richieste dell'utente vanno in notes.",
+    schema: z.object({ storyId, pitchId: z.string(), notes: z.string().optional() }),
+    run: async (a) => `Scelto «${(await selectPitch(a.storyId, a.pitchId, a.notes)).title}». Fase: scripting.`,
+  }),
+  def({
+    name: "cast_upsert",
+    label: "Crea/modifica cast e luoghi",
+    description: "Crea o aggiorna personaggi e luoghi (riconosciuti per id o nome). Le comparse (role 'extra') non ricevono model sheet.",
+    schema: z.object({ storyId, characters: z.array(CharacterInput).default([]), locations: z.array(LocationInput).default([]) }),
+    run: async (a) => json("Cast aggiornato.", await upsertCast(a.storyId, a)),
+  }),
+  def({
+    name: "cast_remove",
+    label: "Togli personaggio o luogo",
+    description: "Toglie un personaggio o un luogo dalla storia. Usalo solo se l'utente lo chiede.",
+    schema: z.object({ storyId, kind: z.enum(["character", "location"]), id: z.string() }),
+    run: async (a) => {
+      const r = await removeCastMember(a.storyId, a.kind, a.id);
+      return `Rimosso.${r.usedInPanels ? ` Attenzione: compariva in ${r.usedInPanels} vignette.` : ""}`;
+    },
+  }),
+  def({
+    name: "design_generate",
+    label: "Genera model sheet e luoghi",
+    description:
+      "Mette in coda model sheet dei personaggi (più varianti) e immagini dei luoghi. Le immagini caricate dall'utente vengono usate come riferimento. Senza id genera ciò che non ha ancora proposte. Risponde subito.",
+    schema: z.object({
+      storyId,
+      characterIds: z.array(z.string()).optional(),
+      locationIds: z.array(z.string()).optional(),
+      variants: z.number().int().min(1).max(4).default(2),
+      engine: EngineEnum.optional(),
+      quality: QualityEnum.optional(),
+    }),
+    estimate: async (a) => {
+      if (!paid(a.engine)) return 0;
+      const s = await loadStory(a.storyId);
+      const chars = a.characterIds ? a.characterIds.length : s.characters.filter((c) => c.role !== "extra" && !c.sheet.candidates.length).length;
+      const locs = a.locationIds ? a.locationIds.length : s.locations.filter((l) => !l.image.candidates.length).length;
+      const q = a.quality ?? getConfig().defaultQuality;
+      return chars * imageCost(1536, 1024, q, a.variants) + locs * imageCost(1536, 1024, q);
+    },
+    run: async ({ storyId: sid, ...opts }) => {
+      const r = await generateDesign(sid, opts);
+      return r.queued.length ? `In coda (${r.engine}, ${r.quality}): ${r.queued.join(", ")}.` : "Niente da generare: tutti hanno già proposte.";
+    },
+  }),
+  def({
+    name: "design_approve",
+    label: "Approva model sheet o luogo",
+    description: "Approva la proposta scelta per un personaggio o un luogo: diventa il riferimento delle vignette.",
+    schema: z.object({ storyId, kind: z.enum(["character", "location"]), id: z.string(), imageId: z.string() }),
+    run: async (a) => {
+      const r = await approveDesign(a.storyId, a.kind, a.id, a.imageId);
+      return `Approvato ${r.name}. Da approvare ancora: ${r.remaining}.`;
+    },
+  }),
+  def({
+    name: "upload_use",
+    label: "Usa immagine caricata",
+    description: "Usa direttamente un'immagine caricata dall'utente come model sheet (o immagine del luogo) approvata.",
+    schema: z.object({ storyId, kind: z.enum(["character", "location"]), id: z.string(), uploadId: z.string() }),
+    run: async (a) => {
+      await useUploadAsSheet(a.storyId, a.kind, a.id, a.uploadId);
+      return "Immagine approvata come riferimento.";
+    },
+  }),
+  def({
+    name: "style_samples_generate",
+    label: "Prove di stile grafico",
+    description: "Disegna prove dello stile grafico della storia su una scena d'esempio (subject, in inglese). Economico: qualità bassa.",
+    schema: z.object({ storyId, subject: z.string().optional(), n: z.number().int().min(1).max(4).default(1), engine: EngineEnum.optional() }),
+    estimate: async (a) => (paid(a.engine) ? a.n * imageCost(1024, 768, getConfig().thumbQuality) : 0),
+    run: async ({ storyId: sid, ...opts }) => {
+      const r = await generateStyleSamples(sid, opts);
+      return `Prove di stile in coda: ${r.n} (${r.engine}, ${r.quality}).`;
+    },
+  }),
+  def({
+    name: "style_sample_approve",
+    label: "Approva prova di stile",
+    description: "Approva una prova di stile grafico come riferimento visivo dello stile.",
+    schema: z.object({ storyId, imageId: z.string() }),
+    run: async (a) => {
+      await approveStyleSample(a.storyId, a.imageId);
+      return "Prova di stile approvata.";
+    },
+  }),
+  def({
+    name: "narrative_style_set",
+    label: "Stile narrativo",
+    description: "Imposta o modifica lo stile narrativo: voce, tono, ritmo, dialoghi, regole, esempi. I campi omessi restano invariati.",
+    schema: NarrativeStyle.partial().extend({ storyId }),
+    run: async ({ storyId: sid, ...patch }) => json("Stile narrativo salvato.", await setNarrativeStyle(sid, patch)),
+  }),
+  def({
+    name: "narrative_test_save",
+    label: "Salva prova narrativa",
+    description:
+      "Salva una prova dello stile narrativo: scrivi TU il testo (una scena, didascalie, dialoghi) rispettando lo stile, poi salvalo qui con la richiesta e, se c'è, la tua analisi di coerenza.",
+    schema: z.object({ storyId, prompt: z.string(), output: z.string(), analysis: z.string().optional(), model: z.string().optional() }),
+    run: async ({ storyId: sid, ...t }) => `Prova salvata: ${(await addStyleTest(sid, t)).id}`,
+  }),
+  def({
+    name: "narrative_test_analysis",
+    label: "Analisi prova narrativa",
+    description: "Salva l'analisi di una prova narrativa già esistente (cosa rispetta lo stile, cosa no, come correggere).",
+    schema: z.object({ storyId, testId: z.string(), analysis: z.string() }),
+    run: async (a) => {
+      await updateStyleTest(a.storyId, a.testId, { analysis: a.analysis });
+      return "Analisi salvata.";
+    },
+  }),
+  def({
+    name: "script_save",
+    label: "Salva la sceneggiatura",
+    description:
+      "Salva la sceneggiatura vignetta per vignetta. mode='replace' sostituisce tutto, 'append' aggiunge tavole, 'pages' sostituisce da startPage. Calcola subito l'impaginazione. Usa gli id di cast_upsert.",
+    schema: z.object({
+      storyId,
+      pages: z.array(ScriptPageInput).min(1).max(40),
+      mode: z.enum(["replace", "append", "pages"]).default("replace"),
+      startPage: z.number().int().min(1).optional(),
+    }),
+    run: async ({ storyId: sid, ...input }) => {
+      const { layout, warnings } = await saveScript(sid, input);
+      return `Sceneggiatura salvata e impaginata.\n${JSON.stringify({ layout }, null, 1)}${warnings.length ? `\nATTENZIONE:\n- ${warnings.join("\n- ")}` : ""}`;
+    },
+  }),
+  def({
+    name: "panel_update",
+    label: "Modifica una vignetta",
+    description: "Modifica una vignetta (descrizione, inquadratura, personaggi, nuvolette, peso, zona libera, versione). Non rigenera l'immagine.",
+    schema: PanelPatch.extend({ storyId, panelId: z.string() }),
+    run: async ({ storyId: sid, panelId, ...patch }) => {
+      const r = await updatePanel(sid, panelId, patch);
+      return `Vignetta aggiornata.${r.bakedLettering ? " Le nuvolette sono disegnate nell'immagine: rigenera la vignetta per vedere il nuovo testo." : ""}`;
+    },
+  }),
+  def({
+    name: "layout_templates",
+    label: "Template di tavola",
+    description: "Elenca i template di impaginazione (numero di vignette, pesi, uso consigliato).",
+    schema: z.object({ panels: z.number().int().min(1).max(9).optional() }),
+    run: async (a) => json("Template", listTemplates(a.panels)),
+  }),
+  def({
+    name: "layout_apply",
+    label: "Applica impaginazione",
+    description: "Imposta il template di una tavola, o ricalcola tutto se ometti page/templateId.",
+    schema: z.object({ storyId, page: z.number().int().optional(), templateId: z.string().optional() }),
+    run: async ({ storyId: sid, ...a }) => json("Impaginazione aggiornata.", await applyLayout(sid, a)),
+  }),
+  def({
+    name: "thumbnails_generate",
+    label: "Genera i thumbnail",
+    description: "Bozze veloci ed economiche delle vignette per controllare inquadrature e ritmo. Risponde subito.",
+    schema: z.object({
+      storyId,
+      pages: z.array(z.number().int()).optional(),
+      panelIds: z.array(z.string()).optional(),
+      engine: EngineEnum.optional(),
+      onlyMissing: z.boolean().default(true),
+    }),
+    estimate: (a) => estimatePanels(a, true),
+    run: async ({ storyId: sid, ...opts }) => {
+      const r = await generateThumbnails(sid, opts);
+      return `Thumbnail in coda: ${r.queued.length} (${r.engine}, ${r.quality}).`;
+    },
+  }),
+  def({
+    name: "production_start",
+    label: "Avvia la produzione",
+    description:
+      "Mette in coda le vignette definitive (prompt + model sheet + luogo + vignetta precedente). Di default genera solo quelle senza immagine o fallite. Risponde subito.",
+    schema: z.object({
+      storyId,
+      pages: z.array(z.number().int()).optional(),
+      panelIds: z.array(z.string()).optional(),
+      onlyMissing: z.boolean().default(true),
+      engine: EngineEnum.optional(),
+      quality: QualityEnum.optional(),
+      lettering: LetteringEnum.optional(),
+    }),
+    estimate: (a) => estimatePanels(a, false),
+    run: async ({ storyId: sid, ...opts }) => {
+      const r = await startProduction(sid, opts);
+      if (!r.queued.length) return "Nessuna vignetta da generare.";
+      return `Produzione avviata: ${r.queued.length} vignette (${r.engine}, ${r.quality}).${r.warnings.length ? `\nAvvisi: ${r.warnings.join("; ")}` : ""}`;
+    },
+  }),
+  def({
+    name: "production_status",
+    label: "Stato della produzione",
+    description: "Avanzamento della storia. Con waitSeconds (max 120) attende che la coda si svuoti prima di rispondere.",
+    schema: z.object({ storyId, waitSeconds: z.number().int().min(0).max(120).default(0) }),
+    run: async (a) => json("Stato produzione", await productionStatus(a.storyId, a.waitSeconds)),
+  }),
+  def({
+    name: "production_cancel",
+    label: "Ferma la produzione",
+    description: "Annulla i lavori ancora in coda della storia.",
+    schema: z.object({ storyId }),
+    run: async (a) => `Annullati ${await cancelProduction(a.storyId)} lavori.`,
+  }),
+  def({
+    name: "panel_regenerate",
+    label: "Rigenera una vignetta",
+    description: "Rigenera una vignetta (le versioni precedenti restano). fix = correzione concreta da aggiungere al prompt.",
+    schema: z.object({ storyId, panelId: z.string(), fix: z.string().optional(), quality: QualityEnum.optional(), engine: EngineEnum.optional(), lettering: LetteringEnum.optional() }),
+    estimate: async (a) => (paid(a.engine) ? imageCost(1024, 1536, a.quality ?? getConfig().defaultQuality, 1, 3) : 0),
+    run: async ({ storyId: sid, panelId, ...opts }) => {
+      await regeneratePanel(sid, panelId, opts);
+      return "Vignetta in coda per la rigenerazione.";
+    },
+  }),
+  def({
+    name: "panel_review",
+    label: "Esito QA vignetta",
+    description: "Esito del controllo qualità. ok=true approva; ok=false con autoFix rimette in coda con la correzione (massimo 3 tentativi).",
+    schema: z.object({ storyId, panelId: z.string(), ok: z.boolean(), notes: z.string(), autoFix: z.boolean().default(true), fix: z.string().optional() }),
+    run: async ({ storyId: sid, panelId, ...r }) => (await reviewPanel(sid, panelId, r)).message,
+  }),
+  def({
+    name: "image_view",
+    label: "Guarda un'immagine",
+    description: "Restituisce un'immagine da guardare: vignetta, model sheet, luogo o tavola composta.",
+    schema: z.object({
+      storyId,
+      panelId: z.string().optional(),
+      characterId: z.string().optional(),
+      locationId: z.string().optional(),
+      page: z.number().int().optional(),
+      imageId: z.string().optional(),
+      maxSide: z.number().int().min(256).max(2048).default(1024),
+    }),
+    run: async ({ storyId: sid, maxSide, ...target }) => {
+      const { file, label } = await resolveImage(sid, target);
+      return { text: label, images: [await imageForModel(sid, file, maxSide)] };
+    },
+  }),
+  def({
+    name: "page_sheet_generate",
+    label: "Genera una tavola intera",
+    description: "SPERIMENTALE: genera l'intera tavola in un'unica immagine (effetti tra vignette). Costa di più: usala solo con l'accordo dell'utente.",
+    schema: z.object({ storyId, page: z.number().int().min(1), lettering: z.enum(["none", "model"]).default("model"), quality: QualityEnum.default("high"), engine: EngineEnum.optional() }),
+    estimate: async (a) => (paid(a.engine) ? imageCost(1360, 2048, a.quality, 1, 4) : 0),
+    run: async ({ storyId: sid, ...opts }) => {
+      const r = await generatePageSheet(sid, opts);
+      return `Tavola ${opts.page} in coda come immagine unica (${r.engine}${r.model ? ` ${r.model}` : ""}).`;
+    },
+  }),
+  def({
+    name: "page_sheet_use",
+    label: "Tavola intera o vignette",
+    description: "Sceglie se nel render usare la tavola intera generata (true) o le vignette singole (false).",
+    schema: z.object({ storyId, page: z.number().int(), useSheet: z.boolean() }),
+    run: async (a) => {
+      await usePageSheet(a.storyId, a.page, a.useSheet);
+      return `Tavola ${a.page}: ${a.useSheet ? "immagine intera" : "vignette singole"}.`;
+    },
+  }),
+  def({
+    name: "pages_render",
+    label: "Componi le tavole",
+    description: "Compone le tavole con bordi e lettering. Poi controlla almeno la prima con image_view(page).",
+    schema: z.object({ storyId, pages: z.array(z.number().int()).optional() }),
+    run: async (a) => json("Tavole composte.", await renderPages(a.storyId, { pages: a.pages })),
+  }),
+  def({
+    name: "story_export",
+    label: "Esporta il fumetto",
+    description: "Esporta in PDF (con copertina) o CBZ.",
+    schema: z.object({ storyId, format: z.enum(["pdf", "cbz"]).default("pdf"), cover: z.boolean().default(true) }),
+    run: async ({ storyId: sid, ...opts }) => {
+      const r = await exportStory(sid, opts);
+      return `Esportato ${(opts.format ?? "pdf").toUpperCase()}: ${r.file} (${r.pages} tavole). L'utente lo scarica dalla sezione Lettura.`;
+    },
+  }),
+  def({
+    name: "budget_status",
+    label: "Budget",
+    description: "Spesa per le immagini: limite, speso, rimanente.",
+    schema: z.object({}),
+    run: async () => json("Budget immagini (USD)", await budgetStatus()),
+  }),
+  def({
+    name: "library_list",
+    label: "Libreria template",
+    description: "Elenca i template della libreria comune (personaggi, luoghi, stili grafici e narrativi pubblicati).",
+    schema: z.object({ kind: TemplateKind.optional() }),
+    run: async (a) => json("Libreria", await listLibrary(a.kind)),
+  }),
+  def({
+    name: "library_publish",
+    label: "Pubblica nella libreria",
+    description: "Pubblica un personaggio, un luogo, lo stile grafico o lo stile narrativo della storia come template per tutti i progetti.",
+    schema: z.object({ storyId, kind: TemplateKind, entityId: z.string().optional().describe("id del personaggio o luogo"), name: z.string().optional() }),
+    run: async (a) => {
+      const t = await publishToLibrary(a.storyId, a.kind, a.entityId, a.name);
+      return `Pubblicato «${t.name}» (template ${t.id}, versione ${t.version}).`;
+    },
+  }),
+  def({
+    name: "library_use",
+    label: "Usa un template",
+    description: "Copia un template della libreria nella storia (personaggio, luogo, stile).",
+    schema: z.object({ storyId, templateId: z.string() }),
+    run: async (a) => json("Template copiato nella storia.", await useTemplate(a.storyId, a.templateId)),
+  }),
+  def({
+    name: "library_update",
+    label: "Aggiorna dal template",
+    description: "Ricopia nella storia l'ultima versione del template da cui viene l'elemento. Sovrascrive le modifiche locali: chiedi prima all'utente.",
+    schema: z.object({ storyId, kind: TemplateKind, entityId: z.string().optional() }),
+    run: async (a) => {
+      const r = await updateFromTemplate(a.storyId, a.kind, a.entityId);
+      return `Aggiornato dal template: v${r.from} → v${r.to}.`;
+    },
+  }),
+  def({
+    name: "gate",
+    label: "Decisione dell'utente",
+    description:
+      "Gate del flusso: chiamalo dopo i soggetti (pitch), dopo le model sheet (cast), dopo i thumbnail (storyboard) e prima di una produzione costosa (production). In modalità per parti la corsa si ferma e l'utente decide dall'interfaccia; in modalità autonoma il tool ti dice di decidere tu.",
+    schema: z.object({ type: z.enum(GATE_TYPES), storyId, message: z.string().describe("Cosa deve decidere l'utente, in una o due frasi") }),
+    run: async (a, ctx) => {
+      const { wait } = ctx.gate(a.type, a.storyId, a.message);
+      return wait
+        ? { text: "Gate aperto: l'interfaccia mostra la scelta all'utente. Fermati qui e aspetta la sua risposta.", terminate: true }
+        : "Modalità autonoma: decidi tu, scrivi la scelta in una riga e prosegui.";
+    },
+  }),
+  def({
+    name: "delegate",
+    label: "Delega a un ruolo",
+    description:
+      "Affida un compito a un sub-agent specializzato (pitch-writer, pitch-critic, screenwriter, page-director, character-designer, panel-qa). Passa nel task lo storyId, cosa fare e i vincoli dell'utente. Restituisce un riassunto. Puoi chiamarne più di uno insieme.",
+    schema: z.object({ role: z.enum(DELEGATE_ROLES), task: z.string() }),
+    run: async (a, ctx, signal) => ctx.delegate(a.role, a.task, signal),
+  }),
+];
+
+const BY_NAME = new Map(TOOL_DEFS.map((d) => [d.name, d]));
+
+export function toolDef(name: string): ToolDef | undefined {
+  return BY_NAME.get(name);
+}
+
+/** JSON Schema per il modello: dallo zod del core, senza la chiave $schema. */
+function parameters(schema: z.ZodObject) {
+  const { $schema: _ignored, ...rest } = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
+  return Type.Unsafe(rest);
+}
+
+export function buildTools(names: readonly string[], ctx: ToolContext): AgentTool<any>[] {
+  return names.map((name) => {
+    const d = BY_NAME.get(name);
+    if (!d) throw new Error(`Tool sconosciuto: ${name}`);
+    return {
+      name: d.name,
+      label: d.label,
+      description: d.description,
+      parameters: parameters(d.schema),
+      execute: async (_id, params, signal): Promise<AgentToolResult<undefined>> => {
+        const args = d.schema.parse(params);
+        const out = await d.run(args, ctx, signal);
+        changed(args);
+        if (typeof out === "string") return { content: [{ type: "text", text: out }], details: undefined };
+        return {
+          content: [{ type: "text", text: out.text }, ...(out.images ?? []).map((i) => ({ type: "image" as const, ...i }))],
+          details: undefined,
+          ...(out.terminate ? { terminate: true } : {}),
+        };
+      },
+    };
+  });
+}

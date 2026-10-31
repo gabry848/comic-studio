@@ -1,0 +1,135 @@
+import { loadProject, loadStory, readRoleBrief, type Role } from "../core.js";
+import type { DelegateRole } from "./tools.js";
+
+/**
+ * Prompt dell'agent: le skill dei ruoli (le stesse del server MCP) più le
+ * regole della web app, e il blocco di contesto aggiunto a ogni messaggio.
+ */
+
+export const SECTIONS = ["general", "characters", "locations", "style", "narrative", "plot", "storyboard", "production", "reader", "library"] as const;
+export type ChatSection = (typeof SECTIONS)[number];
+
+export const SECTION_LABEL: Record<ChatSection, string> = {
+  general: "chat generale del progetto",
+  characters: "Personaggi",
+  locations: "Ambienti",
+  style: "Stile grafico",
+  narrative: "Stile narrativo",
+  plot: "Trama",
+  storyboard: "Bozze e storyboard",
+  production: "Produzione",
+  reader: "Lettura ed export",
+  library: "Libreria",
+};
+
+const READ = ["story_get", "story_list", "image_view", "budget_status"];
+const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
+
+/** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
+export const SECTION_TOOLS: Record<ChatSection, string[]> = {
+  general: [], // tutti, vedi toolsFor
+  characters: [...READ, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
+  locations: [...READ, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
+  style: [...READ, "story_update", "style_samples_generate", "style_sample_approve", ...LIBRARY],
+  narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY],
+  plot: [...READ, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
+  storyboard: [...READ, "panel_update", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "gate"],
+  production: [...READ, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
+  reader: [...READ, "pages_render", "story_export"],
+  library: [...READ, ...LIBRARY],
+};
+
+export const ROLE_TOOLS: Record<DelegateRole, string[]> = {
+  "pitch-writer": ["story_get", "pitches_add"],
+  "pitch-critic": ["story_get", "pitches_review"],
+  screenwriter: ["story_get", "story_update", "cast_upsert", "script_save", "layout_templates", "narrative_style_set"],
+  "page-director": ["story_get", "panel_update", "layout_templates", "layout_apply"],
+  "character-designer": ["story_get", "cast_upsert", "design_generate", "image_view"],
+  "panel-qa": ["story_get", "image_view", "panel_review"],
+};
+
+const WEB_RULES = `
+# Regole della web app
+Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale schede, immagini e avanzamento nelle sezioni dell'interfaccia.
+- I tool show_* e role_brief non esistono: l'interfaccia si aggiorna da sola. Dove le istruzioni dicono di mostrare un widget, informa l'utente in una riga.
+- Ai gate (soggetti, cast, storyboard, produzione costosa) chiama il tool gate. Ogni messaggio dell'utente porta un blocco <contesto> con la modalità: "per parti" = gate si ferma e aspetta; "autonoma" = decidi tu e dichiara la scelta in una riga.
+- Per i sub-agent usa il tool delegate (al posto di "lancia un sub-agent"); più deleghe nello stesso turno girano in parallelo.
+- Le generazioni partono in background: dopo averle avviate usa production_status con waitSeconds per attendere quando ti serve il risultato.
+- Non inventare id: leggili con story_get. I testi di stile narrativo li scrivi tu e li salvi con narrative_test_save.
+- Rispondi in italiano, in modo breve: cosa hai fatto, cosa serve dall'utente.
+`.trim();
+
+export async function directorPrompt(): Promise<string> {
+  return `${await readRoleBrief("director")}\n\n${WEB_RULES}`;
+}
+
+const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
+  characters:
+    "Sei nella sezione Personaggi. Crei e modifichi i personaggi della storia selezionata, generi e approvi le model sheet. Per i personaggi richiesti in base alla storia, leggi prima trama e sinossi. Se l'utente ha caricato immagini, design_generate le usa come riferimento; upload_use le approva direttamente.",
+  locations: "Sei nella sezione Ambienti. Crei e modifichi i luoghi ricorrenti della storia e ne generi le immagini di riferimento.",
+  style:
+    "Sei nella sezione Stile grafico. Definisci lo stile con story_update(style) (basePrompt in inglese, palette, cose da evitare) e lo verifichi con prove di stile economiche.",
+  narrative:
+    "Sei nella sezione Stile narrativo. Definisci come viene raccontata la storia (voce, tono, ritmo, dialoghi, regole, esempi). Per i test scrivi tu brevi brani nello stile e salvali con narrative_test_save; per le analisi confronta testi e sceneggiatura con lo stile e salva il risultato.",
+  plot: "Sei nella sezione Trama: soggetti, scelta del soggetto, sinossi e sceneggiatura. Delega soggettisti, critico, sceneggiatore e impaginatore quando il lavoro è ampio.",
+  storyboard: "Sei nella sezione Bozze e storyboard: inquadrature, ritmo, pesi delle vignette, impaginazione e thumbnail.",
+  production: "Sei nella sezione Produzione: vignette definitive, controllo qualità (delega panel-qa), rigenerazioni e tavole intere.",
+  reader: "Sei nella sezione Lettura ed export: composizione delle tavole ed export PDF/CBZ.",
+  library: "Sei nella Libreria: template di personaggi, luoghi e stili comuni a tutti i progetti.",
+};
+
+export async function sectionPrompt(section: ChatSection): Promise<string> {
+  if (section === "general") return directorPrompt();
+  return [
+    "# Assistente di sezione di Comic Studio",
+    SECTION_FOCUS[section] ?? "",
+    "Lavori su quello che l'utente sta guardando (vedi <contesto>). Fai solo ciò che chiede; per lavori che toccano altre sezioni suggerisci la chat generale.",
+    WEB_RULES,
+  ].join("\n\n");
+}
+
+export async function rolePrompt(role: DelegateRole): Promise<string> {
+  return [
+    await readRoleBrief(role as Role),
+    "# Come lavori qui",
+    "Sei un sub-agent lanciato dal regista dentro Comic Studio Web: queste sono già le tue istruzioni (il tool role_brief non esiste). Lavora con i tool, poi rispondi con un riassunto di 5-10 righe per il regista.",
+  ].join("\n\n");
+}
+
+export interface ChatView {
+  storyId?: string;
+  section?: ChatSection;
+  entityKind?: "character" | "location" | "panel" | "page";
+  entityId?: string;
+}
+
+/** Blocco <contesto> messo davanti a ogni messaggio dell'utente. */
+export async function contextBlock(projectId: string | undefined, view: ChatView, autonomous: boolean): Promise<string> {
+  const lines = [`Modalità: ${autonomous ? "autonoma" : "per parti"}`];
+  if (projectId) {
+    const p = await loadProject(projectId).catch(() => undefined);
+    if (p) lines.push(`Progetto: ${p.name} (id ${p.id})${p.brief ? ` — ${p.brief.slice(0, 200)}` : ""}`);
+  }
+  if (view.storyId) {
+    const s = await loadStory(view.storyId).catch(() => undefined);
+    if (s) {
+      lines.push(`Storia: ${s.title} (storyId ${s.id}, fase ${s.phase})`);
+      if (view.entityKind && view.entityId) {
+        const name =
+          view.entityKind === "character"
+            ? s.characters.find((c) => c.id === view.entityId)?.name
+            : view.entityKind === "location"
+              ? s.locations.find((l) => l.id === view.entityId)?.name
+              : undefined;
+        lines.push(`Selezionato: ${view.entityKind} ${name ? `«${name}» ` : ""}(id ${view.entityId})`);
+      }
+    }
+  }
+  if (view.section) lines.push(`Sezione aperta: ${SECTION_LABEL[view.section]}`);
+  return `<contesto>\n${lines.join("\n")}\n</contesto>`;
+}
+
+/** Toglie il blocco di contesto dal testo di un messaggio utente (per mostrarlo nell'interfaccia). */
+export function stripContext(text: string): string {
+  return text.replace(/^<contesto>[\s\S]*?<\/contesto>\s*/, "");
+}

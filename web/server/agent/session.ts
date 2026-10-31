@@ -1,0 +1,346 @@
+import { existsSync } from "node:fs";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { Agent, type AgentEvent, type AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { publish } from "../bus.js";
+import { budgetStatus, getConfig, loadProject, newId, withLock, writeAtomic, z } from "../core.js";
+import { getSettings } from "../settings.js";
+import { clampEffort, defaultModelRef, models, resolveModel } from "./models.js";
+import { contextBlock, ROLE_TOOLS, rolePrompt, SECTION_TOOLS, SECTIONS, sectionPrompt, stripContext, type ChatView } from "./prompts.js";
+import { buildTools, GATE_TYPES, TOOL_DEFS, toolDef, type DelegateRole, type GateType, type ToolContext } from "./tools.js";
+
+/**
+ * Sessioni di chat con l'agent Pi. Una sessione = un Agent con la sua
+ * conversazione, salvata in <dataDir>/chats/<id>.json. La chat generale del
+ * progetto è il regista con tutti i tool; le chat di sezione hanno un set ridotto.
+ */
+
+export const ChatMeta = z.object({
+  id: z.string(),
+  title: z.string(),
+  projectId: z.string().optional(),
+  storyId: z.string().optional(),
+  section: z.enum(SECTIONS),
+  autonomous: z.boolean().default(false),
+  model: z.string(),
+  effort: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  pendingGate: z.object({ type: z.enum(GATE_TYPES), storyId: z.string(), message: z.string(), at: z.string() }).optional(),
+});
+export type ChatMeta = z.infer<typeof ChatMeta>;
+
+/** Evento verso l'interfaccia, semplificato rispetto a quelli di pi-agent-core. */
+export type ChatEvent =
+  | { kind: "start" }
+  | { kind: "delta"; text: string }
+  | { kind: "tool_start"; id: string; name: string; label: string; role?: string }
+  | { kind: "tool_end"; id: string; name: string; isError: boolean; text: string; role?: string }
+  | { kind: "message"; message: UiMessage }
+  | { kind: "gate"; gate: NonNullable<ChatMeta["pendingGate"]> }
+  | { kind: "error"; message: string }
+  | { kind: "idle" }
+  | { kind: "meta"; meta: ChatMeta };
+
+export interface UiToolCall {
+  id: string;
+  name: string;
+  label: string;
+  isError?: boolean;
+  text?: string;
+}
+export interface UiMessage {
+  role: "user" | "assistant";
+  text: string;
+  tools: UiToolCall[];
+  at: number;
+  error?: string;
+}
+
+const chatsDir = () => path.join(getConfig().dataDir, "chats");
+const chatFile = (id: string) => {
+  if (!/^chat_[a-f0-9]{8}$/.test(id)) throw new Error(`chatId non valido: ${id}`);
+  return path.join(chatsDir(), `${id}.json`);
+};
+
+const label = (name: string) => toolDef(name)?.label ?? name;
+const textOf = (content: unknown): string =>
+  typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content
+          .filter((b) => b?.type === "text")
+          .map((b) => b.text)
+          .join("\n")
+      : "";
+
+/** Conversazione per l'interfaccia: messaggi utente e risposte con i tool usati. */
+export function transcriptForUi(messages: AgentMessage[]): UiMessage[] {
+  const out: UiMessage[] = [];
+  const byCall = new Map<string, UiToolCall>();
+  for (const m of messages as { role: string; content: unknown; timestamp?: number; toolCallId?: string; isError?: boolean; errorMessage?: string }[]) {
+    if (m.role === "user") {
+      out.push({ role: "user", text: stripContext(textOf(m.content)), tools: [], at: m.timestamp ?? 0 });
+    } else if (m.role === "assistant") {
+      const blocks = (m.content as { type: string; text?: string; id?: string; name?: string }[]) ?? [];
+      const tools = blocks.filter((b) => b.type === "toolCall").map((b) => ({ id: b.id!, name: b.name!, label: label(b.name!) }));
+      for (const t of tools) byCall.set(t.id, t);
+      const text = textOf(blocks);
+      const last = out.at(-1);
+      if (last?.role === "assistant" && !last.text && !last.error) {
+        last.text = text;
+        last.tools.push(...tools);
+      } else {
+        out.push({ role: "assistant", text, tools, at: m.timestamp ?? 0, error: m.errorMessage });
+      }
+    } else if (m.role === "toolResult" && m.toolCallId) {
+      const t = byCall.get(m.toolCallId);
+      if (t) {
+        t.isError = m.isError;
+        t.text = textOf(m.content).slice(0, 400);
+      }
+    }
+  }
+  return out;
+}
+
+export class ChatSession {
+  private agent!: Agent;
+  private runStartSpent = 0;
+
+  private constructor(public meta: ChatMeta) {}
+
+  private emit(event: ChatEvent) {
+    publish({ type: "chat", chatId: this.meta.id, event });
+  }
+
+  get running(): boolean {
+    return this.agent.state.isStreaming;
+  }
+
+  private toolNames(): string[] {
+    return this.meta.section === "general" ? TOOL_DEFS.map((d) => d.name) : SECTION_TOOLS[this.meta.section];
+  }
+
+  private context(): ToolContext {
+    return {
+      projectId: this.meta.projectId,
+      gate: (type: GateType, storyId: string, message: string) => {
+        if (this.meta.autonomous) return { wait: false };
+        this.meta.pendingGate = { type, storyId, message, at: new Date().toISOString() };
+        this.emit({ kind: "gate", gate: this.meta.pendingGate });
+        return { wait: true };
+      },
+      delegate: (role, task, signal) => this.delegate(role, task, signal),
+    };
+  }
+
+  private async init(messages: AgentMessage[]) {
+    const model = resolveModel(this.meta.model);
+    const systemPrompt = await sectionPrompt(this.meta.section);
+    // il primo messaggio di sistema (prompt + tool) si ricostruisce sempre: prompt e tool possono essere cambiati
+    const rest = messages[0]?.role === "system" ? messages.slice(1) : messages;
+    this.agent = new Agent({
+      initialState: {
+        systemPrompt,
+        model,
+        thinkingLevel: clampEffort(model, this.meta.effort) as ThinkingLevel,
+        tools: buildTools(this.toolNames(), this.context()),
+        messages: rest,
+      },
+      streamFn: models.streamSimple.bind(models),
+      sessionId: this.meta.id,
+      beforeToolCall: async ({ toolCall, args }) => this.checkBudget(toolCall.name, args),
+    });
+    this.agent.subscribe((e) => this.onEvent(e));
+  }
+
+  /** In modalità autonoma blocca i tool che sforerebbero il tetto di spesa della corsa. */
+  private async checkBudget(name: string, args: unknown) {
+    if (!this.meta.autonomous) return undefined;
+    const d = toolDef(name);
+    if (!d?.estimate) return undefined;
+    const estimate = await d.estimate(d.schema.parse(args));
+    if (estimate <= 0) return undefined;
+    const cap = (await getSettings()).budget.autopilotRunUsd;
+    const b = await budgetStatus();
+    const spent = b.spentUsd + b.inFlightUsd - this.runStartSpent;
+    if (spent + estimate <= cap) return undefined;
+    return {
+      block: true,
+      reason: `Bloccato: in modalità autonoma il tetto di questa corsa è ${cap.toFixed(2)} $ (già spesi ${spent.toFixed(2)} $, questa azione ne costerebbe circa ${estimate.toFixed(2)}). Fermati e chiedi all'utente se alzare il tetto nelle Impostazioni o proseguire per parti.`,
+    };
+  }
+
+  private onEvent(e: AgentEvent) {
+    switch (e.type) {
+      case "agent_start":
+        this.emit({ kind: "start" });
+        break;
+      case "message_update":
+        if (e.assistantMessageEvent.type === "text_delta") this.emit({ kind: "delta", text: e.assistantMessageEvent.delta });
+        break;
+      case "tool_execution_start":
+        this.emit({ kind: "tool_start", id: e.toolCallId, name: e.toolName, label: label(e.toolName) });
+        break;
+      case "tool_execution_end":
+        this.emit({ kind: "tool_end", id: e.toolCallId, name: e.toolName, isError: e.isError, text: textOf(e.result?.content).slice(0, 400) });
+        break;
+      case "message_end": {
+        const ui = transcriptForUi([e.message]);
+        const msg = ui[0];
+        if (msg?.role === "assistant") this.emit({ kind: "message", message: msg });
+        break;
+      }
+      case "agent_end":
+        return this.save().then(() => this.emit({ kind: "idle" }));
+    }
+  }
+
+  private async delegate(role: DelegateRole, task: string, signal?: AbortSignal): Promise<string> {
+    const childCtx: ToolContext = {
+      projectId: this.meta.projectId,
+      gate: () => ({ wait: false }),
+      delegate: async () => {
+        throw new Error("Un sub-agent non può delegare");
+      },
+    };
+    const child = new Agent({
+      initialState: {
+        systemPrompt: await rolePrompt(role),
+        model: this.agent.state.model,
+        thinkingLevel: this.agent.state.thinkingLevel,
+        tools: buildTools(ROLE_TOOLS[role], childCtx),
+      },
+      streamFn: models.streamSimple.bind(models),
+    });
+    child.subscribe((e) => {
+      if (e.type === "tool_execution_start") this.emit({ kind: "tool_start", id: e.toolCallId, name: e.toolName, label: label(e.toolName), role });
+      if (e.type === "tool_execution_end")
+        this.emit({ kind: "tool_end", id: e.toolCallId, name: e.toolName, isError: e.isError, text: textOf(e.result?.content).slice(0, 400), role });
+    });
+    const onAbort = () => child.abort();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      await child.prompt(task);
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+    }
+    const last = [...child.state.messages].reverse().find((m) => m.role === "assistant") as { content: unknown; stopReason?: string; errorMessage?: string } | undefined;
+    if (!last) throw new Error(`Il sub-agent ${role} non ha risposto`);
+    if (last.stopReason === "error" || last.stopReason === "aborted") throw new Error(`Il sub-agent ${role} si è fermato: ${last.errorMessage ?? last.stopReason}`);
+    return textOf(last.content) || `${role}: lavoro completato.`;
+  }
+
+  /** Invia un messaggio dell'utente; la risposta arriva come eventi SSE. */
+  async send(text: string, view: ChatView): Promise<void> {
+    if (this.running) throw new Error("L'agent sta già lavorando: usa Interrompi per correggerlo o Ferma per fermarlo");
+    this.meta.pendingGate = undefined;
+    const b = await budgetStatus();
+    this.runStartSpent = b.spentUsd + b.inFlightUsd;
+    const ctx = await contextBlock(this.meta.projectId, { storyId: view.storyId ?? this.meta.storyId, ...view, section: view.section ?? this.meta.section }, this.meta.autonomous);
+    if (view.storyId) this.meta.storyId = view.storyId;
+    if (this.meta.title === "Nuova chat") this.meta.title = text.slice(0, 60);
+    await this.save();
+    void this.agent.prompt(`${ctx}\n\n${text}`).catch((e: Error) => this.emit({ kind: "error", message: e.message }));
+  }
+
+  /** Correzione mentre lavora: arriva all'agent dopo i tool in corso. */
+  steer(text: string): void {
+    if (!this.running) throw new Error("L'agent non sta lavorando");
+    this.agent.steer({ role: "user", content: text, timestamp: Date.now() });
+  }
+
+  abort(): void {
+    this.agent.abort();
+  }
+
+  async update(patch: { autonomous?: boolean; model?: string; effort?: string; title?: string }): Promise<ChatMeta> {
+    if (patch.model) {
+      const m = resolveModel(patch.model);
+      this.meta.model = patch.model;
+      this.agent.state.model = m;
+      this.agent.state.thinkingLevel = clampEffort(m, this.meta.effort) as ThinkingLevel;
+    }
+    if (patch.effort) {
+      this.meta.effort = patch.effort;
+      this.agent.state.thinkingLevel = clampEffort(this.agent.state.model, patch.effort) as ThinkingLevel;
+    }
+    if (patch.autonomous !== undefined) this.meta.autonomous = patch.autonomous;
+    if (patch.title) this.meta.title = patch.title;
+    await this.save();
+    this.emit({ kind: "meta", meta: this.meta });
+    return this.meta;
+  }
+
+  view() {
+    return { meta: this.meta, transcript: transcriptForUi(this.agent.state.messages), running: this.running };
+  }
+
+  async save(): Promise<void> {
+    this.meta.updatedAt = new Date().toISOString();
+    await withLock(`chat:${this.meta.id}`, () =>
+      writeAtomic(chatFile(this.meta.id), JSON.stringify({ meta: this.meta, messages: this.agent.state.messages }, null, 1)),
+    );
+  }
+
+  // --- registro delle sessioni aperte
+
+  private static open = new Map<string, ChatSession>();
+
+  static async create(input: { projectId?: string; storyId?: string; section: ChatMeta["section"]; title?: string; autonomous?: boolean; model?: string; effort?: string }) {
+    const settings = await getSettings();
+    const project = input.projectId ? await loadProject(input.projectId) : undefined;
+    const now = new Date().toISOString();
+    const meta = ChatMeta.parse({
+      id: newId("chat"),
+      title: input.title ?? "Nuova chat",
+      projectId: input.projectId,
+      storyId: input.storyId,
+      section: input.section,
+      autonomous: input.autonomous ?? project?.defaults.autonomous ?? false,
+      model: await defaultModelRef(input.model ?? project?.defaults.chatModel ?? settings.chat.model),
+      effort: input.effort ?? project?.defaults.effort ?? settings.chat.effort,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const s = new ChatSession(meta);
+    await s.init([]);
+    await s.save();
+    ChatSession.open.set(meta.id, s);
+    return s;
+  }
+
+  static async get(id: string): Promise<ChatSession> {
+    const cached = ChatSession.open.get(id);
+    if (cached) return cached;
+    const file = chatFile(id);
+    if (!existsSync(file)) throw new Error(`Chat non trovata: ${id}`);
+    const raw = JSON.parse(await fs.readFile(file, "utf8")) as { meta: unknown; messages: AgentMessage[] };
+    const s = new ChatSession(ChatMeta.parse(raw.meta));
+    await s.init(raw.messages ?? []);
+    ChatSession.open.set(id, s);
+    return s;
+  }
+
+  static async list(filter: { projectId?: string; storyId?: string; section?: string } = {}): Promise<ChatMeta[]> {
+    if (!existsSync(chatsDir())) return [];
+    const out: ChatMeta[] = [];
+    for (const f of await fs.readdir(chatsDir())) {
+      if (!f.endsWith(".json")) continue;
+      try {
+        const cached = ChatSession.open.get(f.slice(0, -5));
+        const meta = cached?.meta ?? ChatMeta.parse(JSON.parse(await fs.readFile(path.join(chatsDir(), f), "utf8")).meta);
+        if (filter.projectId && meta.projectId !== filter.projectId) continue;
+        if (filter.storyId && meta.storyId !== filter.storyId) continue;
+        if (filter.section && meta.section !== filter.section) continue;
+        out.push(meta);
+      } catch {
+        // file rovinato: lo saltiamo
+      }
+    }
+    return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+}
+

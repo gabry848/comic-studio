@@ -39,23 +39,25 @@ export async function loadRef(storyId: string, file: string, label: string, maxS
   return { label, data, mime: "image/jpeg" };
 }
 
-/** Anteprima JPEG come data URL, con cache su disco. */
-export async function previewDataUrl(storyId: string, file: string, maxSide = 512): Promise<string> {
+/** Anteprima JPEG ridotta, con cache su disco: restituisce il percorso del file in cache. */
+export async function previewFile(storyId: string, file: string, maxSide = 512): Promise<string> {
   const src = storyFile(storyId, file);
-  const cacheRel = `cache/${maxSide}/${file.replace(/[\\/]/g, "__")}.jpg`;
-  const cache = storyFile(storyId, cacheRel);
-  let buf: Buffer;
+  const cache = storyFile(storyId, `cache/${maxSide}/${file.replace(/[\\/]/g, "__")}.jpg`);
   const srcStat = await fs.stat(src);
-  if (existsSync(cache) && (await fs.stat(cache)).mtimeMs >= srcStat.mtimeMs) {
-    buf = await fs.readFile(cache);
-  } else {
-    buf = await sharp(src)
+  if (!existsSync(cache) || (await fs.stat(cache)).mtimeMs < srcStat.mtimeMs) {
+    const buf = await sharp(src)
       .resize({ width: maxSide, height: maxSide, fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 80 })
       .toBuffer();
     await fs.mkdir(path.dirname(cache), { recursive: true });
     await fs.writeFile(cache, buf);
   }
+  return cache;
+}
+
+/** Anteprima JPEG come data URL, con cache su disco. */
+export async function previewDataUrl(storyId: string, file: string, maxSide = 512): Promise<string> {
+  const buf = await fs.readFile(await previewFile(storyId, file, maxSide));
   return `data:image/jpeg;base64,${buf.toString("base64")}`;
 }
 

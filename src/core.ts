@@ -3,6 +3,8 @@
  * La usano i tool MCP (src/tools) e il servizio web (web/server).
  */
 
+export { z } from "zod";
+
 export * from "./schemas.js";
 export * from "./store.js";
 export * from "./jobs.js";
@@ -11,7 +13,7 @@ export * from "./layout.js";
 export * from "./snapshot.js";
 export { getConfig, loadEnvFiles, PROJECT_ROOT, type Config, type EngineId, type Quality } from "./config.js";
 export { ENGINE_IDS, getEngine } from "./engines/index.js";
-export { imageForModel, previewDataUrl } from "./images.js";
+export { imageForModel, previewDataUrl, previewFile, saveImageVersion } from "./images.js";
 export { renderStory } from "./render.js";
 export { exportCbz, exportPdf } from "./export.js";
 

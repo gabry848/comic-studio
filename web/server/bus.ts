@@ -1,0 +1,32 @@
+import { onQueueChange, type QueueEvent } from "./core.js";
+
+/**
+ * Eventi verso il browser (via SSE): cambi della coda di generazione, storie
+ * modificate e flusso delle chat con l'agent.
+ */
+
+export type AppEvent =
+  | ({ type: "queue" } & QueueEvent)
+  | { type: "story"; storyId: string }
+  | { type: "project"; projectId: string }
+  | { type: "chat"; chatId: string; event: unknown };
+
+type Listener = (e: AppEvent) => void;
+const listeners = new Set<Listener>();
+
+export function subscribe(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function publish(e: AppEvent): void {
+  for (const fn of listeners) {
+    try {
+      fn(e);
+    } catch {
+      // un client disconnesso non deve fermare gli altri
+    }
+  }
+}
+
+onQueueChange((e) => publish({ type: "queue", ...e }));

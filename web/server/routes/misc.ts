@@ -1,0 +1,61 @@
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import { publish, subscribe, type AppEvent } from "../bus.js";
+import { budgetStatus, ENGINE_IDS, getConfig, getEngine, importStories, listImportable, listTemplates, z } from "../core.js";
+import { body } from "../http.js";
+import { getSettings, saveSettings } from "../settings.js";
+
+/** Stato, impostazioni, template di tavola, importatore ed eventi SSE. */
+
+export const misc = new Hono();
+
+misc.get("/status", async (c) => {
+  const cfg = getConfig();
+  const engines = await Promise.all(
+    ENGINE_IDS.map(async (id) => {
+      const e = getEngine(id);
+      return { id, supportsRefs: e.supportsRefs, default: id === cfg.engine, ...(await e.health()) };
+    }),
+  );
+  return c.json({ dataDir: cfg.dataDir, engines, budget: await budgetStatus() });
+});
+
+misc.get("/settings", async (c) => c.json(await getSettings()));
+misc.put("/settings", async (c) => c.json(await saveSettings(await c.req.json())));
+
+misc.get("/layout/templates", (c) => c.json(listTemplates(Number(c.req.query("panels")) || undefined)));
+
+misc.get("/import/mcp", async (c) => c.json(await listImportable()));
+misc.post("/import/mcp", async (c) => {
+  const { storyIds, projectId } = await body(c, z.object({ storyIds: z.array(z.string()).min(1), projectId: z.string() }));
+  const r = await importStories(storyIds, projectId);
+  publish({ type: "project", projectId });
+  return c.json(r);
+});
+
+/** Un solo flusso per tutta l'app: il client filtra per storia, progetto o chat. */
+misc.get("/events", (c) =>
+  streamSSE(c, async (stream) => {
+    const queue: AppEvent[] = [];
+    let wake: (() => void) | undefined;
+    const off = subscribe((e) => {
+      queue.push(e);
+      wake?.();
+    });
+    stream.onAbort(() => {
+      off();
+      wake?.();
+    });
+    await stream.writeSSE({ event: "hello", data: "{}" });
+    while (!stream.aborted) {
+      if (!queue.length) {
+        await Promise.race([new Promise<void>((r) => (wake = r)), stream.sleep(25_000)]);
+        wake = undefined;
+        if (!queue.length && !stream.aborted) await stream.writeSSE({ event: "ping", data: "{}" });
+        continue;
+      }
+      const e = queue.shift()!;
+      await stream.writeSSE({ event: e.type, data: JSON.stringify(e) });
+    }
+  }),
+);

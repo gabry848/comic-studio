@@ -1,0 +1,165 @@
+/**
+ * Test del servizio web senza rete e senza spese: API REST in-process (Hono),
+ * motore immagini mock e faux provider di pi-ai al posto dei modelli veri.
+ */
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+
+const dataDir = mkdtempSync(path.join(tmpdir(), "comic-web-"));
+process.env.COMIC_WEB_DATA_DIR = dataDir;
+process.env.IMAGE_ENGINE = "mock";
+process.env.MOCK_DELAY_MS = "5";
+
+const { createApp } = await import("../server/index.js");
+const { registerProvider } = await import("../server/agent/models.js");
+const { subscribe } = await import("../server/bus.js");
+const core = await import("../server/core.js");
+
+const app = createApp();
+const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1", reasoning: false }] });
+registerProvider(faux.provider);
+const MODEL = "faux/faux-1";
+
+after(() => rmSync(dataDir, { recursive: true, force: true }));
+
+async function api<T = any>(method: string, url: string, payload?: unknown): Promise<T> {
+  const res = await app.request(`/api${url}`, {
+    method,
+    headers: payload === undefined ? {} : { "content-type": "application/json" },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(`${method} ${url} → ${res.status}: ${JSON.stringify(data)}`);
+  return data as T;
+}
+
+/** Aspetta che la chat torni inattiva (evento "idle" sul bus). */
+function idle(chatId: string, timeoutMs = 10_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => (off(), reject(new Error("timeout chat"))), timeoutMs);
+    const off = subscribe((e) => {
+      if (e.type === "chat" && e.chatId === chatId && (e.event as { kind: string }).kind === "idle") {
+        clearTimeout(t);
+        off();
+        resolve();
+      }
+    });
+  });
+}
+
+let projectId = "";
+let storyId = "";
+
+before(async () => {
+  projectId = (await api("POST", "/projects", { name: "Il faro", brief: "storie brevi" })).id;
+  storyId = (await api("POST", `/projects/${projectId}/stories`, { request: "un faro che si riaccende" })).id;
+  await api("PATCH", `/stories/${storyId}`, { style: { name: "Ligne claire", kind: "cartoon", basePrompt: "clean lines" } });
+});
+
+test("REST: progetto, cast, upload, immagini, libreria", async () => {
+  const p = await api("GET", `/projects/${projectId}`);
+  assert.equal(p.stories[0].id, storyId);
+
+  await api("POST", `/stories/${storyId}/cast`, { characters: [{ name: "Lia", visual: "girl, red coat" }] });
+  const form = new FormData();
+  const png = await (await import("sharp")).default({ create: { width: 32, height: 32, channels: 3, background: "#036" } }).png().toBuffer();
+  form.append("file", new File([new Uint8Array(png)], "lia.png", { type: "image/png" }));
+  const up = await app.request(`/api/stories/${storyId}/cast/character/lia/uploads`, { method: "POST", body: form });
+  assert.equal(up.status, 200);
+  const version = await up.json();
+
+  const img = await app.request(`/api/stories/${storyId}/image?file=${encodeURIComponent(version.file)}&max=128`);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get("content-type"), "image/jpeg");
+  const bad = await app.request(`/api/stories/${storyId}/image?file=${encodeURIComponent("../../etc/passwd")}`);
+  assert.equal(bad.status, 400);
+
+  await api("POST", `/stories/${storyId}/design`, { characterIds: ["lia"], variants: 1 });
+  await core.waitForIdle(storyId, 10_000);
+  const { story } = await api("GET", `/stories/${storyId}`);
+  assert.equal(story.characters[0].sheet.candidates.length, 1);
+
+  const t = await api("POST", "/library/publish", { storyId, kind: "character", entityId: "lia" });
+  const lib = await api("GET", "/library?kind=character");
+  assert.equal(lib[0].id, t.id);
+  const notFound = await app.request("/api/stories/nope_000000");
+  assert.equal(notFound.status, 404);
+});
+
+test("modelli: il faux provider compare nell'elenco", async () => {
+  const m = await api("GET", "/chats/models");
+  assert.ok(m.providers.some((p: { provider: string }) => p.provider === "faux"));
+});
+
+test("chat per parti: il gate ferma la corsa", async () => {
+  const chat = await api("POST", "/chats", { projectId, section: "general", model: MODEL });
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("cast_upsert", { storyId, characters: [{ name: "Ugo", visual: "old man" }] })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("gate", { type: "cast", storyId, message: "Approva le model sheet" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("non dovrebbe arrivare qui")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "aggiungi Ugo", view: { storyId, section: "characters" } });
+  await done;
+  const v = await api("GET", `/chats/${chat.meta.id}`);
+  assert.equal(v.meta.pendingGate?.type, "cast");
+  assert.equal(faux.getPendingResponseCount(), 1, "dopo il gate niente altre richieste al modello");
+  assert.equal(v.transcript[0].text, "aggiungi Ugo", "il blocco di contesto non si vede");
+  assert.ok(v.transcript[1].tools.some((t: { name: string }) => t.name === "cast_upsert"));
+  const { story } = await api("GET", `/stories/${storyId}`);
+  assert.ok(story.characters.some((c: { name: string }) => c.name === "Ugo"));
+});
+
+test("chat autonoma: decide al gate e rispetta il tetto di spesa", async () => {
+  await api("PUT", "/settings", { budget: { autopilotRunUsd: 0.0001 } });
+  const chat = await api("POST", "/chats", { projectId, section: "general", model: MODEL, autonomous: true });
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("gate", { type: "pitch", storyId, message: "scegli" })], { stopReason: "toolUse" }),
+    // motore a pagamento esplicito: deve essere bloccato prima di partire
+    fauxAssistantMessage([fauxToolCall("design_generate", { storyId, characterIds: ["lia"], engine: "openai" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Mi fermo: serve alzare il tetto.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "fai tu", view: { storyId } });
+  await done;
+  const v = await api("GET", `/chats/${chat.meta.id}`);
+  assert.equal(v.meta.pendingGate, undefined);
+  const tools = v.transcript.flatMap((m: { tools: { name: string; isError?: boolean; text?: string }[] }) => m.tools);
+  const blocked = tools.find((t: { name: string }) => t.name === "design_generate");
+  assert.ok(blocked?.isError, "design_generate bloccato");
+  assert.match(blocked.text, /tetto/);
+  assert.equal(core.listJobs(storyId).filter((j) => j.engine === "openai").length, 0, "nessuna generazione a pagamento");
+  assert.equal(v.transcript.at(-1).text, "Mi fermo: serve alzare il tetto.");
+  await api("PUT", "/settings", { budget: { autopilotRunUsd: 3 } });
+});
+
+test("delega: il sub-agent lavora con i suoi tool e riassume", async () => {
+  const chat = await api("POST", "/chats", { projectId, section: "general", model: MODEL, autonomous: true });
+  const pitch = { title: "Luce", logline: "Un faro torna a vivere", premise: "p", setting: "costa" };
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("delegate", { role: "pitch-writer", task: `storyId=${storyId}: scrivi un pitch` })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("pitches_add", { storyId, pitches: [pitch] })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Scritto 1 pitch: Luce.")]),
+    fauxAssistantMessage([fauxText("Il soggettista ha scritto «Luce».")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "proponi un soggetto", view: { storyId } });
+  await done;
+  const { story } = await api("GET", `/stories/${storyId}`);
+  assert.equal(story.pitches.at(-1).title, "Luce");
+  const v = await api("GET", `/chats/${chat.meta.id}`);
+  const del = v.transcript[1].tools.find((t: { name: string }) => t.name === "delegate");
+  assert.match(del.text, /Scritto 1 pitch/);
+  assert.equal(v.transcript.at(-1).text, "Il soggettista ha scritto «Luce».");
+});
+
+test("la chat si riprende dal disco con la sua conversazione", async () => {
+  const list = await api("GET", `/chats?projectId=${projectId}`);
+  assert.ok(list.length >= 3);
+  const again = await api("POST", "/chats", { projectId, section: "general", reuse: true, model: MODEL });
+  assert.equal(again.meta.id, list[0].id);
+});

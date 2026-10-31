@@ -8,7 +8,7 @@ import type { Story } from "./schemas.js";
  * prompt lunghi) e una per i widget (struttura + riferimenti alle immagini).
  */
 
-export type Section = "overview" | "pitches" | "cast" | "script" | "production" | "log";
+export type Section = "overview" | "pitches" | "cast" | "script" | "production" | "log" | "narrative";
 
 export function storyForModel(story: Story, sections: Section[]): Record<string, unknown> {
   const out: Record<string, unknown> = { id: story.id, title: story.title, phase: story.phase };
@@ -49,6 +49,8 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
         candidates: c.sheet.candidates.map((v) => v.id),
         error: c.sheet.error,
       },
+      uploads: c.uploads.length ? c.uploads.map((u) => u.id) : undefined,
+      templateRef: c.templateRef,
     }));
     out.locations = story.locations.map((l) => ({
       id: l.id,
@@ -60,6 +62,8 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
         candidates: l.image.candidates.map((v) => v.id),
         error: l.image.error,
       },
+      uploads: l.uploads.length ? l.uploads.map((u) => u.id) : undefined,
+      templateRef: l.templateRef,
     }));
   }
   if (sections.includes("script")) {
@@ -90,6 +94,16 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
   }
   if (sections.includes("production")) {
     out.production = productionSummary(story);
+  }
+  if (sections.includes("narrative")) {
+    out.narrativeStyle = story.narrativeStyle;
+    out.styleTests = story.styleTests.slice(-5).map((t) => ({ id: t.id, prompt: t.prompt, output: t.output, analysis: t.analysis || undefined }));
+    out.styleSamples = {
+      status: story.styleSamples.status,
+      approvedId: story.styleSamples.approvedId,
+      candidates: story.styleSamples.candidates.map((v) => v.id),
+    };
+    out.templateRefs = story.templateRefs;
   }
   if (sections.includes("log")) out.log = story.log.slice(-25);
   return out;
