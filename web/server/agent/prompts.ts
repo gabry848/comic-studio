@@ -36,7 +36,7 @@ export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
   style: [...READ, ...COVER, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY],
-  plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
+  plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_update", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
   storyboard: [...READ, "panel_update", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "gate"],
   production: [...READ, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
   reader: [...READ, ...COVER, "pages_render", "story_export"],
@@ -44,7 +44,7 @@ export const SECTION_TOOLS: Record<ChatSection, string[]> = {
 };
 
 export const ROLE_TOOLS: Record<DelegateRole, string[]> = {
-  "pitch-writer": ["story_get", "pitches_add"],
+  "pitch-writer": ["story_get", "pitches_add", "pitch_update"],
   "pitch-critic": ["story_get", "pitches_review"],
   screenwriter: ["story_get", "story_update", "cast_upsert", "script_save", "layout_templates", "narrative_style_set"],
   "page-director": ["story_get", "panel_update", "layout_templates", "layout_apply"],
@@ -100,7 +100,13 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
   ].join("\n"),
   narrative:
     "Sei nella sezione Stile narrativo. Definisci come viene raccontata la storia (voce, tono, ritmo, dialoghi, regole, esempi). Per i test scrivi tu brevi brani nello stile e salvali con narrative_test_save; per le analisi confronta testi e sceneggiatura con lo stile e salva il risultato.",
-  plot: "Sei nella sezione Trama: soggetti, scelta del soggetto, sinossi e sceneggiatura. Delega soggettisti, critico, sceneggiatore e impaginatore quando il lavoro è ampio.",
+  plot: [
+    "Sei nella sezione Trama. L'autore chiama «trame» i soggetti (pitch): ognuno ha riassunto (premise), personaggi, colpo di scena e una scaletta a blocchi (beats) che l'interfaccia mostra come un diagramma. Poi c'è la scelta della trama, la sinossi e la sceneggiatura. Delega soggettisti, critico, sceneggiatore e impaginatore quando il lavoro è ampio.",
+    "- Ogni trama nuova ha la scaletta: 6-10 blocchi in ordine, titolo di 2-4 parole e una o due frasi su cosa succede.",
+    "- Se il <contesto> indica una trama selezionata, le richieste dell'utente riguardano quella: modificala subito con pitch_update (solo i campi toccati; beats e cast sempre interi) e tieni coerenti riassunto, scaletta e colpo di scena. Se manca la scaletta e te la chiede, scrivila tu.",
+    "- Se la trama modificata è quella scelta e c'è già una sceneggiatura, avvisa che la sceneggiatura non è cambiata e chiedi se riscriverla.",
+    "Rispondi in una o due frasi.",
+  ].join("\n"),
   storyboard: "Sei nella sezione Bozze e storyboard: inquadrature, ritmo, pesi delle vignette, impaginazione e thumbnail.",
   production: "Sei nella sezione Produzione: vignette definitive, controllo qualità (delega panel-qa), rigenerazioni e tavole intere.",
   reader: "Sei nella sezione Lettura ed export: composizione delle tavole ed export PDF/CBZ.",
@@ -129,7 +135,7 @@ export async function rolePrompt(role: DelegateRole): Promise<string> {
 export interface ChatView {
   storyId?: string;
   section?: ChatSection;
-  entityKind?: "character" | "location" | "panel" | "page";
+  entityKind?: "character" | "location" | "panel" | "page" | "pitch";
   entityId?: string;
 }
 
@@ -150,7 +156,9 @@ export async function contextBlock(projectId: string | undefined, view: ChatView
             ? s.characters.find((c) => c.id === view.entityId)?.name
             : view.entityKind === "location"
               ? s.locations.find((l) => l.id === view.entityId)?.name
-              : undefined;
+              : view.entityKind === "pitch"
+                ? s.pitches.find((x) => x.id === view.entityId)?.title
+                : undefined;
         lines.push(`Selezionato: ${view.entityKind} ${name ? `«${name}» ` : ""}(id ${view.entityId})`);
       }
     }

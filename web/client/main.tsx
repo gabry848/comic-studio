@@ -35,6 +35,7 @@ const router = createBrowserRouter([
       { path: "/p/:pid/s/:sid/style", element: <StylePage /> },
       { path: "/p/:pid/s/:sid/narrative", element: <NarrativePage /> },
       { path: "/p/:pid/s/:sid/plot", element: <PlotPage /> },
+      { path: "/p/:pid/s/:sid/plot/:pitchId", element: <PlotPage /> },
       { path: "/p/:pid/s/:sid/storyboard", element: <StoryboardPage /> },
       { path: "/p/:pid/s/:sid/production", element: <ProductionPage /> },
       { path: "/p/:pid/s/:sid/reader", element: <ReaderPage /> },

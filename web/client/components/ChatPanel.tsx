@@ -16,7 +16,7 @@ export interface ChatContext {
   projectId: string;
   storyId?: string;
   section: ChatSection;
-  entityKind?: "character" | "location" | "panel" | "page";
+  entityKind?: "character" | "location" | "panel" | "page" | "pitch";
   entityId?: string;
 }
 

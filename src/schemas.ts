@@ -204,6 +204,11 @@ export const PitchReview = z.object({
   rank: z.number().int().min(1),
 });
 
+const PitchCast = z.array(z.object({ name: z.string(), role: z.string(), sketch: z.string() }));
+const PitchBeats = z
+  .array(z.object({ title: z.string(), text: z.string() }))
+  .describe("Scaletta: i passaggi della storia in ordine, a blocchi (titolo breve + cosa succede)");
+
 export const Pitch = z.object({
   id: z.string(),
   title: z.string(),
@@ -213,10 +218,9 @@ export const Pitch = z.object({
   genre: z.string().default(""),
   tone: z.string().default(""),
   styleSuggestion: z.string().default(""),
-  cast: z
-    .array(z.object({ name: z.string(), role: z.string(), sketch: z.string() }))
-    .default([]),
+  cast: PitchCast.default([]),
   twist: z.string().default(""),
+  beats: PitchBeats.default([]),
   author: z.string().default(""),
   review: PitchReview.optional(),
 });
@@ -419,6 +423,21 @@ export type LocationInput = z.infer<typeof LocationInput>;
 
 export const PitchInput = Pitch.omit({ id: true, review: true });
 export type PitchInput = z.infer<typeof PitchInput>;
+
+/**
+ * Campi modificabili di un pitch già salvato (pitch_update). Senza default:
+ * con PitchInput.partial() zod riempirebbe i campi mancanti e li svuoterebbe.
+ */
+export const PitchPatch = PitchInput.extend({
+  genre: z.string(),
+  tone: z.string(),
+  styleSuggestion: z.string(),
+  cast: PitchCast,
+  twist: z.string(),
+  beats: PitchBeats,
+  author: z.string(),
+}).partial();
+export type PitchPatch = z.infer<typeof PitchPatch>;
 
 export const PitchReviewInput = PitchReview.extend({ pitchId: z.string() });
 export type PitchReviewInput = z.infer<typeof PitchReviewInput>;

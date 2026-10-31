@@ -45,6 +45,7 @@ import {
   patchStory,
   Phase,
   PitchInput,
+  PitchPatch,
   PitchReviewInput,
   Preferences,
   productionStatus,
@@ -60,6 +61,7 @@ import {
   ScriptPageInput,
   saveScript,
   selectPitch,
+  updatePitch,
   setNarrativeStyle,
   setProjectCoverImage,
   setStoryCoverImage,
@@ -242,6 +244,14 @@ export const TOOL_DEFS: ToolDef[] = [
       if (missing.length) throw new Error(`Pitch non trovati: ${missing.join(", ")}`);
       return "Valutazioni salvate.";
     },
+  }),
+  def({
+    name: "pitch_update",
+    label: "Modifica una trama",
+    description:
+      "Modifica un pitch (una trama proposta) già salvato: passa solo i campi da cambiare, es. premise (il riassunto), cast, twist (colpo di scena), beats (la scaletta a blocchi [{title, text}] in ordine). beats e cast si passano sempre interi: per cambiare un blocco rimanda tutta la scaletta con quel blocco cambiato.",
+    schema: z.object({ storyId, pitchId: z.string(), patch: PitchPatch }),
+    run: async (a) => `Aggiornato «${(await updatePitch(a.storyId, a.pitchId, a.patch, "director")).title}»: ${Object.keys(a.patch).join(", ")}.`,
   }),
   def({
     name: "pitch_select",

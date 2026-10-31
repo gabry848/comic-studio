@@ -65,6 +65,23 @@ const twoPages = [
   { panels: [{ description: "c" }] },
 ];
 
+test("updatePitch: cambia solo i campi passati, la scaletta parte vuota", async () => {
+  const id = await newStory();
+  const [pid] = await core.addPitches(id, [{ title: "Faro", logline: "l", premise: "p", setting: "s", twist: "t", genre: "giallo", cast: [{ name: "Elena", role: "protagonista", sketch: "curiosa" }] } as never]);
+  let p = (await core.loadStory(id)).pitches[0]!;
+  assert.deepEqual(p.beats, []);
+  // il patch passa dallo schema come nei tool: i campi assenti non devono svuotarsi
+  const patch = core.PitchPatch.parse({ beats: [{ title: "Arrivo", text: "Lei arriva al faro." }], twist: "nuovo" });
+  assert.deepEqual(Object.keys(patch).sort(), ["beats", "twist"]);
+  p = await core.updatePitch(id, pid!, patch);
+  assert.equal(p.beats.length, 1);
+  assert.equal(p.twist, "nuovo");
+  assert.equal(p.premise, "p");
+  assert.equal(p.genre, "giallo");
+  assert.equal(p.cast.length, 1);
+  await assert.rejects(core.updatePitch(id, "pitch_nope", { twist: "x" }), /non trovato/);
+});
+
 test("saveScript: replace, append e pages", async () => {
   const id = await newStory();
   await core.saveScript(id, { pages: twoPages });

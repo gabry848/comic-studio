@@ -15,7 +15,7 @@ export const chats = new Hono();
 const View = z.object({
   storyId: z.string().optional(),
   section: z.enum(SECTIONS).optional(),
-  entityKind: z.enum(["character", "location", "panel", "page"]).optional(),
+  entityKind: z.enum(["character", "location", "panel", "page", "pitch"]).optional(),
   entityId: z.string().optional(),
 });
 

@@ -3,7 +3,7 @@ import path from "node:path";
 import { budgetStatus } from "../budget.js";
 import { getConfig } from "../config.js";
 import { ENGINE_IDS, getEngine } from "../engines/index.js";
-import type { Phase, Pitch, PitchInput, PitchReviewInput, Story } from "../schemas.js";
+import type { Phase, Pitch, PitchInput, PitchPatch, PitchReviewInput, Story } from "../schemas.js";
 import { addLog, listStories, newId, updateStory } from "../store.js";
 
 /**
@@ -104,6 +104,17 @@ export async function reviewPitches(storyId: string, reviews: PitchReviewInput[]
     addLog(s, "pitch-critic", `Valutati ${reviews.length - missing.length} pitch`);
   });
   return { missing };
+}
+
+/** Modifica un pitch già salvato: solo i campi passati, gli altri restano. */
+export async function updatePitch(storyId: string, pitchId: string, patch: PitchPatch, actor = "user"): Promise<Pitch> {
+  const { story } = await updateStory(storyId, (s) => {
+    const p = s.pitches.find((p) => p.id === pitchId);
+    if (!p) throw new Error(`Pitch ${pitchId} non trovato`);
+    Object.assign(p, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)));
+    addLog(s, actor, `Modificato il pitch «${p.title}»: ${Object.keys(patch).join(", ")}`);
+  });
+  return story.pitches.find((p) => p.id === pitchId)!;
 }
 
 export async function selectPitch(storyId: string, pitchId: string, notes?: string): Promise<Pitch> {

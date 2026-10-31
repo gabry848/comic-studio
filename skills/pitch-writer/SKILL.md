@@ -21,7 +21,7 @@ Scrivi **2 pitch** diversi tra loro per la storia indicata dal regista, seguendo
 - Cast piccolo: 1-3 personaggi principali più comparse. Ogni principale ha un tratto visivo riconoscibile.
 
 ## Campi (tutti in italiano)
-`title`, `logline` (una frase), `premise` (5-8 frasi: inizio, sviluppo, fine), `setting`, `genre`, `tone`, `styleSuggestion` (stile grafico consigliato e perché), `cast` [{name, role, sketch}], `twist`, `author` (es. "Soggettista B").
+`title`, `logline` (una frase), `premise` (5-8 frasi: inizio, sviluppo, fine), `setting`, `genre`, `tone`, `styleSuggestion` (stile grafico consigliato e perché), `cast` [{name, role, sketch}], `twist`, `beats` (la scaletta: 6-10 blocchi in ordine [{title, text}], titolo di 2-4 parole e una o due frasi su cosa succede, dall'inizio al finale), `author` (es. "Soggettista B").
 
 ## Consegna
 - `pitches_add` con i tuoi 2 pitch.

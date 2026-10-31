@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { Phase, PitchInput, PitchReviewInput, Preferences, Style } from "../schemas.js";
-import { addPitches, patchStory, readRoleBrief, reviewPitches, ROLES, selectPitch, studioStatus as getStudioStatus } from "../services/stories.js";
+import { Phase, PitchInput, PitchPatch, PitchReviewInput, Preferences, Style } from "../schemas.js";
+import { addPitches, patchStory, readRoleBrief, reviewPitches, ROLES, selectPitch, updatePitch, studioStatus as getStudioStatus } from "../services/stories.js";
 import { storyForModel, type Section } from "../snapshot.js";
 import { server } from "../studio.js";
 import { createStory, listStories, loadStory } from "../store.js";
@@ -134,6 +134,21 @@ export const pitchesReview = server.tool(
     const { missing } = await reviewPitches(storyId, reviews);
     if (missing.length) return fail(`Pitch non trovati: ${missing.join(", ")}`);
     return ok("Valutazioni salvate. Ora mostra show_pitches all'utente.");
+  }),
+);
+
+export const pitchUpdate = server.tool(
+  {
+    name: "pitch_update",
+    title: "Modifica un soggetto",
+    description:
+      "Modifica un pitch già salvato: passa solo i campi da cambiare (es. premise, cast, twist, beats = la scaletta a blocchi). beats e cast si passano sempre interi.",
+    inputSchema: z.object({ storyId: z.string(), pitchId: z.string(), patch: PitchPatch }),
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  safe(async ({ storyId, pitchId, patch }) => {
+    const p = await updatePitch(storyId, pitchId, patch, "director");
+    return ok(`Aggiornato «${p.title}»: ${Object.keys(patch).join(", ")}.`);
   }),
 );
 
