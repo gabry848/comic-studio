@@ -41,27 +41,51 @@ export function ProjectHome() {
 
   const { project, stories } = data.data;
   const suggestions = stories.length
-    ? ["A che punto siamo?", "Proponimi 3 soggetti per una nuova storia", "Crea una nuova storia: "]
+    ? ["A che punto siamo?", "Proponimi 3 soggetti per una nuova storia", "Crea una nuova storia: ", "Disegna la copertina del progetto: "]
     : ["Proponimi 3 soggetti", "Il fumetto parla di "];
+  const coverDrawing = project.cover.status === "queued" || project.cover.status === "generating";
 
   return (
     <SectionLayout title={<ProjectTitle name={project.name} onRename={(n) => rename.mutate(n)} />} chat={chat}>
-      <div className="mb-10 max-w-3xl space-y-3">
-        {project.brief ? (
-          <p className="text-base leading-relaxed">{project.brief}</p>
-        ) : (
-          <button type="button" onClick={() => prefillChat("Il fumetto parla di ")} className="text-left text-base text-zinc-400 hover:text-accent">
-            Raccontami l'idea nella chat qui sotto: penso io a nome, storie e personaggi.
-          </button>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {suggestions.map((s) => (
-            <button key={s} type="button" onClick={() => prefillChat(s)} className="rounded-full bg-zinc-100 px-3 py-1 text-xs text-zinc-600 hover:bg-accent-soft hover:text-accent dark:bg-zinc-800 dark:text-zinc-300">
-              {s.replace(/:? $/, "…")}
+      <div className="mb-10 flex max-w-4xl flex-col-reverse gap-6 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1 space-y-3">
+          {project.brief ? (
+            <p className="text-base leading-relaxed">{project.brief}</p>
+          ) : (
+            <button type="button" onClick={() => prefillChat("Il fumetto parla di ")} className="text-left text-base text-zinc-400 hover:text-accent">
+              Raccontami l'idea nella chat qui sotto: penso io a nome, storie e personaggi.
             </button>
-          ))}
+          )}
+          <div className="flex flex-wrap gap-2">
+            {suggestions.map((s) => (
+              <button key={s} type="button" onClick={() => prefillChat(s)} className="rounded-full bg-zinc-100 px-3 py-1 text-xs text-zinc-600 hover:bg-accent-soft hover:text-accent dark:bg-zinc-800 dark:text-zinc-300">
+                {s.replace(/:? $/, "…")}
+              </button>
+            ))}
+          </div>
+          <ErrorNote error={rename.error} />
+          {project.cover.status === "failed" && project.cover.error && <p className="text-xs text-red-600">Copertina non riuscita: {project.cover.error}</p>}
         </div>
-        <ErrorNote error={rename.error} />
+        <button
+          type="button"
+          title={project.image ? "Chiedi una nuova copertina" : "Crea la copertina del progetto"}
+          onClick={() => prefillChat("Disegna la copertina del progetto: ")}
+          className="group w-36 shrink-0 text-left"
+        >
+          {project.image || coverDrawing ? (
+            <ComicCover
+              image={project.image}
+              covers={[]}
+              title={project.name}
+              drawing={coverDrawing}
+              className="aspect-[2/3] rounded-xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800"
+            />
+          ) : (
+            <div className="flex aspect-[2/3] items-center justify-center rounded-xl border-2 border-dashed border-zinc-300 p-3 text-center text-xs text-zinc-400 transition group-hover:border-accent group-hover:text-accent dark:border-zinc-700">
+              Copertina del progetto
+            </div>
+          )}
+        </button>
       </div>
 
       <div className="mb-3 flex items-baseline gap-3">
@@ -73,6 +97,7 @@ export function ProjectHome() {
           <Link key={s.id} to={`/p/${pid}/s/${s.id}/characters`} className="group block">
             <ComicCover
               covers={s.covers}
+              drawing={s.coverStatus === "queued" || s.coverStatus === "generating"}
               title={s.title}
               badge={PHASE[s.phase] ?? s.phase}
               className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800"

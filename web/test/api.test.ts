@@ -310,3 +310,66 @@ test("guardaroba: vestito solo per la versione attuale da REST", async () => {
   nora = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "nora");
   assert.equal(nora.outfits.find((x: { id: string }) => x.id === id).scope, "all");
 });
+
+test("copertine: della storia con i personaggi, del progetto da un allegato, nel PDF", async () => {
+  const sharp = (await import("sharp")).default;
+  const chat = await api("POST", "/chats", { projectId, storyId, section: "general", model: MODEL });
+  const form = new FormData();
+  const png = await sharp({ create: { width: 40, height: 60, channels: 3, background: "#36c" } }).png().toBuffer();
+  form.append("file", new File([new Uint8Array(png)], "idea.png", { type: "image/png" }));
+  const att = await (await app.request(`/api/chats/${chat.meta.id}/attachments`, { method: "POST", body: form })).json();
+
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall("cover_generate", { target: "story", storyId, brief: "Lia on the lighthouse at night", characterIds: ["lia"] }),
+        fauxToolCall("cover_generate", { target: "project", storyId, brief: "the lighthouse in a storm", attachmentIds: [att.id], title: false }),
+      ],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage([fauxText("Copertine in disegno.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "fai le copertine", view: { section: "general" }, attachments: [att.id] });
+  await done;
+  await core.waitForIdle(storyId, 10_000);
+  for (let i = 0; i < 100 && (await core.loadProject(projectId)).cover.status !== "approved"; i++) await new Promise((r) => setTimeout(r, 20));
+
+  const story = (await api("GET", `/stories/${storyId}`)).story;
+  assert.equal(story.cover.status, "approved");
+  assert.equal(story.cover.candidates.length, 1);
+  assert.equal(story.cover.candidates[0].lettering, "model");
+  assert.match(story.cover.candidates[0].prompt, /model sheet|Lia/);
+  assert.deepEqual(story.coverSpec.characterIds, ["lia"]);
+
+  const { project, stories } = await api("GET", `/projects/${projectId}`);
+  assert.equal(project.cover.status, "approved");
+  assert.equal(project.coverSpec.refFiles.length, 1);
+  assert.equal(project.cover.candidates[0].lettering, "none");
+  assert.match(project.cover.candidates[0].prompt, /AUTHOR REFERENCES/);
+  assert.ok(project.image);
+  assert.deepEqual(stories[0].covers, [{ storyId, file: story.cover.candidates[0].file, figure: false, cover: true }]);
+  const img = await app.request(project.image);
+  assert.equal(img.headers.get("content-type"), "image/jpeg");
+  const mine = (await api("GET", "/projects")).find((p: { id: string }) => p.id === projectId);
+  assert.equal(mine.image, project.image.replace("max=1000", "max=600"));
+
+  // un allegato usato così com'è, poi si torna alla proposta disegnata
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("cover_set_image", { target: "story", storyId, attachmentId: att.id })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Fatto.")]),
+  ]);
+  const done2 = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "usa questa come copertina", view: { section: "general" } });
+  await done2;
+  const after = (await api("GET", `/stories/${storyId}`)).story.cover;
+  assert.equal(after.candidates.length, 2);
+  assert.equal(after.approvedId, after.candidates[1].id);
+  assert.equal(after.candidates[1].engine, "upload");
+  await api("POST", `/stories/${storyId}/cover/${after.candidates[0].id}/approve`);
+  assert.equal((await api("GET", `/stories/${storyId}`)).story.cover.approvedId, after.candidates[0].id);
+
+  // il PDF parte dalla copertina scelta
+  const cover = await core.renderCover(storyId);
+  assert.ok(cover.length > 1000);
+});

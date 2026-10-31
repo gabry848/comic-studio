@@ -26,18 +26,19 @@ const READ = ["story_get", "story_list", "image_view", "budget_status"];
 const REFS = ["reference_add"];
 const WARDROBE = ["outfit_upsert", "outfit_remove", "outfit_generate", "outfit_make_default"];
 const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
+const COVER = ["cover_generate", "cover_approve", "cover_set_image", "cover_view"];
 
 /** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
 export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   general: [], // tutti, vedi toolsFor
   characters: [...READ, ...REFS, ...WARDROBE, "story_update", "style_preset_apply", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
   locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
-  style: [...READ, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY],
+  style: [...READ, ...COVER, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY],
   plot: [...READ, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
   storyboard: [...READ, "panel_update", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "gate"],
   production: [...READ, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
-  reader: [...READ, "pages_render", "story_export"],
+  reader: [...READ, ...COVER, "pages_render", "story_export"],
   library: [...READ, ...LIBRARY],
 };
 
@@ -60,6 +61,7 @@ Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale sche
 - Le generazioni partono in background: dopo averle avviate usa production_status con waitSeconds per attendere quando ti serve il risultato.
 - Non inventare id: leggili con story_get. I testi di stile narrativo li scrivi tu e li salvi con narrative_test_save.
 - Personaggi e luoghi hanno due testi distinti e li compili sempre entrambi con cast_upsert: description = quello che legge l'autore nell'interfaccia (italiano naturale, 2-3 frasi: chi è, com'è, che carattere ha; niente istruzioni tecniche, niente "match the reference"); visual = il prompt per il modello d'immagine (preciso, meglio in inglese), che l'autore non vede. Quando cambi l'aspetto aggiorna tutti e due.
+- Copertine: cover_generate disegna quella della storia (target story, va anche nel PDF) o del progetto (target project, l'immagine del progetto nell'elenco). Chiedi o deduci cosa vuole l'utente: da zero (solo brief), con i personaggi o i luoghi di una storia (characterIds/locationIds), con le immagini che ha allegato (attachmentIds) come riferimento, o un allegato usato così com'è (cover_set_image). Il brief in inglese riporta le sue richieste; title=false se non vuole il titolo disegnato. Quando è pronta guardala con cover_view.
 - Rispondi in italiano, in modo breve: cosa hai fatto, cosa serve dall'utente.
 `.trim();
 

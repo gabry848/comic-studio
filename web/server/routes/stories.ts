@@ -5,8 +5,10 @@ import { publish } from "../bus.js";
 import {
   addStyleTest,
   addUpload,
+  setStoryCoverImage,
   applyLayout,
   approveDesign,
+  approveStoryCover,
   approveStyleSample,
   cancelProduction,
   CharacterInput,
@@ -65,6 +67,12 @@ import { applyStylePreset } from "../presets.js";
 export const stories = new Hono();
 
 const changed = (storyId: string) => publish({ type: "story", storyId });
+/** La copertina della storia si vede anche nelle pagine del progetto. */
+const coverChanged = async (storyId: string) => {
+  changed(storyId);
+  const { projectId } = await loadStory(storyId);
+  if (projectId) publish({ type: "project", projectId });
+};
 const Kind = z.enum(["character", "location"]);
 const ImageOpts = { engine: EngineEnum.optional(), quality: QualityEnum.optional(), model: z.string().optional() };
 
@@ -138,6 +146,23 @@ stories.post("/:sid/cast/:kind/:id/uploads", async (c) => {
   const v = await addUpload(c.req.param("sid"), Kind.parse(c.req.param("kind")), c.req.param("id"), data, file.name || "author upload");
   changed(c.req.param("sid"));
   return c.json(v);
+});
+
+/** Copertina della storia: un'immagine caricata così com'è, o la scelta tra le proposte. */
+stories.post("/:sid/cover", async (c) => {
+  const form = await c.req.parseBody();
+  const file = form.file;
+  if (!(file instanceof File)) throw new HttpError(400, "Manca il file (campo 'file')");
+  if (!file.type.startsWith("image/")) throw new HttpError(400, "Il file deve essere un'immagine");
+  const v = await setStoryCoverImage(c.req.param("sid"), Buffer.from(await file.arrayBuffer()), file.name || "copertina");
+  await coverChanged(c.req.param("sid"));
+  return c.json(v);
+});
+
+stories.post("/:sid/cover/:imageId/approve", async (c) => {
+  await approveStoryCover(c.req.param("sid"), c.req.param("imageId"));
+  await coverChanged(c.req.param("sid"));
+  return c.json({ ok: true });
 });
 
 stories.delete("/:sid/cast/:kind/:id/uploads/:uid", async (c) => {

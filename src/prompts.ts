@@ -1,5 +1,5 @@
 import { panelsOfPage, slotOf } from "./layout.js";
-import type { Character, ImageVersion, Location, Outfit, Panel, Rect, Story } from "./schemas.js";
+import type { Character, CoverSpec, ImageVersion, Location, Outfit, Panel, Rect, Story } from "./schemas.js";
 
 /**
  * Costruzione dei "pacchetti" di generazione: prompt dettagliato in inglese
@@ -329,6 +329,69 @@ export function styleSamplePrompt(story: Story, subject?: string): string {
     styleBlock(story),
     `RULES: ${NO_TEXT_RULE}`,
   ].join("\n");
+}
+
+/** Riferimento di una copertina: dalla storia (cast, luoghi) o dalle immagini dell'utente, nella cartella del proprietario. */
+export interface CoverRef extends RefSpec {
+  from: "story" | "owner";
+}
+
+/**
+ * Copertina di una storia o di un progetto. Con personaggi o immagini
+ * dell'utente il modello li usa come riferimento; senza, la disegna da zero
+ * dalla descrizione. `story` dà stile, cast e luoghi.
+ */
+export function coverPackage(input: { title: string; subtitle?: string; spec: CoverSpec; story?: Story }): { prompt: string; refs: CoverRef[] } {
+  const { spec, story } = input;
+  const refs: CoverRef[] = [];
+  const lines: string[] = [];
+  for (const id of spec.characterIds) {
+    const c = story?.characters.find((x) => x.id === id);
+    if (!c) continue;
+    const img = usableImage(c.sheet) ?? c.uploads.at(-1);
+    if (img && refs.length < MAX_UPLOAD_REFS + 2) {
+      refs.push({ label: `model sheet of ${c.name}`, file: img.file, from: "story" });
+      lines.push(`- ${charLine(c)} (reference image ${refs.length}: copy face, hair, body type and outfit exactly; use only the character, not the sheet layout).`);
+    } else {
+      lines.push(`- ${charLine(c)}`);
+    }
+  }
+  const places: string[] = [];
+  for (const id of spec.locationIds) {
+    const l = story?.locations.find((x) => x.id === id);
+    if (!l) continue;
+    const img = usableImage(l.image);
+    if (img && refs.length < MAX_UPLOAD_REFS + 3) {
+      refs.push({ label: `location ${l.name}`, file: img.file, from: "story" });
+      places.push(`${l.name}: ${l.visual} (reference image ${refs.length})`);
+    } else {
+      places.push(`${l.name}: ${l.visual}`);
+    }
+  }
+  const first = refs.length + 1;
+  for (const file of spec.refFiles.slice(-MAX_UPLOAD_REFS)) refs.push({ label: "author reference for the cover", file, from: "owner" });
+  const userRefs = refs.length - first + 1;
+  const scene = spec.brief.trim() || (lines.length ? "the characters in a dynamic, iconic pose that sums up the story" : input.subtitle || story?.synopsis.slice(0, 300) || input.title);
+  return {
+    prompt: [
+      "Comic book front cover, tall vertical format, one striking full-bleed illustration (no panels, no page grid).",
+      `SCENE: ${scene}`,
+      input.subtitle ? `THE STORY: ${input.subtitle.slice(0, 400)}` : "",
+      lines.length ? `CHARACTERS ON THE COVER:\n${lines.join("\n")}` : "",
+      places.length ? `SETTING: ${places.join("; ")}` : "",
+      userRefs > 0
+        ? `AUTHOR REFERENCES: ${userRefs === 1 ? `reference image ${first} was` : `reference images ${first}-${refs.length} were`} provided by the author for this cover: follow them for composition, subjects and mood, redrawn in the STYLE below.`
+        : "",
+      "COMPOSITION: strong focal point, dramatic lighting, clear silhouette, readable at thumbnail size.",
+      story ? styleBlock(story) : "STYLE: expressive modern comic book art, clean inks, bold flat colors.",
+      spec.title
+        ? `LETTERING: draw the title "${input.title}" once, as a bold comic book logo across the top third, spelled exactly like that. No other text, no fake publisher logos, no barcodes, no signatures.`
+        : `RULES: ${NO_TEXT_RULE} Leave the top third calm enough for a title added later.`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    refs,
+  };
 }
 
 function slotWords(r: Rect, story: Story): string {

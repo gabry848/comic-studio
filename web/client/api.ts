@@ -36,13 +36,17 @@ export interface ProjectSummary {
   archived: boolean;
   stories: number;
   covers: Cover[];
+  /** Copertina del progetto (URL), se c'è. */
+  image?: string;
+  coverStatus?: string;
 }
 
-/** Figura di un personaggio usata come copertina di storie e progetti. */
+/** Copertina di una storia (cover = true) o figura di un personaggio, usata nelle copertine di storie e progetti. */
 export interface Cover {
   storyId: string;
   file: string;
   figure: boolean;
+  cover?: boolean;
 }
 
 export interface Project {
@@ -51,6 +55,9 @@ export interface Project {
   brief: string;
   storyIds: string[];
   defaults: { chatModel?: string; effort?: string; autonomous?: boolean };
+  cover: { status: string; candidates: ImageVersion[]; approvedId?: string; error?: string };
+  /** URL della copertina scelta. */
+  image?: string;
 }
 
 export interface StorySummary {
@@ -61,6 +68,7 @@ export interface StorySummary {
   panels: number;
   pages: number;
   covers?: Cover[];
+  coverStatus?: string;
 }
 
 export interface StoryView {

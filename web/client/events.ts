@@ -32,8 +32,13 @@ export function useLiveEvents(): void {
     let stopped = false;
 
     const story = (e: MessageEvent) => {
-      const data = JSON.parse(e.data) as { storyId?: string };
+      const data = JSON.parse(e.data) as { storyId?: string; kind?: string };
       if (data.storyId) void qc.invalidateQueries({ queryKey: ["story", data.storyId] });
+      // la copertina della storia compare anche tra le storie del progetto e nell'elenco dei progetti
+      if (data.kind === "cover") {
+        void qc.invalidateQueries({ queryKey: ["project"] });
+        void qc.invalidateQueries({ queryKey: ["projects"] });
+      }
     };
 
     const connect = () => {

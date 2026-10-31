@@ -9,6 +9,9 @@ import {
   addUpload,
   applyLayout,
   approveDesign,
+  approveProjectCover,
+  approveStoryCover,
+  coverForModel,
   approveStyleSample,
   budgetStatus,
   cancelProduction,
@@ -18,6 +21,8 @@ import {
   EngineEnum,
   estimateImageCostUsd,
   exportStory,
+  generateProjectCover,
+  generateStoryCover,
   generateDesign,
   generateOutfitImages,
   OutfitInput,
@@ -56,6 +61,8 @@ import {
   saveScript,
   selectPitch,
   setNarrativeStyle,
+  setProjectCoverImage,
+  setStoryCoverImage,
   startProduction,
   updateProject,
   storyForModel,
@@ -590,6 +597,99 @@ export const TOOL_DEFS: ToolDef[] = [
     run: async ({ storyId: sid, ...opts }) => {
       const r = await exportStory(sid, opts);
       return `Esportato ${(opts.format ?? "pdf").toUpperCase()}: ${r.file} (${r.pages} tavole). L'utente lo scarica dalla sezione Lettura.`;
+    },
+  }),
+  def({
+    name: "cover_generate",
+    label: "Disegna la copertina",
+    description:
+      "Disegna la copertina della storia (target='story', la stessa del PDF) o del progetto (target='project', la sua immagine nell'elenco). " +
+      "Può partire da zero (solo brief), dai personaggi e luoghi di una storia (characterIds/locationIds: le model sheet fanno da riferimento) e/o dalle immagini allegate dall'utente in chat (attachmentIds att_…). " +
+      "Per il progetto storyId indica la storia da cui prendere stile, personaggi e luoghi (facoltativo). La prima immagine diventa la copertina; le precedenti restano tra le proposte. Risponde subito.",
+    schema: z.object({
+      target: z.enum(["story", "project"]).default("story"),
+      storyId: z.string().optional().describe("Storia della copertina (target story) o da cui prendere stile e cast (target project)"),
+      brief: z.string().optional().describe("Cosa mostra la copertina: scena, composizione, atmosfera, in inglese. Metti qui le richieste dell'utente"),
+      characterIds: z.array(z.string()).optional(),
+      locationIds: z.array(z.string()).optional(),
+      attachmentIds: z.array(z.string()).optional().describe("Immagini allegate dall'utente da usare come riferimento"),
+      title: z.boolean().default(true).describe("Disegna il titolo nella copertina; false = immagine senza testo"),
+      variants: z.number().int().min(1).max(4).default(1),
+      engine: EngineEnum.optional(),
+      quality: QualityEnum.optional(),
+    }),
+    estimate: async (a) => {
+      if (!paid(a.engine)) return 0;
+      const refs = (a.characterIds?.length ?? 0) + (a.locationIds?.length ?? 0) + (a.attachmentIds?.length ?? 0);
+      return imageCost(1024, 1536, a.quality ?? getConfig().defaultQuality, a.variants, refs);
+    },
+    run: async ({ target, storyId: sid, attachmentIds, variants, ...a }, ctx) => {
+      const images = [];
+      for (const att of attachmentIds ?? []) {
+        const { file, name } = ctx.attachment(att);
+        images.push({ data: await fs.readFile(file), name });
+      }
+      const req = { ...a, images, n: variants, storyId: sid };
+      if (target === "project") {
+        if (!ctx.projectId) throw new Error("Nessun progetto aperto");
+        const pid = ctx.projectId;
+        const r = await generateProjectCover(pid, req, () => publish({ type: "project", projectId: pid }));
+        publish({ type: "project", projectId: pid });
+        return `Copertina del progetto in disegno (${r.engine}, ${r.quality}${images.length ? `, ${images.length} immagini dell'utente` : ""}).`;
+      }
+      if (!sid) throw new Error("Indica la storia (storyId)");
+      const r = await generateStoryCover(sid, req);
+      return `Copertina della storia in coda (${r.engine}, ${r.quality}${images.length ? `, ${images.length} immagini dell'utente` : ""}). Controlla con production_status.`;
+    },
+  }),
+  def({
+    name: "cover_approve",
+    label: "Scegli la copertina",
+    description: "Sceglie quale proposta usare come copertina della storia o del progetto (gli id sono in story_get overview → cover, o in cover_view).",
+    schema: z.object({ target: z.enum(["story", "project"]).default("story"), storyId: z.string().optional(), imageId: z.string() }),
+    run: async (a, ctx) => {
+      if (a.target === "project") {
+        if (!ctx.projectId) throw new Error("Nessun progetto aperto");
+        await approveProjectCover(ctx.projectId, a.imageId);
+        publish({ type: "project", projectId: ctx.projectId });
+      } else {
+        if (!a.storyId) throw new Error("Indica la storia (storyId)");
+        await approveStoryCover(a.storyId, a.imageId);
+        if (ctx.projectId) publish({ type: "project", projectId: ctx.projectId });
+      }
+      return "Copertina scelta.";
+    },
+  }),
+  def({
+    name: "cover_set_image",
+    label: "Copertina dall'allegato",
+    description: "Usa un'immagine allegata dall'utente così com'è (senza ridisegnarla) come copertina della storia o del progetto. Solo se l'utente vuole proprio quell'immagine.",
+    schema: z.object({ target: z.enum(["story", "project"]).default("story"), storyId: z.string().optional(), attachmentId: z.string() }),
+    run: async (a, ctx) => {
+      const { file, name } = ctx.attachment(a.attachmentId);
+      const data = await fs.readFile(file);
+      if (a.target === "project") {
+        if (!ctx.projectId) throw new Error("Nessun progetto aperto");
+        await setProjectCoverImage(ctx.projectId, data, name);
+        publish({ type: "project", projectId: ctx.projectId });
+      } else {
+        if (!a.storyId) throw new Error("Indica la storia (storyId)");
+        await setStoryCoverImage(a.storyId, data, name);
+        if (ctx.projectId) publish({ type: "project", projectId: ctx.projectId });
+      }
+      return "Immagine impostata come copertina.";
+    },
+  }),
+  def({
+    name: "cover_view",
+    label: "Guarda la copertina",
+    description: "Restituisce la copertina della storia o del progetto da guardare (quella scelta, o imageId). Usala per controllare titolo e resa prima di dire all'utente che è pronta.",
+    schema: z.object({ target: z.enum(["story", "project"]).default("story"), storyId: z.string().optional(), imageId: z.string().optional() }),
+    run: async (a, ctx) => {
+      if (a.target === "project" && !ctx.projectId) throw new Error("Nessun progetto aperto");
+      if (a.target === "story" && !a.storyId) throw new Error("Indica la storia (storyId)");
+      const { label, image } = await coverForModel(a.target === "project" ? { projectId: ctx.projectId } : { storyId: a.storyId }, a.imageId);
+      return { text: label, images: [image] };
     },
   }),
   def({

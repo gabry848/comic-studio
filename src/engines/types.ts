@@ -7,7 +7,7 @@ export interface RefImage {
   mime: "image/png" | "image/jpeg" | "image/webp";
 }
 
-export type Purpose = "panel" | "thumb" | "character" | "location" | "page" | "test";
+export type Purpose = "panel" | "thumb" | "character" | "location" | "page" | "cover" | "test";
 
 export interface GenRequest {
   prompt: string;

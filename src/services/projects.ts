@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { getConfig } from "../config.js";
-import { EngineEnum, QualityEnum, type Story } from "../schemas.js";
+import { CoverSpec, EngineEnum, QualityEnum, VisualAsset, type Story } from "../schemas.js";
 import { addLog, createStory, listStories, slugify, updateStory, withLock, writeAtomic } from "../store.js";
 
 /**
@@ -29,12 +29,14 @@ export const Project = z.object({
       autonomous: z.boolean().optional().describe("Modalità di default della chat generale"),
     })
     .default({}),
+  cover: VisualAsset.default({ status: "none", candidates: [] }).describe("Copertina del progetto (file in projects/<id>/)"),
+  coverSpec: CoverSpec.optional(),
 });
 export type Project = z.infer<typeof Project>;
 
 const PROJECT_ID = /^[a-z0-9-]+_[a-f0-9]{6}$/;
 
-function projectFile(projectId: string): string {
+export function projectFile(projectId: string): string {
   if (!PROJECT_ID.test(projectId)) throw new Error(`projectId non valido: ${projectId}`);
   return path.join(getConfig().dataDir, "projects", `${projectId}.json`);
 }
@@ -73,7 +75,7 @@ export async function createProject(input: { name: string; brief?: string }): Pr
   return project;
 }
 
-export async function listProjects(): Promise<(Pick<Project, "id" | "name" | "brief" | "updatedAt" | "archived"> & { stories: number })[]> {
+export async function listProjects(): Promise<(Pick<Project, "id" | "name" | "brief" | "updatedAt" | "archived" | "cover"> & { stories: number })[]> {
   const dir = path.join(getConfig().dataDir, "projects");
   if (!existsSync(dir)) return [];
   const out = [];
@@ -81,7 +83,7 @@ export async function listProjects(): Promise<(Pick<Project, "id" | "name" | "br
     if (!f.endsWith(".json")) continue;
     try {
       const p = await loadProject(f.slice(0, -5));
-      out.push({ id: p.id, name: p.name, brief: p.brief, updatedAt: p.updatedAt, archived: p.archived, stories: p.storyIds.length });
+      out.push({ id: p.id, name: p.name, brief: p.brief, updatedAt: p.updatedAt, archived: p.archived, cover: p.cover, stories: p.storyIds.length });
     } catch {
       // file non valido: lo saltiamo
     }

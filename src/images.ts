@@ -31,7 +31,11 @@ export async function saveImageVersion(
 
 /** Carica un'immagine della storia come riferimento compresso (lato lungo ≤ 1024). */
 export async function loadRef(storyId: string, file: string, label: string, maxSide = 1024): Promise<RefImage> {
-  const buf = await readStoryFile(storyId, file);
+  return refFromBuffer(await readStoryFile(storyId, file), label, maxSide);
+}
+
+/** Riferimento compresso da un'immagine qualsiasi (es. file di un progetto). */
+export async function refFromBuffer(buf: Buffer, label: string, maxSide = 1024): Promise<RefImage> {
   const data = await sharp(buf)
     .resize({ width: maxSide, height: maxSide, fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 90 })
@@ -41,8 +45,11 @@ export async function loadRef(storyId: string, file: string, label: string, maxS
 
 /** Anteprima JPEG ridotta, con cache su disco: restituisce il percorso del file in cache. */
 export async function previewFile(storyId: string, file: string, maxSide = 512): Promise<string> {
-  const src = storyFile(storyId, file);
-  const cache = storyFile(storyId, `cache/${maxSide}/${file.replace(/[\\/]/g, "__")}.jpg`);
+  return cachedPreview(storyFile(storyId, file), storyFile(storyId, `cache/${maxSide}/${file.replace(/[\\/]/g, "__")}.jpg`), maxSide);
+}
+
+/** Anteprima JPEG di `src` salvata in `cache`, rifatta solo se l'originale è più nuovo. */
+export async function cachedPreview(src: string, cache: string, maxSide: number): Promise<string> {
   const srcStat = await fs.stat(src);
   if (!existsSync(cache) || (await fs.stat(cache)).mtimeMs < srcStat.mtimeMs) {
     const buf = await sharp(src)

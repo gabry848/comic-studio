@@ -5,6 +5,7 @@ import { loadRef, saveImageVersion } from "./images.js";
 import { generationSize, pageAspect, slotOf } from "./layout.js";
 import {
   characterSheetPackage,
+  coverPackage,
   locationPackage,
   outfitPackage,
   pageSheetPackage,
@@ -24,7 +25,7 @@ import { outfitsToDraw } from "./wardrobe.js";
  * il server riprende i lavori rimasti in sospeso.
  */
 
-export type JobKind = "panel" | "thumb" | "character" | "location" | "page" | "style" | "outfit";
+export type JobKind = "panel" | "thumb" | "character" | "location" | "page" | "style" | "outfit" | "cover";
 
 export interface Job {
   id: string;
@@ -146,6 +147,8 @@ function assetOf(s: Story, kind: JobKind, targetId: string): VisualAsset | undef
       return s.locations.find((l) => l.id === targetId)?.image;
     case "style":
       return s.styleSamples;
+    case "cover":
+      return s.cover;
     case "outfit": {
       const [cid, oid] = targetId.split("/");
       return s.characters.find((c) => c.id === cid)?.outfits.find((o) => o.id === oid)?.image;
@@ -420,6 +423,30 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       });
       return res.costUsd;
     }
+    case "cover": {
+      // copertina della storia: i riferimenti (cast, luoghi, immagini dell'utente) sono tutti nella cartella della storia
+      const spec = story.coverSpec ?? { brief: "", characterIds: [], locationIds: [], refFiles: [], title: true };
+      const logline = story.pitches.find((p) => p.id === story.selectedPitchId)?.logline;
+      const pkg = coverPackage({ title: story.title, subtitle: logline || story.synopsis || undefined, spec, story });
+      const res = await generate(job, engine, story, pkg, generationSize(2 / 3, 1536), job.n ?? 1, "cover");
+      const versions: ImageVersion[] = [];
+      for (const img of res.images) {
+        versions.push(
+          await saveImageVersion(story.id, "cover", img, {
+            ...meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd / res.images.length),
+            lettering: spec.title ? "model" : "none",
+          }),
+        );
+      }
+      await updateStory(story.id, (s) => {
+        s.cover.candidates.push(...versions);
+        if (job.autoApprove && versions[0]) s.cover.approvedId = versions[0].id;
+        s.cover.status = s.cover.approvedId ? "approved" : "ready";
+        s.cover.error = undefined;
+        addLog(s, "studio", `Copertina: ${versions.length} ${versions.length === 1 ? "proposta" : "proposte"} ($${res.costUsd.toFixed(3)})`);
+      });
+      return res.costUsd;
+    }
   }
 }
 
@@ -482,6 +509,10 @@ export async function resumePending(): Promise<number> {
         enqueue({ storyId: story.id, kind: "outfit", targetId: `${c.id}/${o.id}`, ...params(o.image.queuedWith, 1) });
         n++;
       }
+    }
+    if (pending(story.cover)) {
+      enqueue({ storyId: story.id, kind: "cover", targetId: "cover", ...params(story.cover.queuedWith, 1) });
+      n++;
     }
     for (const l of story.locations) {
       if (l.image.status === "queued" || l.image.status === "generating") {

@@ -2,7 +2,7 @@ import { zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { centeredTextPath, fontFor, wrapText } from "./lettering.js";
-import { selectedVersion } from "./prompts.js";
+import { approvedImage, selectedVersion } from "./prompts.js";
 import { renderStory } from "./render.js";
 import { loadStory, readStoryFile, slugify, storyFile, writeStoryFile } from "./store.js";
 
@@ -28,6 +28,11 @@ export async function renderCover(storyId: string): Promise<Buffer> {
   const story = await loadStory(storyId);
   const W = story.pageFormat.width;
   const H = story.pageFormat.height;
+  // copertina disegnata o caricata: a tutta pagina, con il titolo solo se non c'è già
+  const chosen = approvedImage(story.cover);
+  if (chosen && (chosen.lettering === "model" || chosen.engine === "upload")) {
+    return sharp(await readStoryFile(storyId, chosen.file)).resize(W, H, { fit: "cover", position: "attention" }).jpeg({ quality: 90 }).toBuffer();
+  }
   let keyFile: string | undefined;
   let best = 0;
   for (const page of story.pages) {
@@ -41,6 +46,7 @@ export async function renderCover(storyId: string): Promise<Buffer> {
     }
   }
   keyFile ??= story.pages.find((p) => p.rendered)?.rendered;
+  if (chosen) keyFile = chosen.file;
   const base = keyFile
     ? await sharp(await readStoryFile(storyId, keyFile)).resize(W, H, { fit: "cover", position: "attention" }).toBuffer()
     : await sharp({ create: { width: W, height: H, channels: 3, background: "#1c1917" } }).png().toBuffer();

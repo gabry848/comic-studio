@@ -86,6 +86,17 @@ export const VisualAsset = z.object({
 });
 export type VisualAsset = z.infer<typeof VisualAsset>;
 
+/** Come disegnare una copertina (di storia o di progetto): serve anche a riprenderla dopo un riavvio. */
+export const CoverSpec = z.object({
+  brief: z.string().default("").describe("Cosa mostra la copertina: scena, composizione, atmosfera (meglio in inglese)"),
+  storyId: z.string().optional().describe("Storia da cui prendere stile, personaggi e luoghi (per la copertina del progetto)"),
+  characterIds: z.array(z.string()).default([]).describe("Personaggi da mettere in copertina, con la loro model sheet come riferimento"),
+  locationIds: z.array(z.string()).default([]),
+  refFiles: z.array(z.string()).default([]).describe("Immagini dell'utente usate come riferimento, relative alla cartella del proprietario"),
+  title: z.boolean().default(true).describe("Disegna il titolo nella copertina"),
+});
+export type CoverSpec = z.infer<typeof CoverSpec>;
+
 export const CharacterRole = z.enum(["protagonist", "main", "secondary", "extra"]);
 
 /** Elemento copiato da un template della libreria (per "aggiorna dal template"). */
@@ -338,6 +349,8 @@ export const Story = z.object({
   styleTests: z.array(StyleTest).default([]),
   styleSamples: VisualAsset.default({ status: "none", candidates: [] }).describe("Prove di stile grafico"),
   templateRefs: z.object({ style: TemplateRef.optional(), narrative: TemplateRef.optional() }).default({}),
+  cover: VisualAsset.default({ status: "none", candidates: [] }).describe("Copertina della storia"),
+  coverSpec: CoverSpec.optional(),
 });
 export type Story = z.infer<typeof Story>;
 

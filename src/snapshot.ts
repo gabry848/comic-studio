@@ -29,6 +29,12 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
         pages: story.pages.length,
         panels: story.panels.length,
       },
+      cover: {
+        status: story.cover.status,
+        approvedId: story.cover.approvedId,
+        candidates: story.cover.candidates.map((v) => v.id),
+        error: story.cover.error,
+      },
     });
   }
   if (sections.includes("pitches")) {

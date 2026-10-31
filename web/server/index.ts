@@ -4,7 +4,8 @@ import path from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import { listStories, loadStory, migrateWardrobe, resumePending, updateStory } from "./core.js";
+import { listProjects, listStories, loadStory, migrateWardrobe, resumePending, resumeProjectCovers, updateStory } from "./core.js";
+import { publish } from "./bus.js";
 import { errorStatus } from "./http.js";
 import { chats } from "./routes/chats.js";
 import { library } from "./routes/library.js";
@@ -56,7 +57,13 @@ async function migrateWardrobes(): Promise<void> {
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
   await getSettings();
   await migrateWardrobes();
-  const resumed = process.env.COMIC_NO_RESUME ? 0 : await resumePending();
+  const resumed = process.env.COMIC_NO_RESUME
+    ? 0
+    : (await resumePending()) +
+      (await resumeProjectCovers(
+        (await listProjects()).map((p) => p.id),
+        (projectId) => publish({ type: "project", projectId }),
+      ));
   serve({ fetch: createApp().fetch, hostname: WEB_HOST, port: WEB_PORT }, (info) => {
     console.log(`Comic Studio Web su http://${WEB_HOST}:${info.port}${resumed ? ` (ripresi ${resumed} lavori)` : ""}`);
   });
