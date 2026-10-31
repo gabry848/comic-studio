@@ -31,9 +31,24 @@ export function useLiveEvents(): void {
     let connectedOnce = false;
     let stopped = false;
 
+    // durante le raffiche (l'agent approva molte vignette di fila) ogni evento
+    // annullerebbe il caricamento precedente e la pagina resterebbe ferma fino
+    // alla fine: si ricarica al massimo ogni 400 ms, sempre anche dopo l'ultimo evento
+    const pending = new Map<string, ReturnType<typeof setTimeout>>();
+    const refreshStory = (storyId: string) => {
+      if (pending.has(storyId)) return;
+      pending.set(
+        storyId,
+        setTimeout(() => {
+          pending.delete(storyId);
+          void qc.invalidateQueries({ queryKey: ["story", storyId] });
+        }, 400),
+      );
+    };
+
     const story = (e: MessageEvent) => {
       const data = JSON.parse(e.data) as { storyId?: string; kind?: string };
-      if (data.storyId) void qc.invalidateQueries({ queryKey: ["story", data.storyId] });
+      if (data.storyId) refreshStory(data.storyId);
       // la copertina della storia compare anche tra le storie del progetto e nell'elenco dei progetti
       if (data.kind === "cover") {
         void qc.invalidateQueries({ queryKey: ["project"] });
@@ -70,6 +85,7 @@ export function useLiveEvents(): void {
     return () => {
       stopped = true;
       clearTimeout(retry);
+      for (const t of pending.values()) clearTimeout(t);
       es?.close();
     };
   }, [qc]);

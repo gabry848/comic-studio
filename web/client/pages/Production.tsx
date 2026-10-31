@@ -219,7 +219,7 @@ function PanelTile({ storyId, p, pending, onOpen, onApprove, onRegenerate }: { s
         )}
       </button>
       {drawing && <DrawingEffect hasImage={Boolean(shown)} label={p.status === "queued" ? "In coda" : "Disegno…"} />}
-      {!drawing && p.status !== "approved" && (
+      {!drawing && (
         <span className="pointer-events-none absolute top-1.5 left-1.5">
           <PanelStatus status={p.status} />
         </span>

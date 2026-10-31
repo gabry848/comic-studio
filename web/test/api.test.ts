@@ -216,6 +216,19 @@ test("eliminare un personaggio dalla sua schermata", async () => {
   assert.equal(again.status, 404);
 });
 
+test("chat: lo stream chiuso dal provider come \"aborted\" viene ripreso", async () => {
+  const chat = await api("POST", "/chats", { projectId, storyId, section: "production", model: MODEL });
+  faux.setResponses([
+    fauxAssistantMessage([], { stopReason: "aborted", errorMessage: "OpenAI Responses stream ended before a terminal response event" }),
+    fauxAssistantMessage([fauxText("Fatto.")]),
+  ]);
+  const done = idle(chat.meta.id, 15_000);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "approvale tutte insieme", view: { storyId, section: "production" } });
+  await done;
+  const v = await api("GET", `/chats/${chat.meta.id}`);
+  assert.equal(v.transcript.at(-1).text, "Fatto.");
+});
+
 test("guardaroba dalla chat: risposta interrotta ripresa da sola e vestito disegnato subito", async () => {
   await api("POST", `/stories/${storyId}/design`, { characterIds: ["lia"], variants: 1, autoApprove: true });
   await core.waitForIdle(storyId, 10_000);

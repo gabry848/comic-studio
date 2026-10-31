@@ -131,6 +131,8 @@ export class ChatSession {
   private runStartSpent = 0;
   /** true per tutta la corsa, comprese le pause tra un tentativo e l'altro */
   private busy = false;
+  /** l'utente ha premuto Ferma: una corsa interrotta così non si riprende */
+  private stopped = false;
 
   private constructor(public meta: ChatMeta) {}
 
@@ -251,11 +253,14 @@ export class ChatSession {
    */
   private async run(start: () => Promise<void>): Promise<void> {
     this.busy = true;
+    this.stopped = false;
     try {
       await start();
       for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
         const last = this.agent.state.messages.at(-1) as { role?: string; stopReason?: string; errorMessage?: string } | undefined;
-        if (last?.role !== "assistant" || last.stopReason !== "error" || !TRANSIENT.test(last.errorMessage ?? "")) break;
+        // uno stream chiuso dal provider arriva anche come "aborted": si riprende, se non l'ha fermato l'utente
+        const broken = last?.stopReason === "error" || (last?.stopReason === "aborted" && !this.stopped);
+        if (last?.role !== "assistant" || !broken || !TRANSIENT.test(last.errorMessage ?? "")) break;
         this.agent.state.messages = this.agent.state.messages.slice(0, -1);
         this.emit({ kind: "retry", attempt, reason: last.errorMessage ?? "" });
         await new Promise((r) => setTimeout(r, 1500 * attempt));
@@ -337,6 +342,7 @@ export class ChatSession {
   }
 
   abort(): void {
+    this.stopped = true;
     this.agent.abort();
   }
 
