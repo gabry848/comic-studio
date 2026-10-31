@@ -103,6 +103,10 @@ const ROLE: Record<string, string> = {
   "panel-qa": "Controllo qualità",
 };
 
+/** Comandi della chat: si scrivono nell'input e non arrivano all'agent. */
+const SLASH_COMMANDS = [{ cmd: "/new", aliases: ["/nuova", "/clear", "/pulisci"], label: "Nuova conversazione: la chat riparte pulita" }];
+const isNewChatCommand = (text: string) => SLASH_COMMANDS[0]!.aliases.concat(SLASH_COMMANDS[0]!.cmd).includes(text.trim().toLowerCase());
+
 const activity = (t: UiToolCall) => `${t.role ? `${ROLE[t.role] ?? t.role}: ` : ""}${ACTIVITY[t.name] ?? t.label}`;
 
 export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string }) {
@@ -236,6 +240,11 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
   const uploading = pending.some((p) => !p.id && !p.error);
 
   async function send(preset?: string) {
+    if (!preset && isNewChatCommand(text)) {
+      setText("");
+      await newChat();
+      return;
+    }
     const attachments = preset ? [] : ready;
     const t = (preset ?? text).trim() || (attachments.length ? "Guarda le immagini allegate." : "");
     if (!t || !chatId || (!preset && uploading)) return;
@@ -274,10 +283,26 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
     patchView((v) => ({ ...v, meta }));
   }
 
+  /** Conversazione nuova e vuota, con lo stesso modello, effort e modalità; quella vecchia resta salvata. */
   async function newChat() {
-    const v = await api<ChatView>("POST", "/chats", { projectId: ctx.projectId, storyId: ctx.storyId, section: ctx.section, model: view?.meta.model, effort: view?.meta.effort });
-    qc.setQueryData(key, v);
-    setLive(EMPTY_LIVE);
+    try {
+      const v = await api<ChatView>("POST", "/chats", {
+        projectId: ctx.projectId,
+        storyId: ctx.storyId,
+        section: ctx.section,
+        model: view?.meta.model,
+        effort: view?.meta.effort,
+        autonomous: view?.meta.autonomous,
+      });
+      qc.setQueryData(key, v);
+      setLive(EMPTY_LIVE);
+      setRunning(false);
+      setPending([]);
+      setSendError(undefined);
+      setHiddenReplyAt(0);
+    } catch (e) {
+      setSendError((e as Error).message);
+    }
   }
 
   const inTranscript = new Set(view?.transcript.flatMap((m) => m.tools.map((t) => t.id)) ?? []);
@@ -421,6 +446,24 @@ function Composer(p: {
           </button>
         </div>
       )}
+      {p.text.startsWith("/") && !p.text.includes(" ") && (
+        <div className="border-b border-zinc-100 p-1 dark:border-zinc-800">
+          {SLASH_COMMANDS.filter((c) => [c.cmd, ...c.aliases].some((x) => x.startsWith(p.text.toLowerCase()))).map((c) => (
+            <button
+              key={c.cmd}
+              type="button"
+              onClick={() => {
+                p.setText("");
+                p.onNewChat();
+              }}
+              className="flex w-full items-baseline gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            >
+              <span className="font-mono font-medium">{c.cmd}</span>
+              <span className="text-xs text-zinc-500">{c.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {p.pending.length > 0 && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
           {p.pending.map((a) => (
@@ -455,6 +498,9 @@ function Composer(p: {
             <Icon d="M4 5h16v11H8l-4 4z" />
           </IconButton>
         )}
+        <IconButton label="Nuova conversazione (/new)" onClick={p.onNewChat}>
+          <Icon d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" />
+        </IconButton>
         <textarea
           ref={ref}
           rows={1}
@@ -464,6 +510,12 @@ function Composer(p: {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               p.onSend();
+            } else if (e.key === "Tab" && p.text.startsWith("/") && !p.text.includes(" ")) {
+              const match = SLASH_COMMANDS.find((c) => [c.cmd, ...c.aliases].some((x) => x.startsWith(p.text.toLowerCase())));
+              if (match) {
+                e.preventDefault();
+                p.setText(match.cmd);
+              }
             }
           }}
           onPaste={(e) => {
