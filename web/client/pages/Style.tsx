@@ -27,6 +27,7 @@ import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { PresetArt, useStylePresets, type StylePreset } from "../components/StylePresets";
 import { cx, ErrorNote } from "../components/ui";
+import { askConfirm } from "../components/ConfirmDialog";
 import { prefillChat, sendToChat } from "../events";
 
 const RECOMMEND = "Consigliami lo stile grafico più adatto a questa storia, in base ai personaggi, ai luoghi e all'atmosfera.";
@@ -54,9 +55,9 @@ export function StylePage() {
 
   const style = s.style;
   const drawn = s.characters.filter((c) => c.sheet.candidates.length > 0).length;
-  const choose = (p: StylePreset) => {
+  const choose = async (p: StylePreset) => {
     if (style?.preset === p.id) return;
-    if (style && drawn > 0 && !confirm(`Passare allo stile «${p.label}»? I personaggi già disegnati restano nello stile di prima finché non li ridisegni.`)) return;
+    if (style && drawn > 0 && !(await askConfirm({ title: `Passare allo stile «${p.label}»?`, message: "I personaggi già disegnati restano nello stile di prima finché non li ridisegni.", confirmLabel: "Cambia stile" }))) return;
     run.mutate(async () => {
       await api<Style>("POST", `/stories/${sid}/style/preset`, { presetId: p.id });
       if (style && drawn > 0) setChanged(true);
@@ -191,7 +192,10 @@ export function StylePage() {
                   {s.templateRefs.style && (
                     <MenuItem
                       onClick={() =>
-                        (setMenu(false), confirm("Riprendere l'ultima versione dal template? Lo stile di questa storia verrà sostituito.") && run.mutate(() => api("POST", "/library/update", { storyId: sid, kind: "style" })))
+                        (setMenu(false),
+                        void askConfirm({ title: "Riprendere l'ultima versione dal template?", message: "Lo stile di questa storia verrà sostituito.", confirmLabel: "Aggiorna", danger: true }).then(
+                          (ok) => ok && run.mutate(() => api("POST", "/library/update", { storyId: sid, kind: "style" })),
+                        ))
                       }
                     >
                       Aggiorna dal template

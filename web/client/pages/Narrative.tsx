@@ -5,6 +5,7 @@ import { api, get, type LibraryItem, type NarrativeStyle, type Story } from "../
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { AskChat, cardClass, ChatAddCard, ChatChips, headerButtonClass, Icon, ICON, MenuItem, OverlayActions, OverlayButton, SectionHeading, SectionLoading, useStory } from "../components/section";
+import { askConfirm } from "../components/ConfirmDialog";
 import { cx, ErrorNote } from "../components/ui";
 
 /**
@@ -65,9 +66,7 @@ export function NarrativePage() {
               {fromTemplate && (
                 <MenuItem
                   onClick={() =>
-                    (setMenu(false),
-                    confirm("Riprendere l'ultima versione dal template? Le modifiche fatte qui verranno sostituite.") &&
-                      run.mutate(() => api("POST", "/library/update", { storyId: sid, kind: "narrative" })))
+                    (setMenu(false), void askConfirm({ title: "Riprendere l'ultima versione dal template?", message: "Le modifiche fatte qui verranno sostituite.", confirmLabel: "Aggiorna", danger: true }).then((ok) => ok && run.mutate(() => api("POST", "/library/update", { storyId: sid, kind: "narrative" }))))
                   }
                 >
                   Aggiorna dal template
@@ -155,7 +154,7 @@ export function NarrativePage() {
               key={t.id}
               t={t}
               disabled={run.isPending}
-              onDelete={() => confirm("Eliminare questa prova?") && run.mutate(() => api("DELETE", `/stories/${sid}/narrative/tests/${t.id}`))}
+              onDelete={() => void askConfirm({ title: "Eliminare questa prova?", confirmLabel: "Elimina", danger: true }).then((ok) => ok && run.mutate(() => api("DELETE", `/stories/${sid}/narrative/tests/${t.id}`)))}
             />
           ))}
           <ChatAddCard label={tests.length ? "Nuova prova" : "Scrivi la prima prova"} prompt="Scrivi una prova: " className="min-h-48" />
@@ -231,7 +230,7 @@ function LibraryPicker({ storyId, onClose, onUsed }: { storyId: string; onClose:
             key={t.id}
             type="button"
             disabled={use.isPending}
-            onClick={() => confirm(`Usare «${t.name}»? Sostituisce lo stile narrativo di questa storia.`) && use.mutate(t.id)}
+            onClick={() => void askConfirm({ title: `Usare «${t.name}»?`, message: "Sostituisce lo stile narrativo di questa storia.", confirmLabel: "Usa questo stile" }).then((ok) => ok && use.mutate(t.id))}
             className="rounded-full bg-zinc-100 px-3 py-1.5 text-sm hover:bg-accent-soft hover:text-accent disabled:opacity-50 dark:bg-zinc-800"
           >
             {t.name} <span className="text-xs text-zinc-400">v{t.version}</span>

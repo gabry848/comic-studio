@@ -12,6 +12,7 @@ import { StoryImage } from "../components/StoryImage";
 import { LibraryPicker } from "../components/LibraryPicker";
 import { PresetPicker } from "../components/StylePresets";
 import { busy, DrawingEffect, Icon, ICON, MenuItem, OverlayButton, SmallButton } from "../components/section";
+import { askConfirm } from "../components/ConfirmDialog";
 import { cx, ErrorNote } from "../components/ui";
 import { prefillChat } from "../events";
 
@@ -244,7 +245,7 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
               {c.templateRef && (
                 <MenuItem
                   onClick={() =>
-                    (setMenu(false), confirm("Riprendere l'ultima versione dal template? Le modifiche fatte qui verranno sostituite.") && run.mutate(() => api("POST", "/library/update", { storyId, kind: "character", entityId: c.id })))
+                    (setMenu(false), void askConfirm({ title: "Riprendere l'ultima versione dal template?", message: "Le modifiche fatte qui verranno sostituite.", confirmLabel: "Aggiorna", danger: true }).then((ok) => ok && run.mutate(() => api("POST", "/library/update", { storyId, kind: "character", entityId: c.id }))))
                   }
                 >
                   Aggiorna dal template
@@ -435,8 +436,12 @@ function OutfitCard({
             danger
             disabled={disabled}
             onClick={() =>
-              confirm(`Eliminare «${o.name}» dal guardaroba?${o.baseOf ? " È il vestito con cui è disegnata questa versione." : ""}`) &&
-              onAction(() => api("DELETE", `${base}/${o.id}`))
+              void askConfirm({
+                title: `Eliminare «${o.name}» dal guardaroba?`,
+                message: o.baseOf ? "È il vestito con cui è disegnata questa versione." : undefined,
+                confirmLabel: "Elimina",
+                danger: true,
+              }).then((ok) => ok && onAction(() => api("DELETE", `${base}/${o.id}`)))
             }
           >
             <Icon d={ICON.trash} />
@@ -502,8 +507,8 @@ function DeleteCharacter({ storyId, c, backTo, onDone }: { storyId: string; c: C
       type="button"
       disabled={remove.isPending}
       title={remove.error ? (remove.error as Error).message : undefined}
-      onClick={() => {
-        if (confirm(`Eliminare ${c.name} dalla storia? Le sue immagini restano salvate su disco, ma il personaggio sparisce dal cast.`)) remove.mutate();
+      onClick={async () => {
+        if (await askConfirm({ title: `Eliminare ${c.name} dalla storia?`, message: "Le sue immagini restano salvate su disco, ma il personaggio sparisce dal cast.", confirmLabel: "Elimina", danger: true })) remove.mutate();
       }}
       className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm text-red-600 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:ring-red-900 dark:hover:bg-red-950"
     >

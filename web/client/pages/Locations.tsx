@@ -21,6 +21,7 @@ import {
 } from "../components/section";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
+import { askConfirm } from "../components/ConfirmDialog";
 import { cx, ErrorNote } from "../components/ui";
 
 /**
@@ -199,7 +200,7 @@ function LocationView({ storyId, story, l, onChanged }: { storyId: string; story
                 {l.templateRef && (
                   <MenuItem
                     onClick={() =>
-                      (setMenu(false), confirm("Riprendere l'ultima versione dal template? Le modifiche fatte qui verranno sostituite.") && run.mutate(() => api("POST", "/library/update", { storyId, kind: "location", entityId: l.id })))
+                      (setMenu(false), void askConfirm({ title: "Riprendere l'ultima versione dal template?", message: "Le modifiche fatte qui verranno sostituite.", confirmLabel: "Aggiorna", danger: true }).then((ok) => ok && run.mutate(() => api("POST", "/library/update", { storyId, kind: "location", entityId: l.id }))))
                     }
                   >
                     Aggiorna dal template
@@ -283,7 +284,11 @@ function DeleteLocation({ storyId, l, backTo, onDone }: { storyId: string; l: Lo
     <DeleteButton
       pending={remove.isPending}
       title={remove.error ? (remove.error as Error).message : undefined}
-      onClick={() => confirm(`Eliminare ${l.name} dalla storia? Le sue immagini restano salvate su disco, ma le vignette ambientate qui perdono il riferimento.`) && remove.mutate()}
+      onClick={() =>
+        void askConfirm({ title: `Eliminare ${l.name} dalla storia?`, message: "Le sue immagini restano salvate su disco, ma le vignette ambientate qui perdono il riferimento.", confirmLabel: "Elimina", danger: true }).then(
+          (ok) => ok && remove.mutate(),
+        )
+      }
     />
   );
 }

@@ -24,6 +24,7 @@ import {
   SmallButton,
   useStory,
 } from "../components/section";
+import { askConfirm } from "../components/ConfirmDialog";
 import { cx, ErrorNote } from "../components/ui";
 
 /**
@@ -113,9 +114,9 @@ export function ProductionPage() {
 
   const todo = toProduce(s);
   const active = jobs.queued + jobs.running > 0 || s.panels.some(drawingPanel);
-  const start = () => {
+  const start = async () => {
     const n = todo.length;
-    if (confirm(`Avviare la produzione di ${n} ${n === 1 ? "vignetta" : "vignette"}? Con i motori reali ogni vignetta ha un costo.`))
+    if (await askConfirm({ title: `Avviare la produzione di ${n} ${n === 1 ? "vignetta" : "vignette"}?`, message: "Con i motori reali ogni vignetta ha un costo.", confirmLabel: "Avvia la produzione" }))
       run.mutate(() => api("POST", `/stories/${sid}/production`, { panelIds: todo.map((p) => p.id), onlyMissing: false }));
   };
 

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api, get, type Style } from "../api";
+import { askConfirm } from "./ConfirmDialog";
 import { cx, ErrorNote } from "./ui";
 
 /** Preset di stile grafico e le loro anteprime, disegnate qui (niente immagini generate). */
@@ -262,9 +263,9 @@ export function PresetPicker({ storyId, current, drawnCharacters, compact, onApp
       onApplied?.(id);
     },
   });
-  const choose = (p: StylePreset) => {
+  const choose = async (p: StylePreset) => {
     if (current?.preset === p.id) return;
-    if (current && drawnCharacters > 0 && !confirm(`Passare allo stile «${p.label}»? I personaggi già disegnati restano nello stile di prima finché non li ridisegni.`)) return;
+    if (current && drawnCharacters > 0 && !(await askConfirm({ title: `Passare allo stile «${p.label}»?`, message: "I personaggi già disegnati restano nello stile di prima finché non li ridisegni.", confirmLabel: "Cambia stile" }))) return;
     apply.mutate(p.id);
   };
 

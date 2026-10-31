@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useParams } from "react-router";
 import { get, type Project, type StorySummary } from "../api";
 import { attachToChat, useLiveEvents } from "../events";
+import { ConfirmHost } from "./ConfirmDialog";
 import { cx } from "./ui";
 
 /** Layout: barra laterale (progetto → storie → sezioni) e area principale. */
@@ -94,6 +95,7 @@ export function Shell() {
       <main className="min-h-0 min-w-0">
         <Outlet />
       </main>
+      <ConfirmHost />
     </div>
   );
 }

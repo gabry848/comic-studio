@@ -7,6 +7,7 @@ import { Lightbox } from "../components/Lightbox";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { AskChat, cardClass, ChatAddCard, ChatChips, Icon, ICON, SectionHeading, SectionLoading, useStory } from "../components/section";
+import { askConfirm } from "../components/ConfirmDialog";
 import { Badge, cx, ErrorNote } from "../components/ui";
 import { prefillChat, sendToChat } from "../events";
 
@@ -60,11 +61,17 @@ export function PlotPage() {
   const cover = coverOf(s.cover);
   const covers = [...s.cover.candidates].reverse();
 
-  const choose = (p: Pitch) => {
-    const msg = selected
-      ? `Cambiare trama e passare a «${p.title}»?${s.panels.length ? " La sceneggiatura attuale resta, ma potrebbe non corrispondere più alla trama." : ""}`
-      : `Scegliere «${p.title}» come trama della storia?`;
-    if (confirm(msg)) run.mutate(() => api("POST", `/stories/${sid}/pitches/select`, { pitchId: p.id }));
+  const choose = async (p: Pitch) => {
+    const ok = await askConfirm(
+      selected
+        ? {
+            title: `Cambiare trama e passare a «${p.title}»?`,
+            message: s.panels.length ? "La sceneggiatura attuale resta, ma potrebbe non corrispondere più alla trama." : undefined,
+            confirmLabel: "Cambia trama",
+          }
+        : { title: `Scegliere «${p.title}» come trama della storia?`, confirmLabel: "Scegli questa trama" },
+    );
+    if (ok) run.mutate(() => api("POST", `/stories/${sid}/pitches/select`, { pitchId: p.id }));
   };
 
   if (open) {
