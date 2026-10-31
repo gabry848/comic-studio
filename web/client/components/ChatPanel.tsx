@@ -116,6 +116,9 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
     queryKey: key,
     queryFn: () => api<ChatView>("POST", "/chats", { projectId: ctx.projectId, storyId: ctx.storyId, section: ctx.section, reuse: true }),
     staleTime: Infinity,
+    // l'agent lavora sul server anche quando si cambia sezione: tornando qui la
+    // copia in cache è vecchia (risposte e stato "sta lavorando" persi), si ricarica
+    refetchOnMount: "always",
   });
   const [live, setLive] = useState<Live>(EMPTY_LIVE);
   const [running, setRunning] = useState(false);
