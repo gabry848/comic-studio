@@ -12,6 +12,19 @@ export default defineConfig({
     host: "127.0.0.1",
     port: Number(process.env.WEB_CLIENT_PORT ?? 5180),
     strictPort: true,
-    proxy: { "/api/": { target: api, changeOrigin: false } },
+    proxy: {
+      "/api/": {
+        target: api,
+        changeOrigin: false,
+        // quando tsx watch riavvia il server, il proxy lascerebbe aperto il flusso
+        // SSE verso il browser senza più eventi: lo si chiude, così si ricollega
+        configure: (proxy) =>
+          proxy.on("proxyRes", (proxyRes, _req, res) => {
+            proxyRes.on("close", () => {
+              if (!res.writableEnded) res.destroy();
+            });
+          }),
+      },
+    },
   },
 });

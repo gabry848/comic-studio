@@ -30,6 +30,9 @@ export function useLiveEvents(): void {
     let attempts = 0;
     let connectedOnce = false;
     let stopped = false;
+    // il server manda un ping ogni 25 s: se tace molto di più la connessione è
+    // morta senza errore (sonno del Mac, proxy) e la si riapre
+    let lastSeen = Date.now();
 
     // durante le raffiche (l'agent approva molte vignette di fila) ogni evento
     // annullerebbe il caricamento precedente e la pagina resterebbe ferma fino
@@ -57,7 +60,9 @@ export function useLiveEvents(): void {
     };
 
     const connect = () => {
+      lastSeen = Date.now();
       es = new EventSource("/api/events");
+      for (const type of ["hello", "ping", "queue", "story", "project", "chat"]) es.addEventListener(type, () => (lastSeen = Date.now()));
       es.addEventListener("hello", () => {
         attempts = 0;
         if (connectedOnce) void qc.invalidateQueries();
@@ -82,8 +87,14 @@ export function useLiveEvents(): void {
     };
 
     connect();
+    const watchdog = setInterval(() => {
+      if (stopped || es?.readyState === EventSource.CLOSED || Date.now() - lastSeen < 60_000) return;
+      es?.close();
+      connect();
+    }, 10_000);
     return () => {
       stopped = true;
+      clearInterval(watchdog);
       clearTimeout(retry);
       for (const t of pending.values()) clearTimeout(t);
       es?.close();
