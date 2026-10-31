@@ -400,77 +400,113 @@ function OutfitCard({
   const base = `/stories/${storyId}/cast/character/${c.id}/outfits`;
   const isDefault = c.defaultOutfitId === o.id;
   const setScope = (scope: Outfit["scope"]) => onAction(() => api("POST", base, { id: o.id, name: o.name, scope }));
+  const draw = () => onAction(() => api("POST", `${base}/generate`, { outfitIds: [o.id] }));
   return (
-    <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-      <button type="button" disabled={!img} onClick={() => img && onZoom(img.file)} className="relative block aspect-[3/2] w-full bg-zinc-50 dark:bg-zinc-950">
-        {img ? (
-          <StoryImage storyId={storyId} file={img.file} max={900} alt={o.name} className={cx("size-full", (generating || older) && "opacity-40")} />
-        ) : (
-          !generating && <span className="text-xs text-zinc-400">ancora da disegnare</span>
-        )}
-        {older && !generating && (
-          <span className="absolute top-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-zinc-600 shadow-sm dark:bg-zinc-900/90 dark:text-zinc-300">
-            di una versione precedente
-          </span>
-        )}
+    <div className="group overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+      <div className="relative aspect-[3/2] bg-zinc-50 dark:bg-zinc-950">
+        <button type="button" disabled={!img} onClick={() => img && onZoom(img.file)} aria-label={`Ingrandisci ${o.name}`} className="block size-full">
+          {img && <StoryImage storyId={storyId} file={img.file} max={900} alt={o.name} className={cx("size-full", (generating || older) && "opacity-40")} />}
+        </button>
         {generating && <DrawingEffect hasImage={Boolean(img)} />}
-      </button>
-      <div className="space-y-2 p-3">
-        <div className="flex items-center gap-2">
-          <p className="mr-auto font-medium">{o.name}</p>
-          {isDefault && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent dark:bg-orange-950">principale</span>}
-        </div>
-        {o.description && <p className="text-xs leading-relaxed text-zinc-500">{o.description}</p>}
-        {o.image.status === "failed" && <p className="text-xs text-red-600">Non riuscito: {o.image.error}</p>}
-        <div className="flex rounded-lg bg-zinc-100 p-0.5 text-[11px] dark:bg-zinc-800" role="radiogroup" aria-label="Per quali versioni">
-          {(
-            [
-              ["all", "Tutte le versioni"],
-              ["version", foreignVersion ? `Solo la versione ${foreignVersion}` : "Solo questa versione"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={o.scope === value}
-              disabled={disabled || o.scope === value}
-              onClick={() => setScope(value)}
-              title={value === "all" ? "Si ridisegna da solo per ogni nuova versione del personaggio" : "Resta legato a questa versione del personaggio"}
-              className={cx("flex-1 rounded-md px-2 py-1 transition", o.scope === value ? "bg-white font-medium text-ink shadow-sm dark:bg-zinc-900 dark:text-zinc-100" : "text-zinc-500 hover:text-ink dark:hover:text-zinc-200")}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          {!generating && !foreignVersion && (
-            <SmallButton disabled={disabled} onClick={() => onAction(() => api("POST", `${base}/generate`, { outfitIds: [o.id] }))}>
-              {own ? "Ridisegna" : older ? "Disegna per questa versione" : "Disegna"}
-            </SmallButton>
+
+        {isDefault ? (
+          <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-white shadow-sm">
+            <OutfitIcon d={STAR} filled /> principale
+          </span>
+        ) : (
+          older &&
+          !generating && (
+            <span className="absolute top-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-zinc-600 shadow-sm dark:bg-zinc-900/90 dark:text-zinc-300">
+              di una versione precedente
+            </span>
+          )
+        )}
+
+        <div className="absolute top-2 right-2 flex gap-1 transition pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100">
+          {own && !generating && !foreignVersion && (
+            <OverlayButton label="Ridisegna" disabled={disabled} onClick={draw}>
+              <OutfitIcon d="M20 11a8 8 0 00-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0014.3 4.9L20 16M20 20v-4h-4" />
+            </OverlayButton>
           )}
           {!isDefault && !foreignVersion && (
-            <SmallButton disabled={disabled || busy(c.sheet.status)} onClick={() => onAction(() => api("POST", `${base}/${o.id}/default`, {}))}>
-              Rendi principale
-            </SmallButton>
+            <OverlayButton label="Rendi principale: ridisegna il personaggio con questo vestito" disabled={disabled || busy(c.sheet.status)} onClick={() => onAction(() => api("POST", `${base}/${o.id}/default`, {}))}>
+              <OutfitIcon d={STAR} />
+            </OverlayButton>
           )}
-          <button
-            type="button"
+          <OverlayButton
+            label="Elimina"
+            danger
             disabled={disabled}
             onClick={() =>
               confirm(`Eliminare «${o.name}» dal guardaroba?${isDefault ? " È il vestito principale: la model sheet resta com'è." : ""}`) &&
               onAction(() => api("DELETE", `${base}/${o.id}`))
             }
-            className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-xs text-red-600 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:ring-red-900 dark:hover:bg-red-950"
           >
-            <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
-            </svg>
-            Elimina
-          </button>
+            <OutfitIcon d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+          </OverlayButton>
         </div>
+
+        {!own && !generating && !foreignVersion && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={draw}
+            className="absolute inset-0 m-auto h-fit w-fit rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium shadow ring-1 ring-zinc-200 transition hover:text-accent disabled:opacity-50 dark:bg-zinc-900/95 dark:ring-zinc-700"
+          >
+            {older ? "Disegna per questa versione" : "Disegna"}
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-1 p-3">
+        <div className="flex items-center gap-2">
+          <p className="mr-auto min-w-0 truncate font-medium">{o.name}</p>
+          <label className="relative flex shrink-0 items-center text-[11px] text-zinc-500" title="Tutte le versioni: si ridisegna da solo per ogni nuova versione del personaggio">
+            <select
+              value={o.scope}
+              disabled={disabled}
+              onChange={(e) => setScope(e.target.value as Outfit["scope"])}
+              aria-label="Per quali versioni del personaggio"
+              className="cursor-pointer appearance-none rounded-md bg-transparent py-0.5 pr-4 pl-1.5 outline-none hover:bg-zinc-100 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            >
+              <option value="all">tutte le versioni</option>
+              <option value="version">{foreignVersion ? `solo la versione ${foreignVersion}` : "solo questa versione"}</option>
+            </select>
+            <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-0.5 size-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </label>
+        </div>
+        {o.description && <p className="text-xs leading-relaxed text-zinc-500">{o.description}</p>}
+        {o.image.status === "failed" && <p className="text-xs text-red-600">Non riuscito: {o.image.error}</p>}
       </div>
     </div>
+  );
+}
+
+const STAR = "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z";
+
+function OutfitIcon({ d, filled }: { d: string; filled?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className="size-3.5" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={d} />
+    </svg>
+  );
+}
+
+/** Pulsante tondo sopra l'immagine (azioni rapide del vestito). */
+function OverlayButton({ label, onClick, disabled, danger, children }: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cx("flex size-7 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 disabled:opacity-40", danger && "hover:bg-red-600")}
+    >
+      {children}
+    </button>
   );
 }
 
