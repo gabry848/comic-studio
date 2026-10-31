@@ -9,6 +9,7 @@ import {
   coverPackage,
   locationPackage,
   locationViewPackage,
+  narrativeImagePrompt,
   outfitPackage,
   pageSheetPackage,
   panelPackage,
@@ -27,7 +28,7 @@ import { outfitsToDraw } from "./wardrobe.js";
  * il server riprende i lavori rimasti in sospeso.
  */
 
-export type JobKind = "panel" | "thumb" | "character" | "location" | "view" | "page" | "style" | "outfit" | "cover";
+export type JobKind = "panel" | "thumb" | "character" | "location" | "view" | "page" | "style" | "narrative" | "outfit" | "cover";
 
 export interface Job {
   id: string;
@@ -40,7 +41,7 @@ export interface Job {
   n?: number;
   /** pagine: "none" | "model"; vignette: "code" | "model" (default da storia/config) */
   lettering?: "none" | "model" | "code";
-  /** personaggi e luoghi: approva subito la prima immagine generata */
+  /** personaggi, luoghi e prove di stile: approva subito la prima immagine generata */
   autoApprove?: boolean;
   /** personaggi: parte dalla model sheet attuale e cambia solo ciò che dicono le note */
   keepIdentity?: boolean;
@@ -158,6 +159,8 @@ function assetOf(s: Story, kind: JobKind, targetId: string): VisualAsset | undef
     }
     case "style":
       return s.styleSamples;
+    case "narrative":
+      return s.narrativeImage;
     case "cover":
       return s.cover;
     case "outfit": {
@@ -447,9 +450,24 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       }
       await updateStory(story.id, (s) => {
         s.styleSamples.candidates.push(...versions);
+        if (job.autoApprove && versions[0]) s.styleSamples.approvedId = versions[0].id;
         s.styleSamples.status = s.styleSamples.approvedId ? "approved" : "ready";
         s.styleSamples.error = undefined;
         addLog(s, "studio", `Prove di stile: ${versions.length} ($${res.costUsd.toFixed(3)})`);
+      });
+      return res.costUsd;
+    }
+    case "narrative": {
+      // targetId = cosa mostra l'immagine (testo libero), "" per quella automatica; l'ultima disegnata è l'immagine dello stile
+      const prompt = narrativeImagePrompt(story, job.targetId);
+      const res = await generate(job, engine, story, { prompt, refs: [] }, generationSize(4 / 5, 1280), 1, "test");
+      const version = await saveImageVersion(story.id, "narrative", res.images[0]!, meta(prompt, [], res.model, res.costUsd));
+      await updateStory(story.id, (s) => {
+        s.narrativeImage.candidates.push(version);
+        s.narrativeImage.approvedId = version.id;
+        s.narrativeImage.status = "approved";
+        s.narrativeImage.error = undefined;
+        addLog(s, "studio", `Immagine dello stile narrativo ($${res.costUsd.toFixed(3)})`);
       });
       return res.costUsd;
     }
@@ -542,6 +560,15 @@ export async function resumePending(): Promise<number> {
     }
     if (pending(story.cover)) {
       enqueue({ storyId: story.id, kind: "cover", targetId: "cover", ...params(story.cover.queuedWith, 1) });
+      n++;
+    }
+    // il soggetto chiesto non è salvato: si riprende con quello automatico
+    if (pending(story.styleSamples)) {
+      enqueue({ storyId: story.id, kind: "style", targetId: "", ...params(story.styleSamples.queuedWith, 1) });
+      n++;
+    }
+    if (pending(story.narrativeImage)) {
+      enqueue({ storyId: story.id, kind: "narrative", targetId: "", ...params(story.narrativeImage.queuedWith, 1) });
       n++;
     }
     for (const l of story.locations) {

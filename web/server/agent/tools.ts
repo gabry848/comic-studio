@@ -2,7 +2,7 @@ import { Type } from "@earendil-works/pi-ai";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import fs from "node:fs/promises";
 import { publish } from "../bus.js";
-import { applyStylePreset, STYLE_PRESETS } from "../presets.js";
+import { applyNarrativePreset, applyStylePreset, NARRATIVE_PRESETS, narrativePresetLabels, STYLE_PRESETS } from "../presets.js";
 import { BIBLE_TOOL_DEFS } from "./bibleTools.js";
 import {
   acceptOutdated,
@@ -38,6 +38,7 @@ import {
   removeOutfit,
   setDefaultOutfit,
   upsertOutfit,
+  generateNarrativeImage,
   generatePageSheet,
   generateStyleSamples,
   generateThumbnails,
@@ -512,9 +513,10 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "style_samples_generate",
     label: "Prove di stile grafico",
-    description: "Disegna prove dello stile grafico della storia su una scena d'esempio (subject, in inglese). Economico: qualità bassa.",
-    schema: z.object({ storyId, subject: z.string().optional(), n: z.number().int().min(1).max(4).default(1), engine: EngineEnum.optional() }),
-    estimate: async (a) => (paid(a.engine) ? a.n * imageCost(1024, 768, getConfig().thumbQuality) : 0),
+    description:
+      "Disegna prove dello stile grafico della storia su una scena d'esempio (subject, in inglese). Economico: qualità bassa. approve=true quando l'utente chiede l'immagine dello stile: la prima prova diventa l'immagine che lo rappresenta.",
+    schema: z.object({ storyId, subject: z.string().optional(), n: z.number().int().min(1).max(4).default(1), approve: z.boolean().optional(), engine: EngineEnum.optional() }),
+    estimate: async (a) => (paid(a.engine) ? a.n * imageCost(1024, 768, getConfig().thumbQuality, 1, 0, a.engine) : 0),
     run: async ({ storyId: sid, ...opts }) => {
       const r = await generateStyleSamples(sid, opts);
       return `Prove di stile in coda: ${r.n} (${r.engine}, ${r.quality}).`;
@@ -538,11 +540,36 @@ export const TOOL_DEFS: ToolDef[] = [
     run: async ({ storyId: sid, ...patch }) => json("Stile narrativo salvato.", await setNarrativeStyle(sid, patch)),
   }),
   def({
+    name: "narrative_image_generate",
+    label: "Immagine dello stile narrativo",
+    description:
+      "Disegna l'immagine che rappresenta lo stile narrativo della storia, come le card degli stili proposti: una scena (subject, in inglese, senza testo) che ne trasmette tono, voce e atmosfera. Sostituisce quella di prima.",
+    schema: z.object({ storyId, subject: z.string().optional(), engine: EngineEnum.optional(), quality: QualityEnum.optional() }),
+    estimate: async (a) => (paid(a.engine) ? imageCost(1024, 1280, a.quality ?? "medium", 1, 0, a.engine) : 0),
+    run: async ({ storyId: sid, ...opts }) => {
+      const r = await generateNarrativeImage(sid, opts);
+      return `Immagine dello stile narrativo in coda (${r.engine}, ${r.quality}).`;
+    },
+  }),
+  def({
+    name: "narrative_preset_apply",
+    label: "Stile narrativo proposto",
+    description: `Usa uno degli stili narrativi proposti come stile della storia (sostituisce quello di prima; poi si rifinisce con narrative_style_set): ${narrativePresetLabels()}.`,
+    schema: z.object({ storyId, presetId: z.enum(NARRATIVE_PRESETS.map((p) => p.id) as [string, ...string[]]) }),
+    run: async (a) => json("Stile narrativo applicato.", await applyNarrativePreset(a.storyId, a.presetId)),
+  }),
+  def({
     name: "narrative_test_save",
     label: "Salva prova narrativa",
     description:
       "Salva una prova dello stile narrativo: scrivi TU il testo (una scena, didascalie, dialoghi) rispettando lo stile, poi salvalo qui con la richiesta e, se c'è, la tua analisi di coerenza.",
-    schema: z.object({ storyId, prompt: z.string(), output: z.string(), analysis: z.string().optional(), model: z.string().optional() }),
+    schema: z.object({
+      storyId,
+      prompt: z.string(),
+      output: z.string(),
+      analysis: z.string().optional(),
+      model: z.string().optional(),
+    }),
     run: async ({ storyId: sid, ...t }) => `Prova salvata: ${(await addStyleTest(sid, t)).id}`,
   }),
   def({

@@ -161,3 +161,31 @@ test("bibbia: i legami di default non sono condivisi tra storie", () => {
   a.projectLinks.localOnly.push("c:x");
   assert.deepEqual(b.projectLinks.localOnly, []);
 });
+
+test("bibbia: togliere lo stile narrativo dal progetto lo toglie alle storie che lo seguono", async () => {
+  const p = await core.createProject({ name: "Saga del faro" });
+  const ep1 = await core.createProjectStory(p.id, { request: "episodio 1" });
+  const ep2 = await core.createProjectStory(p.id, { request: "episodio 2" });
+  const bibleId = (await core.loadProject(p.id)).bibleId!;
+  await core.setNarrativeStyle(ep1.id, { name: "Poetico", tone: "malinconico" });
+  await core.bibleSynced();
+  assert.equal((await load(ep2.id)).narrativeStyle?.tone, "malinconico");
+
+  assert.deepEqual((await core.clearNarrativeStyle(bibleId)).sort(), [bibleId, ep1.id, ep2.id].sort());
+  await core.bibleSynced();
+  for (const id of [bibleId, ep1.id, ep2.id]) assert.equal((await load(id)).narrativeStyle, undefined, "nessuna storia lo riporta su");
+  assert.ok((await load(ep1.id)).projectLinks.narrative, "le storie continuano a seguire il progetto");
+
+  // il prossimo stile scelto torna a valere per tutto il progetto
+  await core.setNarrativeStyle(ep2.id, { name: "Noir", tone: "cupo" });
+  await core.bibleSynced();
+  assert.equal((await load(bibleId)).narrativeStyle?.tone, "cupo");
+  assert.equal((await load(ep1.id)).narrativeStyle?.tone, "cupo");
+
+  // da una storia sola: quella diventa personalizzata, il progetto non cambia
+  await core.clearNarrativeStyle(ep1.id);
+  await core.bibleSynced();
+  assert.equal((await load(ep1.id)).narrativeStyle, undefined);
+  assert.equal((await load(ep1.id)).projectLinks.narrative, false);
+  assert.equal((await load(bibleId)).narrativeStyle?.tone, "cupo");
+});

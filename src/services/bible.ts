@@ -27,7 +27,7 @@ function hash(v: unknown): string {
 
 function entityOf(s: Story, key: BibleKey): unknown {
   if (key === "style") return s.style ? { style: s.style, samples: s.styleSamples, ref: s.templateRefs.style } : undefined;
-  if (key === "narrative") return s.narrativeStyle ? { narrativeStyle: s.narrativeStyle, tests: s.styleTests, ref: s.templateRefs.narrative } : undefined;
+  if (key === "narrative") return s.narrativeStyle ? { narrativeStyle: s.narrativeStyle, image: s.narrativeImage, tests: s.styleTests, ref: s.templateRefs.narrative } : undefined;
   const id = key.slice(2);
   return key.startsWith("c:") ? s.characters.find((c) => c.id === id) : s.locations.find((l) => l.id === id);
 }
@@ -40,8 +40,9 @@ function setEntity(s: Story, key: BibleKey, value: unknown): void {
     s.styleSamples = b.samples;
     s.templateRefs.style = b.ref;
   } else if (key === "narrative") {
-    const b = v as { narrativeStyle: Story["narrativeStyle"]; tests: Story["styleTests"]; ref?: Story["templateRefs"]["narrative"] };
+    const b = v as { narrativeStyle: Story["narrativeStyle"]; image: Story["narrativeImage"]; tests: Story["styleTests"]; ref?: Story["templateRefs"]["narrative"] };
     s.narrativeStyle = b.narrativeStyle;
+    s.narrativeImage = b.image;
     s.styleTests = b.tests;
     s.templateRefs.narrative = b.ref;
   } else {
@@ -263,6 +264,45 @@ export function scheduleSync(projectId: string): Promise<void> {
   });
   queues.set(projectId, next);
   return next;
+}
+
+/**
+ * Toglie lo stile narrativo dal progetto: dalla Bibbia e dalle storie che lo
+ * seguono (quelle con uno stile loro lo tengono). Gira nella coda del progetto,
+ * così nessuna sincronizzazione a metà lo riporta su dalle storie. Ritorna le
+ * storie cambiate, Bibbia compresa.
+ */
+export function clearProjectNarrative(projectId: string, bibleId: string): Promise<string[]> {
+  const job = (queues.get(projectId) ?? Promise.resolve()).then(async () => {
+    const changed: string[] = [];
+    for (const id of (await loadProject(projectId)).storyIds) {
+      const st = await loadStory(id).catch(() => undefined);
+      if (!st || st.kind === "bible" || !st.projectLinks.enabled || !st.projectLinks.narrative || !st.narrativeStyle) continue;
+      await updateStory(id, (x) => {
+        x.narrativeStyle = undefined;
+        x.narrativeImage = { status: "none", candidates: [] };
+        x.templateRefs.narrative = undefined;
+        delete x.projectLinks.synced.narrative;
+        addLog(x, "user", "Stile narrativo tolto dal progetto");
+      });
+      changed.push(id);
+    }
+    await updateStory(bibleId, (b) => {
+      b.narrativeStyle = undefined;
+      b.narrativeImage = { status: "none", candidates: [] };
+      b.templateRefs.narrative = undefined;
+      addLog(b, "user", "Stile narrativo tolto");
+    });
+    return [bibleId, ...changed];
+  });
+  queues.set(
+    projectId,
+    job.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return job;
 }
 
 /** Aspetta che le sincronizzazioni in corso (e quelle che fanno partire) siano finite. */

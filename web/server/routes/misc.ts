@@ -3,7 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { publish, subscribe, type AppEvent } from "../bus.js";
 import { budgetStatus, ENGINE_IDS, getConfig, getEngine, importStories, listImportable, listTemplates, listTrash, loadStory, restoreTrash, z } from "../core.js";
 import { body } from "../http.js";
-import { STYLE_PRESETS } from "../presets.js";
+import { NARRATIVE_PRESETS, STYLE_PRESETS } from "../presets.js";
 
 /** Stato, template di tavola, importatore ed eventi SSE (le impostazioni stanno in settings.ts). */
 
@@ -31,6 +31,8 @@ misc.post("/trash/:id/restore", async (c) => {
 });
 
 misc.get("/style-presets", (c) => c.json(STYLE_PRESETS.map(({ id, label, description }) => ({ id, label, description }))));
+
+misc.get("/narrative-presets", (c) => c.json(NARRATIVE_PRESETS));
 
 misc.get("/layout/templates", (c) => c.json(listTemplates(Number(c.req.query("panels")) || undefined)));
 

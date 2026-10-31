@@ -190,6 +190,8 @@ export type Style = z.infer<typeof Style>;
 
 /** Come viene raccontata la storia: guida lo sceneggiatore nei testi di nuvolette e didascalie. */
 export const NarrativeStyle = z.object({
+  name: z.string().default("").describe("Nome breve dello stile, es. «Noir in prima persona»"),
+  preset: z.string().optional().describe("Stile proposto da cui è partito (web app)"),
   voice: z.string().default("").describe("Voce narrante: persona, punto di vista, presenza delle didascalie"),
   tone: z.string().default("").describe("Tono: ironico, malinconico, epico..."),
   pacing: z.string().default("").describe("Ritmo: vignette lente o serrate, silenzi, cliffhanger"),
@@ -204,6 +206,7 @@ export const StyleTest = z.object({
   id: z.string(),
   prompt: z.string().describe("Cosa è stato chiesto di scrivere"),
   output: z.string(),
+  styleId: z.string().optional().describe("Stile provato: id di uno stile proposto, o assente per quello della storia"),
   analysis: z.string().default(""),
   model: z.string().default(""),
   createdAt: z.string(),
@@ -414,6 +417,7 @@ export const Story = z.object({
   narrativeStyle: NarrativeStyle.optional(),
   styleTests: z.array(StyleTest).default([]),
   styleSamples: VisualAsset.default({ status: "none", candidates: [] }).describe("Prove di stile grafico"),
+  narrativeImage: VisualAsset.default({ status: "none", candidates: [] }).describe("Immagine che rappresenta lo stile narrativo"),
   templateRefs: z.object({ style: TemplateRef.optional(), narrative: TemplateRef.optional() }).default({}),
   cover: VisualAsset.default({ status: "none", candidates: [] }).describe("Copertina della storia"),
   coverSpec: CoverSpec.optional(),

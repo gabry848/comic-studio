@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { api, get, type Style } from "../api";
 import { confirmImpact } from "./Outdated";
 import { cx, ErrorNote } from "./ui";
@@ -241,11 +241,11 @@ const SCENES: Record<string, () => string> = {
 /** SVG dell'anteprima di un preset (la pixel art parte da quella realistica). */
 export const presetSvg = (id: string): string | undefined => SCENES[id]?.();
 
-/** Anteprima di un preset; per gli stili senza preset un retino neutro. */
-export function PresetArt({ id, className }: { id?: string; className?: string }) {
+/** Anteprima di un preset; per gli stili senza preset un retino neutro, con sopra `children` se c'è. */
+export function PresetArt({ id, className, children }: { id?: string; className?: string; children?: ReactNode }) {
   if (id === "pixel") return <PixelArt className={cx("size-full", className)} />;
   const svg = id ? presetSvg(id) : undefined;
-  if (!svg) return <div className={cx("size-full bg-zinc-100 bg-[radial-gradient(rgb(0_0_0/0.12)_1.2px,transparent_1.7px)] bg-[size:10px_10px] dark:bg-zinc-800", className)} />;
+  if (!svg) return <div className={cx("size-full bg-zinc-100 bg-[radial-gradient(rgb(0_0_0/0.12)_1.2px,transparent_1.7px)] bg-[size:10px_10px] dark:bg-zinc-800", className)}>{children}</div>;
   return <img src={svgUrl(svg)} alt="" className={cx("size-full object-cover", className)} />;
 }
 

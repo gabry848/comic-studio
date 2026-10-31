@@ -87,6 +87,21 @@ export function AskChat({ prompt, children }: { prompt: string; children: ReactN
   );
 }
 
+/**
+ * Il + su un'immagine che manca (va sopra il retino a puntini): scrive nella
+ * chat la richiesta per disegnarla, da modificare o inviare così com'è.
+ */
+export function AskImage({ prompt, label }: { prompt: string; label: string }) {
+  return (
+    <button type="button" onClick={() => prefillChat(prompt)} className="group flex size-full flex-col items-center justify-center gap-3 p-5 text-center">
+      <span className="flex size-14 items-center justify-center rounded-full bg-white/90 text-3xl leading-none text-zinc-400 shadow-sm ring-1 ring-zinc-200 transition group-hover:text-accent group-hover:ring-2 group-hover:ring-accent dark:bg-zinc-900/90 dark:ring-zinc-700">
+        +
+      </span>
+      <span className="text-sm font-medium text-zinc-500 transition group-hover:text-accent dark:text-zinc-400">{label}</span>
+    </button>
+  );
+}
+
 /** Card tratteggiata che precompila la chat (aggiungi un elemento). */
 export function ChatAddCard({ label, prompt, className }: { label: string; prompt: string; className?: string }) {
   return (

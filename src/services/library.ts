@@ -164,7 +164,8 @@ function snapshotOf(s: Story, kind: TemplateKind, entityId?: string): Snapshot {
   }
   if (!s.narrativeStyle) throw new Error("La storia non ha ancora uno stile narrativo");
   const n = s.narrativeStyle;
-  return { name: n.voice.slice(0, 40) || n.tone.slice(0, 40) || "Stile narrativo", data: { ...n }, images: [], ref: s.templateRefs.narrative };
+  const image = approvedImage(s.narrativeImage);
+  return { name: n.name || n.voice.slice(0, 40) || n.tone.slice(0, 40) || "Stile narrativo", data: { ...n }, images: image ? [{ version: image, role: "sample" }] : [], ref: s.templateRefs.narrative };
 }
 
 /**
@@ -317,11 +318,11 @@ export async function useTemplate(storyId: string, templateId: string): Promise<
     });
     return { kind: t.kind, id };
   }
-  const imgs = t.kind === "style" ? await copyImagesIn(t, storyId, "style") : [];
+  const imgs = await copyImagesIn(t, storyId, t.kind === "style" ? "style" : "narrative");
   await updateStory(storyId, (s) => {
+    const sample = imgs[0]?.version;
     if (t.kind === "style") {
       s.style = Style.parse(t.data);
-      const sample = imgs[0]?.version;
       if (sample) {
         s.styleSamples.candidates.push(sample);
         s.styleSamples.approvedId = sample.id;
@@ -329,6 +330,8 @@ export async function useTemplate(storyId: string, templateId: string): Promise<
       }
     } else {
       s.narrativeStyle = NarrativeStyle.parse(t.data);
+      // l'immagine viene dal template: senza, resta quella dello stile proposto da cui è partito
+      s.narrativeImage = sample ? { status: "approved", candidates: [sample], approvedId: sample.id } : { status: "none", candidates: [] };
     }
     s.templateRefs[t.kind as "style" | "narrative"] = ref;
     addLog(s, "user", `Dalla libreria: ${t.name} (v${t.version})`);

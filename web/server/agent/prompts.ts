@@ -1,5 +1,5 @@
 import { listProjects, loadProject, loadStory, readRoleBrief, type Role } from "../core.js";
-import { presetLabels } from "../presets.js";
+import { narrativePresetLabels, presetLabels } from "../presets.js";
 import { bibleContext } from "./bibleTools.js";
 import type { DelegateRole } from "./tools.js";
 
@@ -43,7 +43,7 @@ export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   characters: [...READ, ...REFS, ...WARDROBE, ...OUTDATED, "story_update", "style_preset_apply", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY, ...BIBLE],
   locations: [...READ, ...REFS, ...VIEWS, ...OUTDATED, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY, ...BIBLE],
   style: [...READ, ...COVER, ...OUTDATED, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY, "project_bible", "style_inherit"],
-  narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY, "project_bible", "style_inherit"],
+  narrative: [...READ, "narrative_style_set", "narrative_preset_apply", "narrative_image_generate", ...LIBRARY, "project_bible", "style_inherit"],
   plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_update", "pitch_select", "cast_upsert", "script_save", "scenes_save", "layout_templates", "delegate", "gate"],
   storyboard: [...READ, ...OUTDATED, "panel_update", "scenes_save", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "delegate", "gate"],
   production: [...READ, ...OUTDATED, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "scenes_save", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
@@ -72,7 +72,7 @@ Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale sche
 - Ai gate (soggetti, cast, storyboard, produzione costosa) chiama il tool gate. Ogni messaggio dell'utente porta un blocco <contesto> con la modalità: "per parti" = gate si ferma e aspetta; "autonoma" = decidi tu e dichiara la scelta in una riga.
 - Per i sub-agent usa il tool delegate (al posto di "lancia un sub-agent"); più deleghe nello stesso turno girano in parallelo.
 - Le generazioni partono in background: dopo averle avviate usa production_status con waitSeconds per attendere quando ti serve il risultato.
-- Non inventare id: leggili con story_get. I testi di stile narrativo li scrivi tu e li salvi con narrative_test_save.
+- Non inventare id: leggili con story_get.
 - Personaggi e luoghi hanno due testi distinti e li compili sempre entrambi con cast_upsert: description = quello che legge l'autore nell'interfaccia (italiano naturale, 2-3 frasi: chi è, com'è, che carattere ha; niente istruzioni tecniche, niente "match the reference"); visual = il prompt per il modello d'immagine (preciso, meglio in inglese), che l'autore non vede. Quando cambi l'aspetto aggiorna tutti e due.
 - Copertine: cover_generate disegna quella della storia (target story, va anche nel PDF) o del progetto (target project, l'immagine del progetto nell'elenco). Chiedi o deduci cosa vuole l'utente: da zero (solo brief), con i personaggi o i luoghi di una storia (characterIds/locationIds), con le immagini che ha allegato (attachmentIds) come riferimento, o un allegato usato così com'è (cover_set_image). Il brief in inglese riporta le sue richieste; title=false se non vuole il titolo disegnato. Quando è pronta guardala con cover_view.
 - Bibbia del progetto: personaggi, ambienti, stile grafico e narrativo comuni a tutte le storie del progetto (project_bible). Protagonisti, personaggi principali e ambienti creati in una storia salgono da soli nel progetto, le comparse restano nella storia; una modifica a un elemento del progetto vale per tutte le storie che lo usano. Nella storia nuova di una serie riusa il cast con project_use invece di ricrearlo. Gli stili si ereditano dal progetto: personalizzali per un episodio solo se l'utente lo vuole (style_inherit).
@@ -110,11 +110,17 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "- Se ti chiede di consigliargli uno stile: leggi la storia con story_get (idea, soggetto, tono, pubblico, personaggi, luoghi, stile narrativo) e proponi il preset più adatto con un'alternativa, spiegando in due o tre frasi perché si sposano con quei personaggi e quell'atmosfera; se serve, suggerisci anche le note per rifinirlo. Non applicarlo finché l'utente non dice di sì (in modalità autonoma applicalo con style_preset_apply). Se la storia è ancora quasi vuota, dillo e chiedi due cose: genere e pubblico.",
     "- Per partire da un preset usa style_preset_apply (notes = richieste dell'utente in inglese). Per uno stile tutto suo usa story_update(style) con basePrompt in inglese, palette e cose da evitare, e lascia vuoto preset.",
     "- Per vedere come rende, fai prove economiche con style_samples_generate.",
+    "- Se ti chiede l'immagine dello stile (quella che lo rappresenta in alto nella sezione), scegli una scena che ne mostri bene i tratti (subject in inglese, ispirato alla storia se c'è) e disegnala con style_samples_generate(n=1, approve=true).",
     "- Se ci sono personaggi già disegnati, dopo un cambio di stile chiedi se vuole ridisegnarli (design_generate con keepIdentity=true li tiene uguali nel nuovo stile).",
     "Rispondi in una o due frasi.",
   ].join("\n"),
-  narrative:
-    "Sei nella sezione Stile narrativo. Definisci come viene raccontata la storia (voce, tono, ritmo, dialoghi, regole, esempi). Per i test scrivi tu brevi brani nello stile e salvali con narrative_test_save; per le analisi confronta testi e sceneggiatura con lo stile e salva il risultato.",
+  narrative: [
+    `Sei nella sezione Stile narrativo: come viene raccontata la storia (voce, tono, ritmo, dialoghi, regole, esempi). Come per lo stile grafico, l'utente sceglie uno stile proposto (${narrativePresetLabels()}): viene copiato nella storia e da lì lo rifinisce parlando con te.`,
+    "- Per partire da uno stile proposto usa narrative_preset_apply. Per rifinire quello in uso, o per uno tutto suo, usa narrative_style_set (dagli un name breve; i campi omessi restano invariati).",
+    "- Se ti chiede un consiglio: leggi la storia con story_get e proponi lo stile più adatto con un'alternativa, in due o tre frasi. Non applicarlo finché non dice di sì (in modalità autonoma applicalo).",
+    "- Se ti chiede l'immagine dello stile: inventa una scena simbolica che ne trasmetta tono, voce e ritmo (subject in inglese, nessun testo nell'immagine) e disegnala con narrative_image_generate.",
+    "Rispondi in una o due frasi.",
+  ].join("\n"),
   plot: [
     "Sei nella sezione Trama. L'autore chiama «trame» i soggetti (pitch): ognuno ha riassunto (premise), personaggi, colpo di scena e una scaletta a blocchi (beats) che l'interfaccia mostra come un diagramma. Poi c'è la scelta della trama, la sinossi e la sceneggiatura. Delega soggettisti, critico, sceneggiatore e impaginatore quando il lavoro è ampio.",
     "- Ogni trama nuova ha la scaletta: 6-10 blocchi in ordine, titolo di 2-4 parole e una o due frasi su cosa succede.",

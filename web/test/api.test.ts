@@ -550,6 +550,82 @@ test("stile grafico: preset da REST e dalla chat", async () => {
   assert.match(after.basePrompt, /pastel colors$/);
 });
 
+test("stile narrativo: stile proposto copiato, prove per stile, togliere lo stile", async () => {
+  const presets = await api("GET", "/narrative-presets");
+  assert.ok(presets.length >= 8 && presets.every((p: { voice: string; examples: string[] }) => p.voice && p.examples.length));
+  const s = (await api("POST", `/projects/${projectId}/stories`, { request: "storia noir" })).id;
+
+  const n = await api("POST", `/stories/${s}/narrative/preset`, { presetId: "noir" });
+  assert.equal(n.preset, "noir");
+  assert.equal(n.name, "Noir");
+  await assert.rejects(api("POST", `/stories/${s}/narrative/preset`, { presetId: "telenovela" }), /non trovato/);
+
+  // la copia si rifinisce senza toccare lo stile proposto
+  await api("PUT", `/stories/${s}/narrative`, { tone: "Cupo ma con speranza" });
+  assert.equal((await api("GET", "/narrative-presets")).find((p: { id: string }) => p.id === "noir").tone.startsWith("Cupo, disilluso"), true);
+
+  // la prova va allo stile in uso, e ci resta anche se poi lo stile cambia
+  await api("POST", `/stories/${s}/narrative/tests`, { prompt: "litigio", output: "— Vattene." });
+  await api("DELETE", `/stories/${s}/narrative`);
+  let story = (await api("GET", `/stories/${s}`)).story;
+  assert.equal(story.narrativeStyle, undefined);
+  assert.deepEqual(story.styleTests.map((t: { styleId: string }) => t.styleId), ["noir"]);
+
+  const chat = await api("POST", "/chats", { projectId, storyId: s, section: "narrative", model: MODEL });
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("narrative_preset_apply", { storyId: s, presetId: "fairytale" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Fatto.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "usa la fiaba", view: { storyId: s, section: "narrative" } });
+  await done;
+  story = (await api("GET", `/stories/${s}`)).story;
+  assert.equal(story.narrativeStyle.preset, "fairytale");
+  assert.equal(story.narrativeStyle.tone, presets.find((p: { id: string }) => p.id === "fairytale").tone);
+});
+
+test("immagini degli stili tutti suoi: dalla chat, nella libreria, tolte cambiando stile", async () => {
+  const s = (await api("POST", `/projects/${projectId}/stories`, { request: "storia di fari" })).id;
+  await api("PATCH", `/stories/${s}`, { style: { name: "Il mio tratto", kind: "ink", basePrompt: "loose ink washes" } });
+  await api("PUT", `/stories/${s}/narrative`, { name: "Sussurri", tone: "Intimo e sospeso" });
+
+  // dal + della sezione: la chat disegna l'immagine dello stile grafico (prova approvata) e quella dello stile narrativo
+  const chat = await api("POST", "/chats", { projectId, storyId: s, section: "general", model: MODEL });
+  faux.setResponses([
+    fauxAssistantMessage(
+      [
+        fauxToolCall("style_samples_generate", { storyId: s, subject: "a lighthouse keeper at dawn", approve: true }),
+        fauxToolCall("narrative_image_generate", { storyId: s, subject: "a lantern on a still sea at dusk" }),
+      ],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage([fauxText("Immagini in disegno.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "crea le immagini degli stili", view: { storyId: s, section: "general" } });
+  await done;
+  await core.waitForIdle(s, 10_000);
+  let story = (await api("GET", `/stories/${s}`)).story;
+  assert.equal(story.styleSamples.approvedId, story.styleSamples.candidates[0].id);
+  assert.equal(story.narrativeImage.status, "approved");
+  assert.equal(story.narrativeImage.approvedId, story.narrativeImage.candidates[0].id);
+  assert.match(story.narrativeImage.candidates[0].prompt, /Vertical comic book card[\s\S]*lantern on a still sea/);
+
+  // nella libreria lo stile narrativo porta con sé la sua immagine
+  const t = await api("POST", "/library/publish", { storyId: s, kind: "narrative" });
+  const elsewhere = (await api("POST", "/projects", { name: "Altri fari" })).id;
+  const other = (await api("POST", `/projects/${elsewhere}/stories`, { request: "un'altra storia" })).id;
+  await api("POST", `/library/${t.id}/use`, { storyId: other });
+  const copy = (await api("GET", `/stories/${other}`)).story.narrativeImage;
+  assert.equal(copy.status, "approved");
+  assert.ok(copy.candidates[0].file.startsWith("narrative/"));
+
+  // partire da uno stile proposto (anche lo stesso da cui veniva) toglie l'immagine di quello di prima
+  await api("POST", `/stories/${s}/narrative/preset`, { presetId: "noir" });
+  story = (await api("GET", `/stories/${s}`)).story;
+  assert.equal(story.narrativeImage.candidates.length, 0);
+});
+
 test("guardaroba: vestito solo per la versione attuale da REST", async () => {
   await api("POST", `/stories/${storyId}/cast`, { characters: [{ name: "Nora", visual: "woman, red hair" }] });
   await api("POST", `/stories/${storyId}/design`, { characterIds: ["nora"], variants: 1, autoApprove: true });

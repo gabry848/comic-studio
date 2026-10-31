@@ -2,12 +2,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api, coverOf, storyImage, type ImageVersion, type Style } from "../api";
-import { BibleBar, StyleAddCard } from "../components/BibleBar";
+import { BibleBar, StyleAddCard, useStoryBible } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { LibraryPicker } from "../components/LibraryPicker";
 import { Lightbox } from "../components/Lightbox";
 import {
   AskChat,
+  AskImage,
   busy,
   cardClass,
   ChatChips,
@@ -24,6 +25,7 @@ import {
   useStory,
 } from "../components/section";
 import { SectionLayout } from "../components/Shell";
+import { ScopeSwitch } from "../components/ScopeSwitch";
 import { StoryImage } from "../components/StoryImage";
 import { PresetArt, useStylePresets, type StylePreset } from "../components/StylePresets";
 import { cx, ErrorNote } from "../components/ui";
@@ -43,6 +45,7 @@ export function StylePage() {
   const qc = useQueryClient();
   const story = useStory(sid, (v) => busy(v.story.styleSamples.status));
   const presets = useStylePresets();
+  const bible = useStoryBible(sid).data;
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [changed, setChanged] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -75,14 +78,17 @@ export function StylePage() {
     </>
   );
   const library = libraryOpen && <LibraryPicker kind="style" storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />;
+  // la visibilità (progetto o solo storia) sta in alto, con ScopeSwitch: qui resta solo l'invito a portare la storia nel progetto
+  const bibleBar = bible?.available && !bible.isBible && !bible.enabled && <BibleBar pid={pid} sid={sid} section="style" />;
 
   // ancora nessuno stile: i preset in griglia, come le card dei personaggi
   if (!style) {
     return (
       <SectionLayout title="Stile grafico" actions={fromLibrary} chat={chat}>
-        <BibleBar pid={pid} sid={sid} section="style" />
+        {bibleBar}
         <p className="mb-6 max-w-2xl text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
           Scegli lo stile prima dei personaggi: ogni immagine della storia lo segue. Parti da un preset e rifiniscilo con la chat.
+          {bible?.enabled && !bible.isBible && bible.style?.inherit && " Varrà anche per le altre storie del progetto."}
         </p>
         {library}
         <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
@@ -118,8 +124,17 @@ export function StylePage() {
   const zoomOn = (v: ImageVersion) => setZoom({ src: storyImage(sid, v.file, 2048), label: `${style.name} · prova di stile` });
 
   return (
-    <SectionLayout title="Stile grafico" actions={fromLibrary} chat={chat}>
-      <BibleBar pid={pid} sid={sid} section="style" />
+    <SectionLayout
+      title="Stile grafico"
+      actions={
+        <>
+          <ScopeSwitch pid={pid} sid={sid} what="style" />
+          {fromLibrary}
+        </>
+      }
+      chat={chat}
+    >
+      {bibleBar}
       {library}
       {changed && drawn > 0 && (
         <Notice title={drawn === 1 ? "Un personaggio è ancora disegnato nello stile di prima" : `${drawn} personaggi sono ancora disegnati nello stile di prima`}>
@@ -131,19 +146,22 @@ export function StylePage() {
 
       <div className="space-y-10">
         <div className="grid gap-8 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)_auto]">
-          <button
-            type="button"
-            disabled={!cover}
-            onClick={() => cover && zoomOn(cover)}
-            className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-zinc-100 ring-1 ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-800"
-          >
-            {cover ? <StoryImage storyId={sid} file={cover.file} max={1000} alt={style.name} className={cx("size-full object-cover", drawing && "opacity-40 blur-[1px]")} /> : <PresetArt id={style.preset} />}
-            {drawing && <DrawingEffect hasImage label="Faccio una prova…" />}
-          </button>
+          <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-zinc-100 ring-1 ring-zinc-200 dark:bg-zinc-800 dark:ring-zinc-800">
+            {cover ? (
+              <button type="button" onClick={() => zoomOn(cover)} aria-label="Ingrandisci l'immagine dello stile" className="block size-full">
+                <StoryImage storyId={sid} file={cover.file} max={1000} alt={style.name} className={cx("size-full object-cover", drawing && "opacity-40 blur-[1px]")} />
+              </button>
+            ) : (
+              // stile tutto suo, ancora senza immagini: il + chiede alla chat di disegnarne una
+              <PresetArt id={style.preset}>
+                {!drawing && <AskImage prompt={`Crea l'immagine dello stile grafico «${style.name}»: disegna una scena che ne mostri bene tratto, colori e atmosfera.`} label="Crea l'immagine dello stile" />}
+              </PresetArt>
+            )}
+            {drawing && <DrawingEffect hasImage={Boolean(cover || style.preset)} label="Faccio una prova…" />}
+          </div>
 
           <aside className="space-y-5 text-sm">
             <div className="space-y-2">
-              <p className="text-xs tracking-wide text-zinc-400 uppercase">{preset ? `In uso · preset ${preset.label}` : "In uso · stile personalizzato"}</p>
               <p className="text-2xl font-semibold tracking-tight">{style.name}</p>
               {preset ? (
                 <p className="text-base leading-relaxed">{preset.description}</p>

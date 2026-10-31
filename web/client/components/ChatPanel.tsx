@@ -72,6 +72,7 @@ const ACTIVITY: Record<string, string> = {
   style_samples_generate: "Disegno una prova di stile",
   style_sample_approve: "Fisso lo stile",
   narrative_style_set: "Aggiorno lo stile narrativo",
+  narrative_image_generate: "Disegno l'immagine dello stile",
   narrative_test_save: "Scrivo una prova",
   narrative_test_analysis: "Analizzo la prova",
   pitches_add: "Scrivo i soggetti",

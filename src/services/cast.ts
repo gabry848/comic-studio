@@ -224,10 +224,10 @@ export async function removeCastMember(storyId: string, kind: CastKind, id: stri
   });
 }
 
-/** Mette in coda prove dello stile grafico: una scena d'esempio (subject) disegnata nello stile della storia. */
+/** Mette in coda prove dello stile grafico: una scena d'esempio (subject) disegnata nello stile della storia; approve = la prima diventa l'immagine dello stile. */
 export async function generateStyleSamples(
   storyId: string,
-  { subject = "", n = 1, engine, quality }: { subject?: string; n?: number; engine?: EngineId; quality?: Quality } = {},
+  { subject = "", n = 1, engine, quality, approve }: { subject?: string; n?: number; engine?: EngineId; quality?: Quality; approve?: boolean } = {},
 ) {
   const cfg = getConfig();
   const eng = engine ?? cfg.engine;
@@ -235,10 +235,10 @@ export async function generateStyleSamples(
   await updateStory(storyId, (s) => {
     if (!s.style) throw new Error("Prima definisci lo stile grafico");
     s.styleSamples.status = "queued";
-    s.styleSamples.queuedWith = { engine: eng, quality: q, n };
+    s.styleSamples.queuedWith = { engine: eng, quality: q, n, autoApprove: approve };
     addLog(s, "director", `Prove di stile in coda: ${n}`);
   });
-  enqueue({ storyId, kind: "style", targetId: subject, engine: eng, quality: q, n });
+  enqueue({ storyId, kind: "style", targetId: subject, engine: eng, quality: q, n, autoApprove: approve });
   return { engine: eng, quality: q, n };
 }
 

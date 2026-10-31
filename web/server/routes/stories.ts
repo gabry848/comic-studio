@@ -68,6 +68,7 @@ import {
   saveScript,
   selectPitch,
   setNarrativeStyle,
+  clearNarrativeStyle,
   startProduction,
   storyFile,
   Style,
@@ -79,7 +80,7 @@ import {
   z,
 } from "../core.js";
 import { body, HttpError } from "../http.js";
-import { applyStylePreset, presetStyle } from "../presets.js";
+import { applyNarrativePreset, applyStylePreset, presetStyle } from "../presets.js";
 
 /** Rotte REST di una storia: lettura, modifiche manuali, generazioni, export. */
 
@@ -372,6 +373,18 @@ stories.post("/:sid/style/samples/:imageId/approve", async (c) => {
   return c.json({ ok: true });
 });
 
+stories.post("/:sid/narrative/preset", async (c) => {
+  const { presetId } = await body(c, z.object({ presetId: z.string() }));
+  const r = await applyNarrativePreset(c.req.param("sid"), presetId);
+  changed(c.req.param("sid"));
+  return c.json(r);
+});
+
+stories.delete("/:sid/narrative", async (c) => {
+  for (const id of await clearNarrativeStyle(c.req.param("sid"))) changed(id);
+  return c.json({ ok: true });
+});
+
 stories.put("/:sid/narrative", async (c) => {
   const patch = await body(c, NarrativeStyle.partial());
   const r = await setNarrativeStyle(c.req.param("sid"), patch, "user");
@@ -380,7 +393,7 @@ stories.put("/:sid/narrative", async (c) => {
 });
 
 stories.post("/:sid/narrative/tests", async (c) => {
-  const input = await body(c, z.object({ prompt: z.string(), output: z.string(), analysis: z.string().optional(), model: z.string().optional() }));
+  const input = await body(c, z.object({ prompt: z.string(), output: z.string(), styleId: z.string().optional(), analysis: z.string().optional(), model: z.string().optional() }));
   const r = await addStyleTest(c.req.param("sid"), input);
   changed(c.req.param("sid"));
   return c.json(r);

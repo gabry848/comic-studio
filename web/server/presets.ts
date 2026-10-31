@@ -1,4 +1,4 @@
-import { patchStory, type Style } from "./core.js";
+import { patchStory, setNarrativeStyle, type NarrativeStyle, type Style } from "./core.js";
 
 /**
  * Preset di stile grafico: punti di partenza da scegliere prima dei personaggi.
@@ -134,4 +134,141 @@ export function presetStyle(presetId: string, notes?: string): Style {
     avoid: p.avoid,
     preset: p.id,
   };
+}
+
+/**
+ * Stili narrativi proposti: come i preset grafici, punti di partenza per voce,
+ * tono, ritmo e dialoghi. label e description sono per l'autore; il resto
+ * diventa lo stile narrativo della storia. L'icona la disegna il client.
+ */
+export interface NarrativePreset extends Omit<NarrativeStyle, "preset"> {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export const NARRATIVE_PRESETS: NarrativePreset[] = [
+  {
+    id: "adventure",
+    label: "Avventura classica",
+    description: "Un narratore che accompagna il lettore: didascalie brevi, azione chiara, finale di tavola che spinge avanti.",
+    name: "Avventura classica",
+    voice: "Narratore esterno in terza persona, presente solo nelle didascalie di raccordo (luogo, tempo, salti).",
+    tone: "Avventuroso e caldo, con momenti di ironia leggera; mai cinico.",
+    pacing: "Scene d'azione serrate alternate a pause di respiro; ogni tavola chiude con una domanda o un piccolo gancio.",
+    dialogue: "Battute brevi e chiare, ogni personaggio riconoscibile da come parla; niente spiegoni.",
+    rules: ["Massimo due didascalie per vignetta", "L'azione si capisce anche senza leggere"],
+    examples: ["Tre giorni di cammino, e la mappa non mentiva: il ponte non c'era più.", "— Saltiamo? — Saltiamo. Ma tu per primo."],
+  },
+  {
+    id: "ironic",
+    label: "Ironico",
+    description: "Commedia veloce: battute che rimbalzano, un narratore che commenta e prende in giro i personaggi.",
+    name: "Ironico",
+    voice: "Narratore complice che commenta l'azione con ironia, rivolgendosi a volte al lettore.",
+    tone: "Leggero, brillante, autoironico; la tensione si scioglie sempre in una battuta.",
+    pacing: "Rapido: gag in tre tempi (preparazione, attesa, battuta) e la battuta finale nell'ultima vignetta della tavola.",
+    dialogue: "Botta e risposta veloce, frasi corte, giochi di parole; i personaggi si interrompono.",
+    rules: ["Ogni tavola ha almeno una battuta", "La battuta migliore sta nell'ultima vignetta"],
+    examples: ["Il piano era perfetto. Il piano, purtroppo, non lo sapeva.", "— Hai un'idea? — Ne ho tre. Sono tutte pessime."],
+  },
+  {
+    id: "noir",
+    label: "Noir",
+    description: "Prima persona disillusa, città sotto la pioggia, didascalie piene di ombre e metafore taglienti.",
+    name: "Noir",
+    voice: "Prima persona del protagonista, al passato, in didascalie che sembrano pensieri a voce bassa.",
+    tone: "Cupo, disilluso, con un'ironia amara; nessuno è del tutto innocente.",
+    pacing: "Lento e carico di tensione; lunghi silenzi, poi violenza improvvisa e brevissima.",
+    dialogue: "Battute secche, mezze verità, domande lasciate cadere; nessuno dice tutto quello che sa.",
+    rules: ["Le didascalie parlano al passato", "Almeno una metafora forte per scena"],
+    examples: ["Pioveva da tre giorni. La città aveva smesso di fingere di essere pulita.", "— Non l'ho mai vista. — Strano. Lei però si ricordava di te."],
+  },
+  {
+    id: "poetic",
+    label: "Poetico",
+    description: "Poche parole scelte con cura, silenzi lunghi, didascalie che sembrano versi.",
+    name: "Poetico",
+    voice: "Voce narrante lirica e rarefatta, quasi fuori dal tempo; spesso tace e lascia parlare le immagini.",
+    tone: "Malinconico e delicato, pieno di meraviglia per le piccole cose.",
+    pacing: "Lento: vignette mute, pause, immagini che respirano; le emozioni arrivano piano.",
+    dialogue: "Pochissimo e sottovoce; le cose importanti restano non dette.",
+    rules: ["Molte vignette senza testo", "Didascalie di una sola frase"],
+    examples: ["D'inverno il mare dimentica il colore. Lei no.", "Restarono lì. Non serviva altro."],
+  },
+  {
+    id: "shonen",
+    label: "Shōnen",
+    description: "Energia da manga d'azione: monologhi interiori, urla, onomatopee, sfide e amicizia.",
+    name: "Shōnen",
+    voice: "Monologhi interiori del protagonista nei momenti chiave; nessun narratore esterno.",
+    tone: "Energico, sincero, a tratti comico; la determinazione vince sempre sulla paura.",
+    pacing: "Esplosivo: crescendo verso lo scontro, vignette d'impatto a tutta pagina, colpi di scena a fine capitolo.",
+    dialogue: "Esclamazioni, nomi delle mosse urlati, promesse solenni; onomatopee grandi e frequenti.",
+    rules: ["Un momento di svolta emotiva per capitolo", "Le onomatopee fanno parte del disegno"],
+    examples: ["(Non posso cadere qui. Non adesso. Non davanti a loro!)", "— Questa è la mia promessa: tornerò più forte!"],
+  },
+  {
+    id: "fairytale",
+    label: "Fiaba",
+    description: "«C'era una volta»: un narratore che racconta ad alta voce, ripetizioni, meraviglia e una morale lieve.",
+    name: "Fiaba",
+    voice: "Narratore onnisciente che racconta come a voce alta, in terza persona al passato remoto.",
+    tone: "Meraviglioso e caldo, con un pizzico di paura che si scioglie; adatto a tutte le età.",
+    pacing: "Regolare e cadenzato, con ripetizioni a tre (tre prove, tre porte, tre domande).",
+    dialogue: "Semplice e un po' solenne; formule ricorrenti che i personaggi ripetono.",
+    rules: ["Le didascalie aprono e chiudono la storia", "Nessuna parola difficile"],
+    examples: ["C'era una volta, in un paese dove la neve cadeva all'insù, una bambina che non aveva paura del buio.", "E da quel giorno, ogni sera, la lanterna rimase accesa."],
+  },
+  {
+    id: "diary",
+    label: "Diario",
+    description: "Pagine di un diario: prima persona confidenziale, date e pensieri privati sopra le immagini.",
+    name: "Diario",
+    voice: "Prima persona confidenziale, come pagine di un diario; le didascalie hanno data o ora.",
+    tone: "Intimo e sincero, tra ironia e fragilità.",
+    pacing: "A episodi: ogni scena è una giornata o un ricordo; salti di tempo segnati dalle date.",
+    dialogue: "Naturale e quotidiano; spesso riportato e commentato dalla voce del diario.",
+    rules: ["Ogni scena si apre con una data o un'ora", "La voce del diario può contraddire quello che si vede"],
+    examples: ["Martedì. Ho detto che non mi importava. Mentivo, ovviamente.", "Ore 23:40. Il messaggio è ancora lì, letto."],
+  },
+  {
+    id: "thriller",
+    label: "Brivido",
+    description: "Tensione che sale: frasi spezzate, dettagli inquietanti, ogni tavola finisce col fiato sospeso.",
+    name: "Brivido",
+    voice: "Terza persona vicina al protagonista; le didascalie raccontano solo quello che lui percepisce.",
+    tone: "Inquietante e teso; la paura sta in quello che non si vede.",
+    pacing: "Lento che accelera: dettagli, silenzio, poi lo spavento; cliffhanger a fine tavola.",
+    dialogue: "Sussurri, frasi interrotte, domande senza risposta.",
+    rules: ["Mostrare la minaccia il più tardi possibile", "L'ultima vignetta di ogni tavola lascia una domanda"],
+    examples: ["La porta era chiusa. Era sicuro di averla lasciata aperta.", "— C'è qualcuno…? — Il silenzio rispose troppo in fretta."],
+  },
+  {
+    id: "silent",
+    label: "Senza parole",
+    description: "Racconta quasi solo con le immagini: niente narratore, rari suoni e qualche parola che pesa.",
+    name: "Senza parole",
+    voice: "Nessun narratore: la storia si capisce dalle immagini e dai gesti.",
+    tone: "Evocativo; cambia con la storia, ma resta sempre trattenuto.",
+    pacing: "Molte vignette piccole per i gesti, vignette grandi per i momenti che contano.",
+    dialogue: "Quasi assente: solo suoni, nomi gridati o una battuta decisiva per capitolo.",
+    rules: ["Nessuna didascalia", "Al massimo una battuta per tavola"],
+    examples: ["DRIIN.", "— Grazie."],
+  },
+];
+
+/** Elenco "Avventura classica, Ironico, ..." per i prompt dell'agent. */
+export const narrativePresetLabels = () => NARRATIVE_PRESETS.map((p) => `${p.id} = ${p.label}`).join(", ");
+
+export const narrativePreset = (presetId: string): NarrativePreset => {
+  const p = NARRATIVE_PRESETS.find((x) => x.id === presetId);
+  if (!p) throw new Error(`Stile narrativo ${presetId} non trovato: ${NARRATIVE_PRESETS.map((x) => x.id).join(", ")}`);
+  return p;
+};
+
+/** Usa uno stile proposto come stile narrativo della storia: sostituisce quello di prima. */
+export async function applyNarrativePreset(storyId: string, presetId: string): Promise<NarrativeStyle> {
+  const { id, label: _label, description: _description, ...fields } = narrativePreset(presetId);
+  return setNarrativeStyle(storyId, { ...fields, preset: id }, "user", { dropImage: true });
 }

@@ -464,6 +464,18 @@ export function styleSamplePrompt(story: Story, subject?: string): string {
   ].join("\n");
 }
 
+/** Aspetto comune delle card degli stili narrativi: quelle proposte (scripts/narrative-cards.ts) e quelle disegnate per uno stile della storia. */
+export const NARRATIVE_CARD_BASE =
+  "Vertical comic book card illustration, bold confident ink lines, rich colors with subtle halftone shading, strong silhouette and clear focal point, cinematic composition. Absolutely no text, no letters, no words, no speech bubbles, no captions, no logos, no signature.";
+
+/** Immagine dello stile narrativo della storia: una scena (subject) che ne trasmette tono e atmosfera. */
+export function narrativeImagePrompt(story: Story, subject?: string): string {
+  const n = story.narrativeStyle;
+  const traits = [n?.tone, n?.voice, n?.pacing].filter(Boolean).join("; ");
+  const scene = subject?.trim() || `A scene that conveys this way of telling a story${n?.name ? ` («${n.name}»)` : ""}${traits ? `: ${traits}` : ""}.`;
+  return `${NARRATIVE_CARD_BASE}\n\n${scene}`;
+}
+
 /** Riferimento di una copertina: dalla storia (cast, luoghi) o dalle immagini dell'utente, nella cartella del proprietario. */
 export interface CoverRef extends RefSpec {
   from: "story" | "owner";
