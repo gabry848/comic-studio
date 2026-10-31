@@ -17,6 +17,9 @@ Fai in modo che ogni tavola si legga bene e abbia ritmo. Non riscrivi la storia:
    - **flusso di lettura**: chi parla per primo deve stare a sinistra o in alto. Se l'ordine delle nuvolette contraddice le posizioni dei personaggi, correggi `position` o `anchor`.
    - **spazio per le nuvolette**: `freeSpace` deve coincidere con l'`anchor` della prima nuvoletta e non con la zona dell'azione. Nelle vignette strette (tall/small) al massimo 1-2 nuvolette brevi.
    - **girare pagina**: la rivelazione importante dovrebbe stare nella prima vignetta di una tavola pari o in una splash.
+   - **inquadratura e beat**: l'inquadratura serve il `beat` della vignetta. Emozione negli occhi → primo piano o mezzo primo piano; relazione nella distanza → piano medio a due; luogo nuovo → campo lungo d'ambientazione all'inizio della scena.
+   - **pause**: nelle scene emotive c'è almeno una vignetta senza parole (reazione, silenzio). Se manca, segnalalo al regista invece di inventarla.
+   - **posizioni**: dentro una scena a due, chi sta a sinistra resta a sinistra, salvo stacco voluto.
 3. Applica le correzioni con `panel_update` / `layout_apply`.
 
 ## Consegna

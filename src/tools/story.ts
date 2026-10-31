@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Phase, PitchInput, PitchPatch, PitchReviewInput, Preferences, Style } from "../schemas.js";
-import { addPitches, patchStory, readRoleBrief, reviewPitches, ROLES, selectPitch, updatePitch, studioStatus as getStudioStatus } from "../services/stories.js";
+import { addPitches, GUIDES, patchStory, readGuide, readRoleBrief, reviewPitches, ROLES, selectPitch, updatePitch, studioStatus as getStudioStatus } from "../services/stories.js";
 import { storyForModel, type Section } from "../snapshot.js";
 import { server } from "../studio.js";
 import { createStory, listStories, loadStory } from "../store.js";
@@ -28,6 +28,18 @@ export const roleBrief = server.tool(
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   safe(async ({ role }) => ok(await readRoleBrief(role))),
+);
+
+export const guideRead = server.tool(
+  {
+    name: "guide_read",
+    title: "Guida di mestiere",
+    description:
+      "Legge una guida della redazione: dialogo (battute credibili, sottotesto, voci), recitazione (espressioni e linguaggio del corpo per le vignette), continuita (giorni, ore, vestiti, didascalie di tempo), vignetta (come descrivere una vignetta per il modello d'immagine). Leggila prima di scrivere o correggere quella parte.",
+    inputSchema: z.object({ guide: z.enum(GUIDES) }),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  safe(async ({ guide }) => ok(await readGuide(guide))),
 );
 
 export const storyCreate = server.tool(

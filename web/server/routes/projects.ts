@@ -16,6 +16,7 @@ import {
   projectStories,
   QualityEnum,
   setProjectCoverImage,
+  trashProject,
   usableImage,
   updateProject,
   z,
@@ -142,6 +143,13 @@ projects.patch("/:pid", async (c) => {
   });
   publish({ type: "project", projectId: project.id });
   return c.json(project);
+});
+
+/** Sposta il progetto e le sue storie nel cestino (si possono ripristinare). */
+projects.delete("/:pid", async (c) => {
+  const entry = await trashProject(c.req.param("pid"));
+  publish({ type: "project", projectId: entry.itemId });
+  return c.json(entry);
 });
 
 projects.post("/:pid/stories", async (c) => {

@@ -7,7 +7,7 @@ import { BIBLE_SECTIONS, useProjectBible } from "./BibleBar";
 import { ConfirmHost } from "./ConfirmDialog";
 import { cx } from "./ui";
 
-/** Layout: barra laterale (progetto → storie → sezioni) e area principale. */
+/** Layout: barra laterale (progetto → storie → sezioni, apribili) e area principale. */
 
 export const STORY_SECTIONS: { group: string; items: { id: string; label: string }[] }[] = [
   { group: "", items: [{ id: "overview", label: "Panoramica" }] },
@@ -36,6 +36,19 @@ export function Shell() {
   const { pid, sid } = useParams();
   const project = useQuery({ queryKey: ["project", pid], queryFn: () => get<{ project: Project; stories: StorySummary[] }>(`/projects/${pid}`), enabled: Boolean(pid) });
   const bible = useProjectBible(pid);
+  const [bibleOpen, setBibleOpen] = useState(true);
+  const [openStories, setOpenStories] = useState<Set<string>>(() => new Set(sid ? [sid] : []));
+  const toggleStory = (id: string) =>
+    setOpenStories((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  // entrando in una storia si aprono le sue sezioni
+  useEffect(() => {
+    if (sid) setOpenStories((prev) => (prev.has(sid) ? prev : new Set(prev).add(sid)));
+  }, [sid]);
 
   return (
     <div className="grid h-full grid-cols-[15rem_1fr]">
@@ -43,52 +56,76 @@ export function Shell() {
         <Link to="/" className="px-2 font-display text-2xl tracking-wide text-accent">
           Comic Studio
         </Link>
-        <nav className="space-y-0.5">
-          <NavLink to="/" end className={navClass}>
-            Progetti
-          </NavLink>
-        </nav>
         {pid && project.data && (
           <div className="space-y-3">
-            <div>
-              <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Progetto</p>
-              <NavLink to={`/p/${pid}`} end className={navClass}>
-                {project.data.project.name}
-              </NavLink>
-            </div>
+            <NavLink
+              to={`/p/${pid}`}
+              end
+              className={({ isActive }) =>
+                cx(
+                  "block truncate rounded-md px-2.5 py-1.5 text-base font-bold text-zinc-900 dark:text-white",
+                  isActive ? "bg-accent-soft dark:bg-orange-950" : "hover:bg-zinc-100 dark:hover:bg-zinc-800",
+                )
+              }
+            >
+              {project.data.project.name}
+            </NavLink>
             {bible.data && (
-              <div>
-                <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Bibbia del progetto</p>
-                {BIBLE_SECTIONS.map((it) => (
-                  <NavLink key={it.id} to={`/p/${pid}/s/${bible.data.bibleId}/${it.id}`} className={navClass}>
-                    {it.label}
-                  </NavLink>
-                ))}
-              </div>
+              <Collapsible
+                open={bibleOpen}
+                onToggle={() => setBibleOpen((o) => !o)}
+                label={bibleOpen ? "Chiudi la Bibbia del progetto" : "Apri la Bibbia del progetto"}
+                head={
+                  <button
+                    type="button"
+                    onClick={() => setBibleOpen((o) => !o)}
+                    className={cx(navClass({ isActive: false }), "min-w-0 flex-1 truncate text-left", sid === bible.data.bibleId && "font-medium text-zinc-900 dark:text-zinc-100")}
+                  >
+                    Bibbia del progetto
+                  </button>
+                }
+              >
+                <div className="mt-1 mb-2 ml-3 border-l border-zinc-200 pl-2 dark:border-zinc-800">
+                  {BIBLE_SECTIONS.map((it) => (
+                    <NavLink key={it.id} to={`/p/${pid}/s/${bible.data.bibleId}/${it.id}`} className={navClass}>
+                      {it.label}
+                    </NavLink>
+                  ))}
+                </div>
+              </Collapsible>
             )}
             <div>
               <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Storie</p>
               {project.data.stories.length === 0 && <p className="px-2.5 py-1 text-xs text-zinc-400">Nessuna storia</p>}
               {project.data.stories.map((s) => (
-                <div key={s.id}>
-                  <NavLink to={`/p/${pid}/s/${s.id}/overview`} className={() => navClass({ isActive: s.id === sid })}>
-                    {s.title}
-                  </NavLink>
-                  {s.id === sid && (
-                    <div className="mt-1 mb-2 ml-2 space-y-2 border-l border-zinc-200 pl-2 dark:border-zinc-800">
-                      {STORY_SECTIONS.map((g) => (
-                        <div key={g.group}>
-                          {g.group && <p className="px-2.5 pt-1 text-[10px] text-zinc-400">{g.group}</p>}
-                          {g.items.map((it) => (
-                            <NavLink key={it.id} to={`/p/${pid}/s/${s.id}/${it.id}`} className={navClass}>
-                              {it.label}
-                            </NavLink>
-                          ))}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <Collapsible
+                  key={s.id}
+                  open={openStories.has(s.id)}
+                  onToggle={() => toggleStory(s.id)}
+                  label={openStories.has(s.id) ? "Chiudi la storia" : "Apri la storia"}
+                  head={
+                    <NavLink
+                      to={`/p/${pid}/s/${s.id}/overview`}
+                      title="Apri la panoramica della storia"
+                      className={(a) => cx(navClass(a), "min-w-0 flex-1 truncate", !a.isActive && s.id === sid && "font-medium text-zinc-900 dark:text-zinc-100")}
+                    >
+                      {s.title}
+                    </NavLink>
+                  }
+                >
+                  <div className="mt-1 mb-2 ml-3 space-y-2 border-l border-zinc-200 pl-2 dark:border-zinc-800">
+                    {STORY_SECTIONS.filter((g) => g.group).map((g) => (
+                      <div key={g.group}>
+                        <p className="px-2.5 pt-1 text-[10px] text-zinc-400">{g.group}</p>
+                        {g.items.map((it) => (
+                          <NavLink key={it.id} to={`/p/${pid}/s/${s.id}/${it.id}`} className={navClass}>
+                            {it.label}
+                          </NavLink>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </Collapsible>
               ))}
             </div>
           </div>
@@ -100,6 +137,9 @@ export function Shell() {
           <NavLink to="/import" className={navClass}>
             Importa dall'MCP
           </NavLink>
+          <NavLink to="/trash" className={navClass}>
+            Cestino
+          </NavLink>
           <NavLink to="/settings" className={navClass}>
             Impostazioni
           </NavLink>
@@ -109,6 +149,32 @@ export function Shell() {
         <Outlet />
       </main>
       <ConfirmHost />
+    </div>
+  );
+}
+
+/** Riga apribile della barra laterale: freccia che ruota e contenuto che scorre in altezza. */
+function Collapsible({ open, onToggle, label, head, children }: { open: boolean; onToggle: () => void; label: string; head: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          aria-label={label}
+          title={label}
+          className="flex size-6 shrink-0 items-center justify-center rounded text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+        >
+          <svg viewBox="0 0 24 24" className={cx("size-3.5 transition-transform duration-200", !open && "-rotate-90")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+        {head}
+      </div>
+      <div className={cx("grid transition-[grid-template-rows,opacity] duration-200 ease-out", open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")} inert={!open}>
+        <div className="min-h-0 overflow-hidden">{children}</div>
+      </div>
     </div>
   );
 }

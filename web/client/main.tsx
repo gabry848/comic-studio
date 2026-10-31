@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import "./app.css";
 import { Shell } from "./components/Shell";
 import { Characters } from "./pages/Characters";
+import { ComicBookPage } from "./pages/ComicBook";
 import { ImportPage } from "./pages/Import";
 import { LibraryPage } from "./pages/Library";
 import { Locations } from "./pages/Locations";
@@ -16,6 +17,7 @@ import { SettingsPage } from "./pages/Settings";
 import { StoryboardPage } from "./pages/Storyboard";
 import { Placeholder } from "./pages/Placeholder";
 import { StylePage } from "./pages/Style";
+import { TrashPage } from "./pages/Trash";
 import { OverviewPage } from "./pages/Overview";
 import { ProjectHome } from "./pages/ProjectHome";
 import { Projects } from "./pages/Projects";
@@ -45,8 +47,11 @@ const router = createBrowserRouter([
       { path: "/library", element: <LibraryPage /> },
       { path: "/import", element: <ImportPage /> },
       { path: "/settings", element: <SettingsPage /> },
+      { path: "/trash", element: <TrashPage /> },
     ],
   },
+  // l'albo aperto a tutto schermo: fuori dalla barra laterale, come una sezione a sé
+  { path: "/p/:pid/s/:sid/reader/read", element: <ComicBookPage /> },
 ]);
 
 createRoot(document.getElementById("root")!).render(

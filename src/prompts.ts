@@ -1,5 +1,5 @@
 import { panelsOfPage, slotOf } from "./layout.js";
-import type { Character, CoverSpec, ImageVersion, Location, Outfit, Panel, Rect, Story } from "./schemas.js";
+import type { Character, CoverSpec, ImageVersion, Location, Outfit, Panel, Rect, Scene, Story, TimeOfDay } from "./schemas.js";
 
 /**
  * Costruzione dei "pacchetti" di generazione: prompt dettagliato in inglese
@@ -16,6 +16,10 @@ export interface GenPackage {
   prompt: string;
   refs: RefSpec[];
 }
+
+/** Recitazione credibile: il modello tende al sorriso generico e alle smorfie. */
+const ACTING_RULE =
+  "ACTING: natural, believable, restrained acting as in a grounded film. Each face shows exactly the described expression, with matching eyes, brows, mouth and posture; no default smiles, no exaggerated mugging, no identical expressions on different characters. Eyelines go where the scene says; nobody looks at the camera unless stated.";
 
 const NO_TEXT_RULE =
   "Draw NO text of any kind: no letters, no speech balloons, no captions, no sound-effect lettering, no panel borders or frames, no signatures, no watermarks.";
@@ -76,6 +80,21 @@ function aspectWord(w: number, h: number): string {
   return "square-ish";
 }
 
+/** Luce di base per ogni momento della giornata: tiene coerenti le vignette della stessa scena. */
+const TIME_LIGHT: Record<TimeOfDay, string> = {
+  dawn: "dawn, pale cool light, soft long shadows, low sun just above the horizon",
+  morning: "morning, fresh clear daylight, crisp soft shadows",
+  midday: "midday, bright overhead sunlight, short hard shadows",
+  afternoon: "afternoon, warm natural daylight",
+  "golden-hour": "golden hour, low warm sunlight, long shadows, glowing highlights",
+  evening: "evening blue hour, fading dusk sky, first artificial lights switched on",
+  night: "night, dark sky, light only from artificial sources (street lamps, windows, interior lights), deep shadows",
+};
+
+export function sceneOf(story: Story, panel: Panel): Scene | undefined {
+  return panel.sceneId ? story.scenes.find((sc) => sc.id === panel.sceneId) : undefined;
+}
+
 /** Vignetta precedente in ordine di lettura (stessa tavola o tavola prima). */
 export function previousPanel(story: Story, panel: Panel): Panel | undefined {
   const ordered = [...story.panels].sort((a, b) => a.page - b.page || a.index - b.index);
@@ -92,16 +111,21 @@ export function panelPackage(
   const refs: RefSpec[] = [];
   const refNotes: string[] = [];
   const maxRefs = opts.maxRefs ?? 6;
-  const location: Location | undefined = story.locations.find((l) => l.id === panel.locationId);
+  const scene = sceneOf(story, panel);
+  const location: Location | undefined = story.locations.find((l) => l.id === (panel.locationId ?? scene?.locationId));
   const castLines: string[] = [];
 
-  for (const pc of panel.characters) {
+  // da sinistra a destra: chi parla per primo sta a sinistra, e le nuvolette seguono
+  const rank = { left: 0, foreground: 1, center: 2, right: 3, background: 4 } as const;
+  for (const pc of [...panel.characters].sort((a, b) => rank[a.position] - rank[b.position])) {
     const c = story.characters.find((x) => x.id === pc.characterId);
     if (!c) continue;
     const sheetId = usableImage(c.sheet)?.id;
-    // senza vestito indicato indossa il principale; quello di base è già nella model sheet
+    // vestito della vignetta, poi quello della scena, poi il principale; quello di base è già nella model sheet
     const main = mainOutfitFor(c, sheetId);
-    const outfit = pc.outfitId ? c.outfits.find((o) => o.id === pc.outfitId) : main && !main.baseOf ? main : undefined;
+    const chosenId = pc.outfitId ?? scene?.outfits[c.id];
+    const chosen = chosenId ? c.outfits.find((o) => o.id === chosenId) : undefined;
+    const outfit = chosen ?? (main && !main.baseOf ? main : undefined);
     const outfitImg = outfit ? (outfitImageFor(outfit, sheetId) ?? usableImage(outfit.image)) : undefined;
     const img = outfitImg ?? usableImage(c.sheet);
     let refTag = "";
@@ -116,7 +140,7 @@ export function panelPackage(
     }
     const bits = [
       pc.action && `action: ${pc.action}`,
-      pc.expression && `expression: ${pc.expression}`,
+      pc.expression && `face and body language: ${pc.expression}`,
       pc.position && `position in frame: ${pc.position}`,
     ]
       .filter(Boolean)
@@ -137,7 +161,9 @@ export function panelPackage(
   if (opts.withRefs && panel.continuity && refs.length < maxRefs) {
     const prev = previousPanel(story, panel);
     const prevImg = prev ? selectedVersion(prev) : undefined;
-    if (prev && prevImg && prev.locationId && prev.locationId === panel.locationId) {
+    // stesso luogo e stessa scena: un altro giorno nello stesso posto ha altri vestiti e altra luce
+    const sameScene = !panel.sceneId || !prev?.sceneId || prev.sceneId === panel.sceneId;
+    if (prev && prevImg && prev.locationId && prev.locationId === panel.locationId && sameScene) {
       refs.push({ label: "previous panel", file: prevImg.file });
       refNotes.push(
         `- Reference image ${refs.length} is the PREVIOUS panel of the story: keep continuity of setting, lighting, props and clothing, but create a NEW composition for this moment. Ignore any speech balloons or text in it: do not copy them.`,
@@ -149,13 +175,17 @@ export function panelPackage(
     "Create ONE single comic book panel illustration (not a page, not multiple panels).",
     styleBlock(story),
     `FORMAT: ${aspectWord(opts.width, opts.height)} frame, ${opts.width}x${opts.height}. Camera / shot: ${panel.shot || "medium shot"}.`,
+    panel.beat ? `STORY BEAT (the one moment of this panel and what the reader must feel or notice): ${panel.beat}` : "",
     refNotes.length ? `REFERENCE IMAGES:\n${refNotes.join("\n")}` : "",
     location ? `SETTING: ${location.name} — ${location.visual}` : "",
+    scene ? `TIME: ${TIME_LIGHT[scene.time]}.${scene.weather ? ` Weather: ${scene.weather}.` : ""}` : "",
     [panel.lighting && `Lighting: ${panel.lighting}.`, panel.mood && `Mood: ${panel.mood}.`].filter(Boolean).join(" "),
+    scene?.notes ? `CONTINUITY: ${scene.notes}` : "",
     castLines.length
-      ? `CHARACTERS IN THIS PANEL (exactly these, nobody else in the foreground):\n${castLines.join("\n")}`
+      ? `CHARACTERS IN THIS PANEL, left to right (exactly these, nobody else in the foreground):\n${castLines.join("\n")}`
       : "No named characters in this panel.",
     `SCENE: ${panel.description}`,
+    castLines.length ? ACTING_RULE : "",
     panel.extraPrompt ? `NOTES: ${panel.extraPrompt}` : "",
     modelLettering
       ? panelLetteringBlock(story, panel)
@@ -439,10 +469,15 @@ export function pageSheetPackage(
   }
   const panelLines = panels.map((p, i) => {
     const slot = slotOf(story, p);
+    const scene = sceneOf(story, p);
     const cast = p.characters
       .map((pc) => {
         const c = story.characters.find((x) => x.id === pc.characterId);
-        return c ? `${c.name}${pc.action ? ` (${pc.action}${pc.expression ? `, ${pc.expression}` : ""})` : ""}` : "";
+        if (!c) return "";
+        const outfitId = pc.outfitId ?? scene?.outfits[c.id];
+        const outfit = outfitId ? c.outfits.find((o) => o.id === outfitId) : undefined;
+        const bits = [pc.action, pc.expression, outfit && `wearing ${outfit.visual || outfit.name}`].filter(Boolean).join(", ");
+        return `${c.name}${bits ? ` (${bits})` : ""}`;
       })
       .filter(Boolean)
       .join(", ");
@@ -456,7 +491,7 @@ export function pageSheetPackage(
             })
             .join("; ")}.`
         : "";
-    return `PANEL ${i + 1} — ${slot ? slotWords(slot, story) : p.size}: ${p.shot ? `${p.shot}. ` : ""}${p.description}${cast ? ` Characters: ${cast}.` : ""}${loc ? ` Location: ${loc.name}.` : ""}${p.lighting ? ` Lighting: ${p.lighting}.` : ""}${dialogue}`;
+    return `PANEL ${i + 1} — ${slot ? slotWords(slot, story) : p.size}: ${p.shot ? `${p.shot}. ` : ""}${p.description}${cast ? ` Characters: ${cast}.` : ""}${loc ? ` Location: ${loc.name}.` : ""}${scene ? ` Time: ${TIME_LIGHT[scene.time]}.` : ""}${p.lighting ? ` Lighting: ${p.lighting}.` : ""}${dialogue}`;
   });
   const castDefs = story.characters
     .filter((c) => panels.some((p) => p.characters.some((pc) => pc.characterId === c.id)))

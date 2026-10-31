@@ -4,6 +4,8 @@ import { Link, useParams } from "react-router";
 import { api, get, type Project, type StorySummary } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { ComicCover } from "../components/ComicCover";
+import { askConfirm } from "../components/ConfirmDialog";
+import { Icon, ICON, OverlayActions, OverlayButton } from "../components/section";
 import { SectionLayout } from "../components/Shell";
 import { AddCard, ErrorNote } from "../components/ui";
 import { prefillChat } from "../events";
@@ -25,6 +27,13 @@ export function ProjectHome() {
   const data = useQuery({ queryKey: ["project", pid], queryFn: () => get<{ project: Project; stories: StorySummary[] }>(`/projects/${pid}`) });
   const rename = useMutation({
     mutationFn: (name: string) => api("PATCH", `/projects/${pid}`, { name }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["project", pid] });
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
+  const trashStory = useMutation({
+    mutationFn: (sid: string) => api("DELETE", `/stories/${sid}`),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["project", pid] });
       void qc.invalidateQueries({ queryKey: ["projects"] });
@@ -94,7 +103,8 @@ export function ProjectHome() {
       </div>
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
         {stories.map((s) => (
-          <Link key={s.id} to={`/p/${pid}/s/${s.id}/overview`} className="group block">
+          <div key={s.id} className="group relative">
+          <Link to={`/p/${pid}/s/${s.id}/overview`} className="block">
             <ComicCover
               covers={s.covers}
               drawing={s.coverStatus === "queued" || s.coverStatus === "generating"}
@@ -107,8 +117,30 @@ export function ProjectHome() {
               {s.pages} tavole · {s.panels} vignette
             </p>
           </Link>
+          <OverlayActions>
+            <OverlayButton
+              label="Sposta nel cestino"
+              danger
+              disabled={trashStory.isPending}
+              onClick={() =>
+                void askConfirm({
+                  title: `Spostare «${s.title}» nel cestino?`,
+                  message: "La storia sparisce dal progetto con tutte le sue immagini. Si può ripristinare dal Cestino.",
+                  confirmLabel: "Sposta nel cestino",
+                  cancelLabel: "No",
+                  danger: true,
+                }).then((ok) => ok && trashStory.mutate(s.id))
+              }
+            >
+              <Icon d={ICON.trash} />
+            </OverlayButton>
+          </OverlayActions>
+          </div>
         ))}
         <AddCard label={stories.length ? "Nuova storia" : "Crea la prima storia"} onClick={() => prefillChat(stories.length ? "Crea una nuova storia: " : "Crea la prima storia: ")} />
+      </div>
+      <div className="mt-4">
+        <ErrorNote error={trashStory.error} />
       </div>
     </SectionLayout>
   );

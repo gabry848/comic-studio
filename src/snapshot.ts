@@ -88,6 +88,7 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
     }));
   }
   if (sections.includes("script")) {
+    out.scenes = story.scenes;
     out.pages = story.pages.map((pg) => ({
       number: pg.number,
       templateId: pg.templateId,
@@ -98,6 +99,8 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
         size: p.size,
         shot: p.shot,
         description: p.description,
+        beat: p.beat || undefined,
+        sceneId: p.sceneId,
         characters: p.characters,
         locationId: p.locationId,
         lighting: p.lighting,
@@ -204,6 +207,7 @@ export function storyForView(story: Story) {
           size: p.size,
           shot: p.shot,
           description: p.description,
+          sceneId: p.sceneId ?? null,
           status: p.status,
           error: p.error ?? null,
           qa: p.qa ?? null,
@@ -217,6 +221,7 @@ export function storyForView(story: Story) {
         };
       }),
     })),
+    scenes: story.scenes,
     production: productionSummary(story),
     updatedAt: story.updatedAt,
   };

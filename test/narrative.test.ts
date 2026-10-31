@@ -1,0 +1,104 @@
+/**
+ * Test di scene, continuità e prompt narrativi (gratuiti): npm test
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { panelPackage } from "../src/prompts.js";
+import { Panel, Story } from "../src/schemas.js";
+import { readRoleBrief } from "../src/services/stories.js";
+import { mergeScenes, validateContinuity } from "../src/services/script.js";
+
+const outfit = (id: string, visual: string) => ({ id, name: id, visual });
+
+function makeStory() {
+  return Story.parse({
+    id: "x_aaaaaa",
+    title: "t",
+    request: "r",
+    createdAt: "",
+    updatedAt: "",
+    characters: [
+      { id: "maria", name: "Maria", visual: "long dark hair", outfits: [outfit("jeans", "blue jeans and white shirt"), outfit("swim", "blue two-piece swimsuit"), outfit("dress", "black evening dress")] },
+      { id: "gab", name: "Gabriele", visual: "short brown hair", outfits: [outfit("polo", "navy polo shirt"), outfit("linen", "white linen shirt")] },
+    ],
+    locations: [{ id: "deck", name: "Deck", visual: "teak deck" }],
+    scenes: [
+      { id: "g1-deck", day: 1, time: "afternoon", locationId: "deck", outfits: { maria: "swim", gab: "polo" } },
+      { id: "g2-deck", day: 2, time: "night", locationId: "deck", outfits: { maria: "dress", gab: "polo" } },
+    ],
+  });
+}
+
+const panel = (page: number, index: number, extra: Partial<Panel> = {}): Panel =>
+  Panel.parse({ id: `p${page}${index}`, page, index, description: "Maria and Gabriele on deck", locationId: "deck", ...extra });
+
+test("continuità: cambio d'abito in scena, giorno nuovo senza didascalia, stesso vestito il giorno dopo", () => {
+  const s = makeStory();
+  s.panels = [
+    panel(1, 1, { sceneId: "g1-deck", characters: [{ characterId: "maria", action: "", expression: "", position: "left" }] }),
+    panel(1, 2, { sceneId: "g1-deck", characters: [{ characterId: "maria", action: "", expression: "", position: "left", outfitId: "jeans" }] }),
+    panel(2, 1, { sceneId: "g2-deck", characters: [{ characterId: "gab", action: "", expression: "", position: "right" }] }),
+    panel(2, 2, {}),
+  ];
+  s.panels[0]!.characters.push({ characterId: "gab", action: "", expression: "", position: "right" });
+  const w = validateContinuity(s).join("\n");
+  assert.match(w, /Maria cambia vestito dentro la scena g1-deck/);
+  assert.match(w, /inizia il giorno 2 \(scena g2-deck\) senza didascalia/);
+  assert.match(w, /Gabriele indossa lo stesso vestito \(polo\) del giorno 1/);
+  assert.match(w, /p2\.2: vignetta senza scena/);
+
+  // con la didascalia e un vestito nuovo gli avvisi spariscono
+  s.panels[2]!.balloons = [{ type: "caption", text: "Il giorno dopo." }];
+  s.scenes[1]!.outfits.gab = "linen";
+  const w2 = validateContinuity(s).join("\n");
+  assert.doesNotMatch(w2, /senza didascalia/);
+  assert.doesNotMatch(w2, /stesso vestito/);
+});
+
+test("scene: mergeScenes ordina per giorno e ora e toglie le scene rimosse dalle vignette", () => {
+  const s = makeStory();
+  s.panels = [panel(1, 1, { sceneId: "g2-deck" })];
+  mergeScenes(s, [{ id: "g1-alba", day: 1, time: "dawn" }], ["g2-deck"]);
+  assert.deepEqual(s.scenes.map((x) => x.id), ["g1-alba", "g1-deck"]);
+  assert.equal(s.panels[0]!.sceneId, undefined);
+});
+
+test("prompt della vignetta: vestito e luce dalla scena, beat, recitazione, niente riferimento tra scene diverse", () => {
+  const s = makeStory();
+  const prev = panel(1, 1, { sceneId: "g1-deck", versions: [{ id: "v1", file: "panels/v1.png", width: 1024, height: 1024, engine: "mock", model: "mock", quality: "low", costUsd: 0, prompt: "", createdAt: "" }], selectedVersionId: "v1" });
+  const cur = panel(1, 2, {
+    sceneId: "g2-deck",
+    beat: "She pretends not to care; the reader sees she does.",
+    characters: [
+      { characterId: "gab", action: "sits", expression: "lips pressed to hold back a grin", position: "right" },
+      { characterId: "maria", action: "holds her cards", expression: "eyes narrowed on his hand", position: "left" },
+    ],
+  });
+  s.panels = [prev, cur];
+  const { prompt, refs } = panelPackage(s, cur, { withRefs: true, width: 1024, height: 1024 });
+  assert.match(prompt, /Maria: long dark hair Outfit: black evening dress/);
+  assert.match(prompt, /TIME: night/);
+  assert.match(prompt, /STORY BEAT .*pretends not to care/);
+  assert.match(prompt, /face and body language: eyes narrowed on his hand/);
+  assert.match(prompt, /ACTING: natural, believable/);
+  // da sinistra a destra: Maria (left) prima di Gabriele (right)
+  assert.ok(prompt.indexOf("- Maria:") < prompt.indexOf("- Gabriele:"));
+  assert.ok(!refs.some((r) => r.label === "previous panel"), "la vignetta di un'altra scena non va passata come riferimento");
+
+  // stessa scena: il riferimento c'è
+  cur.sceneId = "g1-deck";
+  assert.ok(panelPackage(s, cur, { withRefs: true, width: 1024, height: 1024 }).refs.some((r) => r.label === "previous panel"));
+});
+
+test("role_brief: le guide elencate nel frontmatter arrivano in coda alle istruzioni", async () => {
+  const brief = await readRoleBrief("screenwriter");
+  assert.doesNotMatch(brief, /^---/);
+  assert.match(brief, /# Sceneggiatore/);
+  assert.match(brief, /# Guida: dialoghi credibili/);
+  assert.match(brief, /# Guida: recitazione dei personaggi/);
+  assert.match(brief, /# Guida: continuità/);
+  assert.match(brief, /# Guida: descrivere una vignetta/);
+  const editor = await readRoleBrief("dialogue-editor");
+  assert.match(editor, /# Guida: dialoghi credibili/);
+  assert.doesNotMatch(editor, /# Guida: continuità/);
+});

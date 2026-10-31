@@ -29,6 +29,26 @@ export function finalImage(p: Panel): ImageVersion | undefined {
 
 export const panelLabel = (p: Panel) => `Tavola ${p.page} · vignetta ${p.index}`;
 
+const TIME_LABEL: Record<Story["scenes"][number]["time"], string> = {
+  dawn: "alba",
+  morning: "mattina",
+  midday: "mezzogiorno",
+  afternoon: "pomeriggio",
+  "golden-hour": "tramonto",
+  evening: "sera",
+  night: "notte",
+};
+
+/** "Giorno 2, sera · Cena a Boccadasse" per le scene delle vignette indicate, nell'ordine in cui compaiono. */
+export function scenesLabel(s: Story, panels: Panel[]): string | undefined {
+  const ids = [...new Set(panels.map((p) => p.sceneId).filter(Boolean))];
+  const labels = ids.flatMap((id) => {
+    const sc = s.scenes.find((x) => x.id === id);
+    return sc ? [`Giorno ${sc.day}, ${TIME_LABEL[sc.time]}${sc.label ? ` · ${sc.label}` : ""}`] : [];
+  });
+  return labels.length ? labels.join(" → ") : undefined;
+}
+
 /** Ripiego quando la tavola non è ancora impaginata: righe da due vignette dentro i margini. */
 function fallbackRect(i: number, n: number, fmt: Story["pageFormat"]): Rect {
   const rows = Math.ceil(n / 2);

@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { publish } from "../bus.js";
 import {
   addStyleTest,
+  trashStory,
   addUpload,
   setStoryCoverImage,
   applyLayout,
@@ -48,6 +49,7 @@ import {
   renderPages,
   reviewPanel,
   ScriptPageInput,
+  SceneInput,
   saveScript,
   selectPitch,
   setNarrativeStyle,
@@ -129,6 +131,14 @@ stories.post("/:sid/cast", async (c) => {
   const ids = await upsertCast(c.req.param("sid"), { ...input, actor: "user" });
   changed(c.req.param("sid"));
   return c.json(ids);
+});
+
+/** Sposta la storia nel cestino (si può ripristinare). */
+stories.delete("/:sid", async (c) => {
+  const entry = await trashStory(c.req.param("sid"));
+  changed(entry.itemId);
+  if (entry.projectId) publish({ type: "project", projectId: entry.projectId });
+  return c.json(entry);
 });
 
 stories.delete("/:sid/cast/:kind/:id", async (c) => {
@@ -290,7 +300,7 @@ stories.post("/:sid/pitches/select", async (c) => {
 stories.post("/:sid/script", async (c) => {
   const input = await body(
     c,
-    z.object({ pages: z.array(ScriptPageInput).min(1).max(40), mode: z.enum(["replace", "append", "pages"]).optional(), startPage: z.number().int().min(1).optional() }),
+    z.object({ scenes: z.array(SceneInput).optional(), pages: z.array(ScriptPageInput).min(1).max(40), mode: z.enum(["replace", "append", "pages"]).optional(), startPage: z.number().int().min(1).optional() }),
   );
   const r = await saveScript(c.req.param("sid"), input);
   changed(c.req.param("sid"));

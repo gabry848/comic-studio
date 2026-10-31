@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { api, get, storyImage, type Story, type StoryView } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { Lightbox } from "../components/Lightbox";
-import { PageSheet, PanelScript, PanelSketch, panelLabel, storyPages, type Panel } from "../components/PageSheet";
+import { PageSheet, PanelScript, PanelSketch, panelLabel, scenesLabel, storyPages, type Panel } from "../components/PageSheet";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { backLinkClass, ChatChips, DrawingEffect, Icon, ICON, Notice, OverlayActions, OverlayButton, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
@@ -165,7 +165,10 @@ function PageCard({
 
   return (
     <section>
-      <SectionHeading title={`Tavola ${pg.number}`} hint={`${pg.panels.length} ${pg.panels.length === 1 ? "vignetta" : "vignette"}`}>
+      <SectionHeading
+        title={`Tavola ${pg.number}`}
+        hint={[`${pg.panels.length} ${pg.panels.length === 1 ? "vignetta" : "vignette"}`, scenesLabel(s, pg.panels)].filter(Boolean).join(" · ")}
+      >
         {unplaced && pg.page ? (
           <SmallButton disabled={layout.isPending} onClick={() => layout.mutate(undefined)}>
             Impagina
@@ -244,8 +247,10 @@ function PanelDetail({ s, p, drawing, pending, onRedraw, error }: { s: Story; p:
 
       <aside className="space-y-5 text-sm">
         <div className="space-y-2">
+          {scenesLabel(s, [p]) && <p className="text-xs font-medium text-accent">{scenesLabel(s, [p])}</p>}
           <p className="text-xs tracking-wide text-zinc-400 uppercase">{p.shot || "Inquadratura non indicata"}</p>
           <p className="text-base leading-relaxed">{p.description}</p>
+          {p.beat && <p className="leading-relaxed text-zinc-600 dark:text-zinc-400">Il senso: {p.beat}</p>}
           {(p.mood || p.lighting) && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">{[p.mood, p.lighting].filter(Boolean).join(" · ")}</p>}
         </div>
         <ChatChips items={["Cambia l'inquadratura: ", "Rifai la bozza", "Cambia i dialoghi: ", "Sposta la vignetta "]} />

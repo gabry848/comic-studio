@@ -425,3 +425,59 @@ test("copertine: della storia con i personaggi, del progetto da un allegato, nel
   const cover = await core.renderCover(storyId);
   assert.ok(cover.length > 1000);
 });
+
+/** Aspetta la domanda sì/no dell'agent (evento "confirm" sul bus). */
+function confirmAsked(chatId: string, timeoutMs = 10_000): Promise<{ id: string; title: string }> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => (off(), reject(new Error("timeout conferma"))), timeoutMs);
+    const off = subscribe((e) => {
+      const ev = e.type === "chat" && e.chatId === chatId ? (e.event as { kind: string; confirm?: { id: string; title: string } }) : undefined;
+      if (ev?.kind === "confirm" && ev.confirm) {
+        clearTimeout(t);
+        off();
+        resolve(ev.confirm);
+      }
+    });
+  });
+}
+
+test("cestino: l'agent elimina una storia solo dopo il sì, e la si ripristina", async () => {
+  const doomed = (await api("POST", `/projects/${projectId}/stories`, { request: "da buttare", title: "Bozza inutile" })).id;
+  const chat = await api("POST", "/chats", { projectId, section: "general", model: MODEL, autonomous: true });
+
+  // prima risposta: no → la storia resta
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("story_trash", { storyId: doomed })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Va bene, la lascio.")]),
+  ]);
+  let asked = confirmAsked(chat.meta.id);
+  let done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "elimina la bozza", view: {} });
+  let q = await asked;
+  assert.match(q.title, /Bozza inutile/);
+  assert.equal((await api("GET", `/chats/${chat.meta.id}`)).meta.pendingConfirm?.id, q.id, "la domanda resta in attesa anche in modalità autonoma");
+  await api("POST", `/chats/${chat.meta.id}/confirm`, { id: q.id, ok: false });
+  await done;
+  assert.equal((await api("GET", `/stories/${doomed}`)).story.title, "Bozza inutile");
+
+  // seconda: sì → nel cestino, fuori dal progetto
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("story_trash", { storyId: doomed })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Spostata nel cestino.")]),
+  ]);
+  asked = confirmAsked(chat.meta.id);
+  done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "sì, eliminala", view: {} });
+  q = await asked;
+  await api("POST", `/chats/${chat.meta.id}/confirm`, { id: q.id, ok: true });
+  await done;
+  const v = await api("GET", `/chats/${chat.meta.id}`);
+  assert.equal(v.meta.pendingConfirm, undefined);
+  const project = await api("GET", `/projects/${projectId}`);
+  assert.ok(!project.stories.some((s: { id: string }) => s.id === doomed));
+  const [entry] = await api("GET", "/trash");
+  assert.equal(entry.itemId, doomed);
+
+  await api("POST", `/trash/${entry.id}/restore`, {});
+  assert.ok((await api("GET", `/projects/${projectId}`)).stories.some((s: { id: string }) => s.id === doomed));
+});

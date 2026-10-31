@@ -16,6 +16,8 @@ export const ROLES = [
   "pitch-writer",
   "pitch-critic",
   "screenwriter",
+  "dialogue-editor",
+  "continuity",
   "page-director",
   "character-designer",
   "panel-qa",
@@ -43,11 +45,29 @@ export async function studioStatus(checkEngines = true) {
 }
 
 /** Istruzioni operative di un ruolo, dalle skill in skills/<ruolo>/SKILL.md (senza frontmatter). */
+/** Guide di mestiere condivise dai ruoli (skills/guides/*.md): dialogo, recitazione, continuità, vignetta. */
+export const GUIDES = ["dialogo", "recitazione", "continuita", "vignetta"] as const;
+export type Guide = (typeof GUIDES)[number];
+
+export async function readGuide(name: Guide): Promise<string> {
+  return fs.readFile(path.join(getConfig().skillsDir, "guides", `${name}.md`), "utf8");
+}
+
+/**
+ * Istruzioni di un ruolo: il suo SKILL.md senza frontmatter, seguito dalle guide
+ * elencate nel frontmatter (riga `guides: dialogo, recitazione`).
+ */
 export async function readRoleBrief(role: Role): Promise<string> {
   const dirName = role === "director" ? "comic-director" : role;
   const file = path.join(getConfig().skillsDir, dirName, "SKILL.md");
   const text = await fs.readFile(file, "utf8");
-  return text.replace(/^---[\s\S]*?---\s*/, "");
+  const front = /^---([\s\S]*?)---\s*/.exec(text);
+  const wanted = (/^guides:\s*(.+)$/m.exec(front?.[1] ?? "")?.[1] ?? "")
+    .split(",")
+    .map((g) => g.trim())
+    .filter((g): g is Guide => (GUIDES as readonly string[]).includes(g));
+  const guides = await Promise.all(wanted.map(async (g) => `\n\n---\n\n${await readGuide(g)}`));
+  return text.slice(front?.[0].length ?? 0) + guides.join("");
 }
 
 export interface StoryPatch {

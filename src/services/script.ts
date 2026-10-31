@@ -1,5 +1,5 @@
 import { getTemplate, layoutStory, panelsOfPage, TEMPLATES } from "../layout.js";
-import { Balloon, PanelCharacter, type PanelPatch, type ScriptPageInput, type Story } from "../schemas.js";
+import { Balloon, PanelCharacter, Scene, type PanelPatch, type SceneInput, type ScriptPageInput, type Story } from "../schemas.js";
 import { addLog, loadStory, newId, updateStory } from "../store.js";
 
 /** Sceneggiatura, vignette e impaginazione. */
@@ -17,12 +17,118 @@ export function validateRefs(s: Story): string[] {
       if (b.text.length > 160) warnings.push(`p${p.page}.${p.index}: nuvoletta lunga (${b.text.length} caratteri), meglio dividerla`);
     }
     if (p.balloons.length > 4) warnings.push(`p${p.page}.${p.index}: ${p.balloons.length} nuvolette sono troppe per una vignetta`);
+    const words = p.balloons.reduce((n, b) => n + wordCount(b.text), 0);
+    if (words > 40) warnings.push(`p${p.page}.${p.index}: ${words} parole in una vignetta, il disegno non respira (meglio sotto le 35)`);
+    for (const c of p.characters) {
+      if (c.expression && !/\s/.test(c.expression.trim())) warnings.push(`p${p.page}.${p.index}: espressione di '${c.characterId}' in una parola ('${c.expression}'): descrivila con sguardo, bocca, postura`);
+    }
+  }
+  return [...warnings, ...validateContinuity(s)];
+}
+
+const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
+
+/** Vignette in ordine di lettura. */
+const ordered = (s: Story) => [...s.panels].sort((a, b) => a.page - b.page || a.index - b.index);
+
+/**
+ * Continuità tra scene: ogni vignetta in una scena nota, vestiti decisi e uguali
+ * dentro la scena, giorni nuovi annunciati al lettore.
+ */
+export function validateContinuity(s: Story): string[] {
+  if (!s.scenes.length) return s.panels.length > 12 ? ["nessuna scena definita: con scenes (giorno, ora, vestiti) i salti di tempo e i cambi d'abito restano coerenti"] : [];
+  const warnings: string[] = [];
+  const scenes = new Map(s.scenes.map((sc) => [sc.id, sc]));
+  const outfitOk = (charId: string, outfitId: string) => s.characters.find((c) => c.id === charId)?.outfits.some((o) => o.id === outfitId);
+  for (const sc of s.scenes) {
+    for (const [charId, outfitId] of Object.entries(sc.outfits)) {
+      if (!s.characters.some((c) => c.id === charId)) warnings.push(`scena ${sc.id}: personaggio sconosciuto '${charId}'`);
+      else if (!outfitOk(charId, outfitId)) warnings.push(`scena ${sc.id}: '${charId}' non ha il vestito '${outfitId}'`);
+    }
+  }
+  let prev: Scene | undefined;
+  const undecided = new Set<string>();
+  // ultimo vestito (scena, outfitId) di ogni personaggio principale, per "nuovo giorno = nuovo vestito"
+  const lastOutfit = new Map<string, { day: number; outfit: string; scene: string }>();
+  const repeated = new Set<string>();
+  for (const p of ordered(s)) {
+    const where = `p${p.page}.${p.index}`;
+    if (!p.sceneId) {
+      warnings.push(`${where}: vignetta senza scena (sceneId)`);
+      continue;
+    }
+    const sc = scenes.get(p.sceneId);
+    if (!sc) {
+      warnings.push(`${where}: scena sconosciuta '${p.sceneId}'`);
+      continue;
+    }
+    if (sc.locationId && p.locationId && sc.locationId !== p.locationId) warnings.push(`${where}: luogo diverso da quello della scena ${sc.id}`);
+    for (const c of p.characters) {
+      const ch = s.characters.find((x) => x.id === c.characterId);
+      if (!ch || ch.role === "extra") continue;
+      if (c.outfitId && sc.outfits[c.characterId] && c.outfitId !== sc.outfits[c.characterId]) {
+        warnings.push(`${where}: ${ch.name} cambia vestito dentro la scena ${sc.id}: va mostrato il cambio o va spostato in una scena nuova`);
+      }
+      if (!sc.outfits[c.characterId] && ch.outfits.length > 1 && !undecided.has(`${sc.id}/${ch.id}`)) {
+        undecided.add(`${sc.id}/${ch.id}`);
+        warnings.push(`scena ${sc.id}: vestito di ${ch.name} non deciso (ha ${ch.outfits.length} vestiti)`);
+      }
+    }
+    if (prev && sc.id !== prev.id) {
+      const caption = p.balloons.some((b) => b.type === "caption");
+      if (sc.day > prev.day && !caption) warnings.push(`${where}: inizia il giorno ${sc.day} (scena ${sc.id}) senza didascalia di tempo`);
+      if (sc.day < prev.day && !caption) warnings.push(`${where}: si torna indietro al giorno ${sc.day} senza didascalia (flashback?)`);
+      if (sc.day === prev.day && TIME_ORDER.indexOf(sc.time) < TIME_ORDER.indexOf(prev.time) && !caption) {
+        warnings.push(`${where}: nello stesso giorno l'ora torna indietro (${prev.time} → ${sc.time}): giorno sbagliato o flashback senza didascalia`);
+      }
+    }
+    for (const c of p.characters) {
+      const ch = s.characters.find((x) => x.id === c.characterId);
+      if (!ch || ch.role === "extra") continue;
+      const outfit = c.outfitId ?? sc.outfits[ch.id] ?? "principale";
+      const last = lastOutfit.get(ch.id);
+      if (last && last.scene !== sc.id && sc.day > last.day && last.outfit === outfit && !repeated.has(`${ch.id}/${sc.day}`)) {
+        repeated.add(`${ch.id}/${sc.day}`);
+        warnings.push(`scena ${sc.id}: ${ch.name} indossa lo stesso vestito (${outfit}) del giorno ${last.day}: un giorno nuovo di solito vuole un cambio d'abito`);
+      }
+      lastOutfit.set(ch.id, { day: sc.day, outfit, scene: sc.id });
+    }
+    prev = sc;
   }
   return warnings;
 }
 
+/** Aggiunge o sostituisce scene per id; remove toglie quelle indicate (le vignette restano senza scena). */
+export function mergeScenes(s: Story, scenes: SceneInput[] = [], remove: string[] = []) {
+  for (const input of scenes) {
+    const sc = Scene.parse(input);
+    const i = s.scenes.findIndex((x) => x.id === sc.id);
+    if (i >= 0) s.scenes[i] = sc;
+    else s.scenes.push(sc);
+  }
+  if (remove.length) {
+    s.scenes = s.scenes.filter((x) => !remove.includes(x.id));
+    for (const p of s.panels) if (p.sceneId && remove.includes(p.sceneId)) p.sceneId = undefined;
+  }
+  s.scenes.sort((a, b) => a.day - b.day || TIME_ORDER.indexOf(a.time) - TIME_ORDER.indexOf(b.time));
+}
+
+const TIME_ORDER = Scene.shape.time.options;
+
+/** Salva scene (giorno, ora, vestiti) senza toccare la sceneggiatura. */
+export async function saveScenes(storyId: string, { scenes, remove }: { scenes?: SceneInput[]; remove?: string[] }) {
+  let warnings: string[] = [];
+  await updateStory(storyId, (s) => {
+    mergeScenes(s, scenes, remove);
+    warnings = validateContinuity(s);
+    addLog(s, "continuity", `Scene aggiornate: ${(scenes ?? []).map((x) => x.id).join(", ") || "-"}${remove?.length ? `; tolte ${remove.join(", ")}` : ""}`);
+  });
+  return { warnings };
+}
+
 export interface SaveScriptInput {
   pages: ScriptPageInput[];
+  scenes?: SceneInput[];
   mode?: "replace" | "append" | "pages";
   startPage?: number;
 }
@@ -32,13 +138,14 @@ export interface SaveScriptInput {
  * sostituisce tutto, 'append' aggiunge tavole in coda, 'pages' sostituisce le
  * tavole a partire da startPage.
  */
-export async function saveScript(storyId: string, { pages, mode = "replace", startPage }: SaveScriptInput) {
+export async function saveScript(storyId: string, { pages, scenes, mode = "replace", startPage }: SaveScriptInput) {
   let warnings: string[] = [];
   await updateStory(storyId, (s) => {
     let first = 1;
     if (mode === "replace") {
       s.pages = [];
       s.panels = [];
+      if (scenes) s.scenes = [];
     } else if (mode === "append") {
       first = (s.pages.at(-1)?.number ?? 0) + 1;
     } else {
@@ -64,6 +171,8 @@ export async function saveScript(storyId: string, { pages, mode = "replace", sta
           size: p.size ?? "normal",
           shot: p.shot ?? "",
           description: p.description,
+          beat: p.beat ?? "",
+          sceneId: p.sceneId,
           characters: (p.characters ?? []).map((c) => PanelCharacter.parse(c)),
           locationId: p.locationId,
           lighting: p.lighting ?? "",
@@ -78,6 +187,7 @@ export async function saveScript(storyId: string, { pages, mode = "replace", sta
       });
     });
     s.pages.sort((a, b) => a.number - b.number);
+    mergeScenes(s, scenes);
     layoutStory(s);
     warnings = validateRefs(s);
     s.phase = s.characters.some((c) => c.role !== "extra" && !c.sheet.approvedId) ? "design" : "storyboard";

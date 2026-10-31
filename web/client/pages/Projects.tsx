@@ -1,14 +1,29 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { api, get, type ProjectSummary } from "../api";
 import { ComicCover } from "../components/ComicCover";
+import { askConfirm } from "../components/ConfirmDialog";
+import { Icon, ICON, OverlayActions, OverlayButton } from "../components/section";
 import { SectionLayout } from "../components/Shell";
 import { AddCard, ErrorNote } from "../components/ui";
 
 /** Elenco dei progetti come copertine; il "+" crea un progetto e apre la sua chat. */
 export function Projects() {
   const nav = useNavigate();
+  const qc = useQueryClient();
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => get<ProjectSummary[]>("/projects") });
+  const trash = useMutation({
+    mutationFn: (id: string) => api("DELETE", `/projects/${id}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["projects"] }),
+  });
+  const askTrash = (p: ProjectSummary) =>
+    void askConfirm({
+      title: `Spostare il progetto «${p.name}» nel cestino?`,
+      message: `${p.stories === 0 ? "Non ha storie." : p.stories === 1 ? "Va nel cestino anche la sua storia." : `Vanno nel cestino anche le sue ${p.stories} storie.`} Si può ripristinare tutto dal Cestino.`,
+      confirmLabel: "Sposta nel cestino",
+      cancelLabel: "No",
+      danger: true,
+    }).then((ok) => ok && trash.mutate(p.id));
   const create = useMutation({
     mutationFn: () => api<{ id: string }>("POST", "/projects", { name: "Nuovo progetto" }),
     onSuccess: (p) => nav(`/p/${p.id}`),
@@ -18,7 +33,8 @@ export function Projects() {
     <SectionLayout title="Progetti" chat={null}>
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
         {projects.data?.map((p) => (
-          <Link key={p.id} to={`/p/${p.id}`} className="group block">
+          <div key={p.id} className="group relative">
+          <Link to={`/p/${p.id}`} className="block">
             <ComicCover
               covers={p.covers}
               image={p.image}
@@ -30,11 +46,17 @@ export function Projects() {
               {p.stories} {p.stories === 1 ? "storia" : "storie"} · {new Date(p.updatedAt).toLocaleDateString("it-IT")}
             </p>
           </Link>
+          <OverlayActions>
+            <OverlayButton label="Sposta nel cestino" danger disabled={trash.isPending} onClick={() => askTrash(p)}>
+              <Icon d={ICON.trash} />
+            </OverlayButton>
+          </OverlayActions>
+          </div>
         ))}
         <AddCard label="Nuovo progetto" onClick={() => create.mutate()} disabled={create.isPending} />
       </div>
       <div className="mt-4">
-        <ErrorNote error={create.error ?? projects.error} />
+        <ErrorNote error={create.error ?? trash.error ?? projects.error} />
       </div>
     </SectionLayout>
   );

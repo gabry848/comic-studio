@@ -24,7 +24,7 @@ export const SECTION_LABEL: Record<ChatSection, string> = {
   library: "Libreria",
 };
 
-const READ = ["story_get", "story_list", "image_view", "budget_status"];
+const READ = ["story_get", "story_list", "image_view", "budget_status", "guide_read"];
 const REFS = ["reference_add"];
 const WARDROBE = ["outfit_upsert", "outfit_remove", "outfit_generate", "outfit_make_default"];
 const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
@@ -38,9 +38,9 @@ export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY, ...BIBLE],
   style: [...READ, ...COVER, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY, "project_bible", "style_inherit"],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY, "project_bible", "style_inherit"],
-  plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_update", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
-  storyboard: [...READ, "panel_update", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "gate"],
-  production: [...READ, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
+  plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_update", "pitch_select", "cast_upsert", "script_save", "scenes_save", "layout_templates", "delegate", "gate"],
+  storyboard: [...READ, "panel_update", "scenes_save", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "delegate", "gate"],
+  production: [...READ, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "scenes_save", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
   reader: [...READ, ...COVER, "pages_render", "story_export"],
   library: [...READ, ...LIBRARY],
 };
@@ -48,10 +48,12 @@ export const SECTION_TOOLS: Record<ChatSection, string[]> = {
 export const ROLE_TOOLS: Record<DelegateRole, string[]> = {
   "pitch-writer": ["story_get", "pitches_add", "pitch_update"],
   "pitch-critic": ["story_get", "pitches_review"],
-  screenwriter: ["story_get", "story_update", "cast_upsert", "script_save", "layout_templates", "narrative_style_set"],
+  screenwriter: ["story_get", "story_update", "cast_upsert", "script_save", "scenes_save", "layout_templates", "narrative_style_set", "guide_read"],
+  "dialogue-editor": ["story_get", "panel_update", "guide_read"],
+  continuity: ["story_get", "scenes_save", "panel_update", "outfit_upsert", "guide_read"],
   "page-director": ["story_get", "panel_update", "layout_templates", "layout_apply"],
   "character-designer": ["story_get", "cast_upsert", "design_generate", "image_view", "outfit_upsert", "outfit_generate"],
-  "panel-qa": ["story_get", "image_view", "panel_review"],
+  "panel-qa": ["story_get", "image_view", "panel_review", "guide_read"],
 };
 
 const WEB_RULES = `
@@ -59,6 +61,7 @@ const WEB_RULES = `
 Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale schede, immagini e avanzamento nelle sezioni dell'interfaccia.
 - Lo stile grafico si sceglie prima dei personaggi. In modalità per parti chiedi all'utente un preset (${presetLabels()}) o uno stile suo; in autonomia scegli tu il preset più adatto con style_preset_apply. Non dire che uno stile è scelto se non l'hai salvato.
 - I tool show_* e role_brief non esistono: l'interfaccia si aggiorna da sola. Dove le istruzioni dicono di mostrare un widget, informa l'utente in una riga.
+- Eliminare storie o progetti: solo se l'utente lo chiede, con story_trash / project_trash. Il tool mostra all'utente un dialogo sì/no e aspetta: non chiedere conferma anche in chat. Niente viene cancellato davvero: finisce nel Cestino e si ripristina con trash_restore.
 - Ai gate (soggetti, cast, storyboard, produzione costosa) chiama il tool gate. Ogni messaggio dell'utente porta un blocco <contesto> con la modalità: "per parti" = gate si ferma e aspetta; "autonoma" = decidi tu e dichiara la scelta in una riga.
 - Per i sub-agent usa il tool delegate (al posto di "lancia un sub-agent"); più deleghe nello stesso turno girano in parallelo.
 - Le generazioni partono in background: dopo averle avviate usa production_status con waitSeconds per attendere quando ti serve il risultato.

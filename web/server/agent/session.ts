@@ -30,6 +30,8 @@ export const ChatMeta = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   pendingGate: z.object({ type: z.enum(GATE_TYPES), storyId: z.string(), message: z.string(), at: z.string() }).optional(),
+  /** Domanda sì/no a cui l'agent sta aspettando risposta (es. spostare una storia nel cestino) */
+  pendingConfirm: z.object({ id: z.string(), title: z.string(), message: z.string(), confirmLabel: z.string(), at: z.string() }).optional(),
   /** Corsa dell'agent in corso: se il server si riavvia a metà, all'avvio la si riprende */
   runStartedAt: z.string().optional(),
   /** Immagini allegate ai messaggi: file in <dataDir>/chats/<id>/<attId>.png */
@@ -45,6 +47,7 @@ export type ChatEvent =
   | { kind: "tool_end"; id: string; name: string; isError: boolean; text: string; role?: string }
   | { kind: "message"; message: UiMessage }
   | { kind: "gate"; gate: NonNullable<ChatMeta["pendingGate"]> }
+  | { kind: "confirm"; confirm: NonNullable<ChatMeta["pendingConfirm"]> }
   | { kind: "error"; message: string }
   | { kind: "retry"; attempt: number; reason: string }
   | { kind: "idle" }
@@ -161,7 +164,32 @@ export class ChatSession {
       },
       delegate: (role, task, signal) => this.delegate(role, task, signal),
       attachment: (attId) => this.attachment(attId),
+      confirm: (q) => this.confirm(q),
     };
+  }
+
+  /** Risposta in sospeso dell'utente a una domanda sì/no dell'agent. */
+  private confirmWaiter?: { id: string; resolve: (ok: boolean) => void };
+
+  /** Chiede all'utente sì o no con un dialogo nell'interfaccia; l'agent resta in attesa. */
+  private confirm(q: { title: string; message: string; confirmLabel: string }): Promise<boolean> {
+    this.confirmWaiter?.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const id = newId("cf");
+      this.confirmWaiter = { id, resolve };
+      this.meta.pendingConfirm = { id, ...q, at: new Date().toISOString() };
+      this.emit({ kind: "confirm", confirm: this.meta.pendingConfirm });
+    });
+  }
+
+  /** Risposta dall'interfaccia. Senza attesa attiva (es. dopo un riavvio) toglie solo la domanda. */
+  answerConfirm(id: string, ok: boolean): boolean {
+    const waiter = this.confirmWaiter?.id === id ? this.confirmWaiter : undefined;
+    this.confirmWaiter = waiter ? undefined : this.confirmWaiter;
+    if (this.meta.pendingConfirm?.id === id) this.meta.pendingConfirm = undefined;
+    this.emit({ kind: "meta", meta: this.meta });
+    waiter?.resolve(ok);
+    return Boolean(waiter);
   }
 
   private attachment(attId: string): { file: string; name: string } {
@@ -291,6 +319,7 @@ export class ChatSession {
       delegate: async () => {
         throw new Error("Un sub-agent non può delegare");
       },
+      confirm: async () => false,
     };
     const child = new Agent({
       initialState: {
@@ -409,6 +438,7 @@ export class ChatSession {
 
   abort(): void {
     this.stopped = true;
+    if (this.confirmWaiter) this.answerConfirm(this.confirmWaiter.id, false);
     this.agent.abort();
   }
 

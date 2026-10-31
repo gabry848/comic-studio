@@ -92,6 +92,13 @@ chats.post("/:id/steer", async (c) => {
   return c.json({ ok: true });
 });
 
+/** Risposta dell'utente a una domanda sì/no dell'agent (dialogo di conferma). */
+chats.post("/:id/confirm", async (c) => {
+  const { id, ok } = await body(c, z.object({ id: z.string(), ok: z.boolean() }));
+  const waiting = (await ChatSession.get(c.req.param("id"))).answerConfirm(id, ok);
+  return c.json({ ok: true, waiting });
+});
+
 chats.post("/:id/abort", async (c) => {
   (await ChatSession.get(c.req.param("id"))).abort();
   return c.json({ ok: true });

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { publish, subscribe, type AppEvent } from "../bus.js";
-import { budgetStatus, ENGINE_IDS, getConfig, getEngine, importStories, listImportable, listTemplates, loadStory, z } from "../core.js";
+import { budgetStatus, ENGINE_IDS, getConfig, getEngine, importStories, listImportable, listTemplates, listTrash, loadStory, restoreTrash, z } from "../core.js";
 import { body } from "../http.js";
 import { STYLE_PRESETS } from "../presets.js";
 import { getSettings, saveSettings } from "../settings.js";
@@ -19,6 +19,16 @@ misc.get("/status", async (c) => {
     }),
   );
   return c.json({ dataDir: cfg.dataDir, engines, budget: await budgetStatus() });
+});
+
+/** Cestino: storie e progetti eliminati, da ripristinare. */
+misc.get("/trash", async (c) => c.json(await listTrash()));
+
+misc.post("/trash/:id/restore", async (c) => {
+  const entry = await restoreTrash(c.req.param("id"));
+  if (entry.projectId) publish({ type: "project", projectId: entry.projectId });
+  for (const id of entry.storyIds) publish({ type: "story", storyId: id });
+  return c.json(entry);
 });
 
 misc.get("/settings", async (c) => c.json(await getSettings()));

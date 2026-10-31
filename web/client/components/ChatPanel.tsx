@@ -4,7 +4,11 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, get, type ChatMeta, type ChatSection, type ChatView, type ModelsResponse, type UiMessage, type UiToolCall } from "../api";
 import { onChatEvent } from "../events";
+import { askConfirm } from "./ConfirmDialog";
 import { cx } from "./ui";
+
+/** Domande sì/no dell'agent già mostrate: un dialogo solo per domanda, anche con più pannelli aperti. */
+const askedConfirms = new Set<string>();
 
 /**
  * Chat con l'agent. "float" = input fluttuante in fondo a una sezione, con la
@@ -165,6 +169,16 @@ function ChatPanelFor({ ctx, variant, initialPrompt }: { ctx: ChatContext; varia
 
   const patchView = (fn: (v: ChatView) => ChatView) => qc.setQueryData<ChatView>(key, (v) => (v ? fn(v) : v));
 
+  // l'agent chiede sì o no (es. spostare una storia nel cestino): dialogo, poi la risposta torna all'agent
+  const pendingConfirm = view?.meta.pendingConfirm;
+  useEffect(() => {
+    if (!chatId || !pendingConfirm || askedConfirms.has(pendingConfirm.id)) return;
+    askedConfirms.add(pendingConfirm.id);
+    void askConfirm({ title: pendingConfirm.title, message: pendingConfirm.message, confirmLabel: pendingConfirm.confirmLabel, cancelLabel: "No", danger: true }).then((ok) =>
+      api("POST", `/chats/${chatId}/confirm`, { id: pendingConfirm.id, ok }),
+    );
+  }, [chatId, pendingConfirm?.id]);
+
   useEffect(() => {
     if (!chatId) return;
     return onChatEvent(chatId, (e) => {
@@ -194,6 +208,9 @@ function ChatPanelFor({ ctx, variant, initialPrompt }: { ctx: ChatContext; varia
           break;
         case "gate":
           patchView((v) => ({ ...v, meta: { ...v.meta, pendingGate: e.gate as ChatMeta["pendingGate"] } }));
+          break;
+        case "confirm":
+          patchView((v) => ({ ...v, meta: { ...v.meta, pendingConfirm: e.confirm as ChatMeta["pendingConfirm"] } }));
           break;
         case "meta":
           patchView((v) => ({ ...v, meta: e.meta as ChatMeta }));

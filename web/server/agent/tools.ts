@@ -60,6 +60,15 @@ import {
   reviewPanel,
   reviewPitches,
   ScriptPageInput,
+  SceneInput,
+  saveScenes,
+  trashStory,
+  trashProject,
+  listTrash,
+  restoreTrash,
+  loadProject,
+  GUIDES,
+  readGuide,
   saveScript,
   selectPitch,
   updatePitch,
@@ -97,11 +106,13 @@ export interface ToolContext {
   gate(type: GateType, storyId: string, message: string): { wait: boolean };
   /** Lancia un sub-agent con il ruolo indicato e restituisce il suo riassunto. */
   delegate(role: DelegateRole, task: string, signal?: AbortSignal): Promise<string>;
+  /** Chiede all'utente sì o no con un dialogo; risponde true solo se conferma. */
+  confirm(q: { title: string; message: string; confirmLabel: string }): Promise<boolean>;
 }
 
 export const GATE_TYPES = ["pitch", "cast", "storyboard", "production", "other"] as const;
 export type GateType = (typeof GATE_TYPES)[number];
-export const DELEGATE_ROLES = ["pitch-writer", "pitch-critic", "screenwriter", "page-director", "character-designer", "panel-qa"] as const;
+export const DELEGATE_ROLES = ["pitch-writer", "pitch-critic", "screenwriter", "dialogue-editor", "continuity", "page-director", "character-designer", "panel-qa"] as const;
 export type DelegateRole = (typeof DELEGATE_ROLES)[number];
 
 type Out = string | { text: string; images?: { data: string; mimeType: string }[]; terminate?: boolean };
@@ -447,9 +458,10 @@ export const TOOL_DEFS: ToolDef[] = [
     name: "script_save",
     label: "Salva la sceneggiatura",
     description:
-      "Salva la sceneggiatura vignetta per vignetta. mode='replace' sostituisce tutto, 'append' aggiunge tavole, 'pages' sostituisce da startPage. Calcola subito l'impaginazione. Usa gli id di cast_upsert.",
+      "Salva la sceneggiatura vignetta per vignetta. mode='replace' sostituisce tutto, 'append' aggiunge tavole, 'pages' sostituisce da startPage. Calcola subito l'impaginazione. Usa gli id di cast_upsert. Con scenes definisci giorno, ora e vestiti di ogni scena e collega le vignette con sceneId.",
     schema: z.object({
       storyId,
+      scenes: z.array(SceneInput).optional().describe("Scene (giorno, ora, luogo, vestiti per personaggio): aggiunte o sostituite per id"),
       pages: z.array(ScriptPageInput).min(1).max(40),
       mode: z.enum(["replace", "append", "pages"]).default("replace"),
       startPage: z.number().int().min(1).optional(),
@@ -457,6 +469,83 @@ export const TOOL_DEFS: ToolDef[] = [
     run: async ({ storyId: sid, ...input }) => {
       const { layout, warnings } = await saveScript(sid, input);
       return `Sceneggiatura salvata e impaginata.\n${JSON.stringify({ layout }, null, 1)}${warnings.length ? `\nATTENZIONE:\n- ${warnings.join("\n- ")}` : ""}`;
+    },
+  }),
+  def({
+    name: "story_trash",
+    label: "Elimina la storia",
+    description:
+      "Sposta una storia nel cestino (si può ripristinare). Usalo solo se l'utente lo chiede: l'interfaccia gli mostra un dialogo sì/no e procedi solo se conferma. Se rifiuta, non insistere.",
+    schema: z.object({ storyId }),
+    run: async ({ storyId: sid }, ctx) => {
+      const story = await loadStory(sid);
+      const ok = await ctx.confirm({
+        title: `Spostare «${story.title}» nel cestino?`,
+        message: "La storia sparisce dal progetto con tutte le sue immagini. Si può ripristinare dal Cestino.",
+        confirmLabel: "Sposta nel cestino",
+      });
+      if (!ok) return "L'utente non ha confermato: la storia resta dov'è.";
+      const entry = await trashStory(sid);
+      publish({ type: "story", storyId: sid });
+      if (entry.projectId) publish({ type: "project", projectId: entry.projectId });
+      return `Storia «${entry.name}» spostata nel cestino (voce ${entry.id}).`;
+    },
+  }),
+  def({
+    name: "project_trash",
+    label: "Elimina il progetto",
+    description:
+      "Sposta un progetto nel cestino insieme a tutte le sue storie (si può ripristinare). Usalo solo se l'utente lo chiede: l'interfaccia gli mostra un dialogo sì/no e procedi solo se conferma.",
+    schema: z.object({ projectId: z.string() }),
+    run: async ({ projectId }, ctx) => {
+      const project = await loadProject(projectId);
+      const ok = await ctx.confirm({
+        title: `Spostare il progetto «${project.name}» nel cestino?`,
+        message: `${project.storyIds.length ? `Vanno nel cestino anche le sue storie (${project.storyIds.length}).` : "Non ha storie."} Si può ripristinare tutto dal Cestino.`,
+        confirmLabel: "Sposta nel cestino",
+      });
+      if (!ok) return "L'utente non ha confermato: il progetto resta dov'è.";
+      const entry = await trashProject(projectId);
+      publish({ type: "project", projectId });
+      return `Progetto «${entry.name}» spostato nel cestino con ${entry.storyIds.length} storie (voce ${entry.id}).`;
+    },
+  }),
+  def({
+    name: "trash_list",
+    label: "Cestino",
+    description: "Elenca storie e progetti nel cestino, con l'id della voce da passare a trash_restore.",
+    schema: z.object({}),
+    run: async () => json("Cestino", await listTrash()),
+  }),
+  def({
+    name: "trash_restore",
+    label: "Ripristina dal cestino",
+    description: "Rimette al suo posto una storia o un progetto del cestino (id della voce da trash_list).",
+    schema: z.object({ entryId: z.string() }),
+    run: async ({ entryId }) => {
+      const entry = await restoreTrash(entryId);
+      if (entry.projectId) publish({ type: "project", projectId: entry.projectId });
+      for (const id of entry.storyIds) publish({ type: "story", storyId: id });
+      return `Ripristinato: ${entry.kind === "project" ? "progetto" : "storia"} «${entry.name}».`;
+    },
+  }),
+  def({
+    name: "guide_read",
+    label: "Guida di mestiere",
+    description:
+      "Legge una guida della redazione: dialogo (battute credibili, sottotesto, voci), recitazione (espressioni e linguaggio del corpo), continuita (giorni, ore, vestiti, didascalie di tempo), vignetta (come descrivere una vignetta per il modello d'immagine). Leggila prima di scrivere o correggere quella parte.",
+    schema: z.object({ guide: z.enum(GUIDES) }),
+    run: async (a) => readGuide(a.guide),
+  }),
+  def({
+    name: "scenes_save",
+    label: "Salva le scene",
+    description:
+      "Aggiunge o sostituisce scene per id (giorno, momento della giornata, luogo, vestito di ogni personaggio, note di continuità) senza toccare la sceneggiatura. remove toglie scene. Collega le vignette con panel_update (sceneId). Restituisce i problemi di continuità.",
+    schema: z.object({ storyId, scenes: z.array(SceneInput).optional(), remove: z.array(z.string()).optional() }),
+    run: async ({ storyId: sid, ...a }) => {
+      const { warnings } = await saveScenes(sid, a);
+      return `Scene salvate.${warnings.length ? `\nCONTINUITÀ:\n- ${warnings.join("\n- ")}` : " Nessun problema di continuità."}`;
     },
   }),
   def({
@@ -761,7 +850,7 @@ export const TOOL_DEFS: ToolDef[] = [
     name: "delegate",
     label: "Delega a un ruolo",
     description:
-      "Affida un compito a un sub-agent specializzato (pitch-writer, pitch-critic, screenwriter, page-director, character-designer, panel-qa). Passa nel task lo storyId, cosa fare e i vincoli dell'utente. Restituisce un riassunto. Puoi chiamarne più di uno insieme.",
+      "Affida un compito a un sub-agent specializzato (pitch-writer, pitch-critic, screenwriter, dialogue-editor, continuity, page-director, character-designer, panel-qa). Passa nel task lo storyId, cosa fare e i vincoli dell'utente. Restituisce un riassunto. Puoi chiamarne più di uno insieme.",
     schema: z.object({ role: z.enum(DELEGATE_ROLES), task: z.string() }),
     run: async (a, ctx, signal) => ctx.delegate(a.role, a.task, signal),
   }),

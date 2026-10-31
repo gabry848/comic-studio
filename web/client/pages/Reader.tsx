@@ -27,10 +27,19 @@ interface ExportFile {
 type ReaderView = StoryView & { exports?: ExportFile[] };
 
 /** Una "pagina" del lettore: la copertina o una tavola composta. */
-interface Leaf {
+export interface Leaf {
   key: string;
   file: string;
   label: string;
+}
+
+/** Le pagine dell'albo in ordine: la copertina (se c'è), poi le tavole composte. */
+export function readerLeaves(s: StoryView["story"]): Leaf[] {
+  const cover = coverOf(s.cover);
+  return [
+    ...(cover ? [{ key: "cover", file: cover.file, label: "Copertina" }] : []),
+    ...s.pages.filter((p) => p.rendered).map((p) => ({ key: `p${p.number}`, file: p.rendered!, label: `Tavola ${p.number}` })),
+  ];
 }
 
 const downloadUrl = (sid: string, file: string) => `/api/stories/${sid}/download?file=${encodeURIComponent(file)}`;
@@ -53,12 +62,8 @@ export function ReaderPage() {
   const s = view?.story;
   if (!s) return <SectionLoading title={TITLE} error={story.error} />;
 
-  const cover = coverOf(s.cover);
   const rendered = s.pages.filter((p) => p.rendered);
-  const leaves: Leaf[] = [
-    ...(cover ? [{ key: "cover", file: cover.file, label: "Copertina" }] : []),
-    ...rendered.map((p) => ({ key: `p${p.number}`, file: p.rendered!, label: `Tavola ${p.number}` })),
-  ];
+  const leaves = readerLeaves(s);
   const exports = view?.exports ?? [];
   const working = render.isPending || exporter.isPending;
 
@@ -75,6 +80,15 @@ export function ReaderPage() {
               : undefined
           }
         >
+          {rendered.length > 0 && (
+            <Link
+              to={`/p/${pid}/s/${sid}/reader/read`}
+              title="Apri l'albo a tutto schermo e sfoglialo a doppia pagina"
+              className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:brightness-110"
+            >
+              <Icon d={ICON.book} /> Leggi l'albo
+            </Link>
+          )}
           {s.pages.length > 0 && (
             <SmallButton disabled={working} onClick={() => render.mutate()} title="Rimonta le tavole con le vignette e le nuvolette attuali">
               {render.isPending ? "Compongo…" : rendered.length ? "Ricomponi le tavole" : "Componi le tavole"}

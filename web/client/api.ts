@@ -118,6 +118,8 @@ export interface ChatMeta {
   model: string;
   effort: string;
   pendingGate?: { type: string; storyId: string; message: string; at: string };
+  /** Domanda sì/no a cui l'agent aspetta risposta */
+  pendingConfirm?: { id: string; title: string; message: string; confirmLabel: string; at: string };
 }
 
 export interface UiToolCall {

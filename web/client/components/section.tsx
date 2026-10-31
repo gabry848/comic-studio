@@ -108,6 +108,7 @@ export const ICON = {
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   camera: "M4 8h3l2-3h6l2 3h3v11H4z",
   chevron: "M6 9l6 6 6-6",
+  book: "M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13",
 };
 
 export function Icon({ d, filled, className = "size-3.5" }: { d: string; filled?: boolean; className?: string }) {

@@ -241,14 +241,38 @@ export const Balloon = z.object({
 });
 export type Balloon = z.infer<typeof Balloon>;
 
+/** Momento della giornata di una scena: decide la luce delle vignette. */
+export const TimeOfDay = z.enum(["dawn", "morning", "midday", "afternoon", "golden-hour", "evening", "night"]);
+export type TimeOfDay = z.infer<typeof TimeOfDay>;
+
+/**
+ * Scena della storia: un luogo in un momento preciso (giorno e ora), con i
+ * vestiti decisi per ogni personaggio. Dentro una scena i vestiti non cambiano;
+ * tra una scena e l'altra il salto di tempo va reso chiaro al lettore.
+ */
+export const Scene = z.object({
+  id: z.string().describe("Id breve scelto dallo sceneggiatore, es. 'g2-boccadasse'"),
+  day: z.number().int().min(1).describe("Giorno della storia: 1 = primo giorno"),
+  time: TimeOfDay.describe("Momento della giornata"),
+  label: z.string().default("").describe("Titolo breve per l'autore, in italiano"),
+  locationId: z.string().optional(),
+  weather: z.string().default("").describe("Tempo atmosferico, se conta (in inglese per il prompt)"),
+  outfits: z.record(z.string(), z.string()).default({}).describe("characterId -> outfitId indossato in tutta la scena (ometti per il vestito principale)"),
+  notes: z.string().default("").describe("Continuità: oggetti in mano, capelli bagnati, trucco, ferite... (in inglese per il prompt)"),
+});
+export type Scene = z.infer<typeof Scene>;
+
 export const PanelCharacter = z.object({
   characterId: z.string(),
   action: z.string().default(""),
-  expression: z.string().default(""),
+  expression: z
+    .string()
+    .default("")
+    .describe("Recitazione in inglese, fisica e specifica: sguardo, sopracciglia, bocca, postura, mani (es. 'eyes lowered, lips pressed together to hide a smile'). Non un aggettivo solo"),
   position: z
     .enum(["left", "center", "right", "foreground", "background"])
     .default("center"),
-  outfitId: z.string().optional().describe("Vestito del guardaroba del personaggio in questa vignetta (se diverso da quello principale)"),
+  outfitId: z.string().optional().describe("Vestito del guardaroba in questa vignetta, solo se diverso da quello della scena (es. si cambia in scena)"),
 });
 
 export const PanelStatus = z.enum([
@@ -268,6 +292,8 @@ export const Panel = z.object({
   size: SizeClass.default("normal"),
   shot: z.string().default("").describe("Inquadratura: campo lungo, piano americano, primo piano, dettaglio, dall'alto..."),
   description: z.string().describe("Cosa si vede, in modo estremamente dettagliato"),
+  beat: z.string().default("").describe("Il senso della vignetta: cosa deve capire o provare il lettore, compreso il sottotesto (in inglese)"),
+  sceneId: z.string().optional().describe("Scena a cui appartiene (giorno, ora, vestiti)"),
   characters: z.array(PanelCharacter).default([]),
   locationId: z.string().optional(),
   lighting: z.string().default(""),
@@ -360,6 +386,7 @@ export const Story = z.object({
   locations: z.array(Location).default([]),
   pages: z.array(Page).default([]),
   panels: z.array(Panel).default([]),
+  scenes: z.array(Scene).default([]).describe("Scene in ordine di racconto: giorno, ora, vestiti"),
   readingDirection: z.enum(["ltr", "rtl"]).default("ltr"),
   pageFormat: PageFormat.default({ width: 1650, height: 2550, margin: 60, gutter: 28 }),
   log: z.array(LogEntry).default([]),
@@ -381,6 +408,8 @@ export const ScriptPanelInput = Panel.pick({
   size: true,
   shot: true,
   description: true,
+  beat: true,
+  sceneId: true,
   characters: true,
   locationId: true,
   lighting: true,
@@ -392,6 +421,7 @@ export const ScriptPanelInput = Panel.pick({
 }).partial({
   size: true,
   shot: true,
+  beat: true,
   characters: true,
   lighting: true,
   mood: true,
@@ -399,6 +429,10 @@ export const ScriptPanelInput = Panel.pick({
   continuity: true,
   extraPrompt: true,
 });
+
+/** Scena scritta dallo sceneggiatore (stessa forma, campi facoltativi riempiti dai default). */
+export const SceneInput = Scene.partial({ label: true, weather: true, outfits: true, notes: true });
+export type SceneInput = z.infer<typeof SceneInput>;
 
 export const ScriptPageInput = z.object({
   templateId: z.string().optional().describe("Template di tavola (vedi layout_templates). Se omesso viene scelto in automatico"),
@@ -465,6 +499,8 @@ export const PanelPatch = z.object({
   size: SizeClass.optional(),
   shot: z.string().optional(),
   description: z.string().optional(),
+  beat: z.string().optional(),
+  sceneId: z.string().optional(),
   characters: z.array(PanelCharacter).optional(),
   locationId: z.string().optional(),
   lighting: z.string().optional(),
