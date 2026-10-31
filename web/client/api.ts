@@ -35,6 +35,14 @@ export interface ProjectSummary {
   updatedAt: string;
   archived: boolean;
   stories: number;
+  covers: Cover[];
+}
+
+/** Figura di un personaggio usata come copertina di storie e progetti. */
+export interface Cover {
+  storyId: string;
+  file: string;
+  figure: boolean;
 }
 
 export interface Project {
@@ -52,6 +60,7 @@ export interface StorySummary {
   updatedAt: string;
   panels: number;
   pages: number;
+  covers?: Cover[];
 }
 
 export interface StoryView {

@@ -97,3 +97,21 @@ export function ErrorNote({ error }: { error: unknown }) {
 }
 
 export { cx };
+
+/** Card tratteggiata con il "+" per aggiungere un elemento a una griglia di card. */
+export function AddCard({ label, onClick, disabled, className }: { label: string; onClick: () => void; disabled?: boolean; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={cx(
+        "flex aspect-[4/5] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-zinc-300 text-sm text-zinc-500 transition hover:border-accent hover:text-accent disabled:opacity-50 dark:border-zinc-700",
+        className,
+      )}
+    >
+      <span className="text-3xl leading-none">+</span>
+      {label}
+    </button>
+  );
+}

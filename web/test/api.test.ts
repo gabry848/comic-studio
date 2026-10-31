@@ -251,3 +251,25 @@ test("guardaroba: eliminare un vestito", async () => {
   const lia = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "lia");
   assert.ok(!lia.outfits.some((o: { id: string }) => o.id === id));
 });
+
+test("progetti: copertine dai personaggi e nome dato dalla chat", async () => {
+  const list = await api("GET", "/projects");
+  const mine = list.find((p: { id: string }) => p.id === projectId);
+  assert.ok(mine.covers.length > 0 && mine.covers.length <= 3);
+  assert.equal(mine.covers[0].storyId, storyId);
+  const { stories } = await api("GET", `/projects/${projectId}`);
+  assert.deepEqual(stories[0].covers, mine.covers);
+
+  const fresh = await api("POST", "/projects", { name: "Nuovo progetto" });
+  const chat = await api("POST", "/chats", { projectId: fresh.id, section: "general", model: MODEL });
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("project_update", { name: "Il guardiano", brief: "Un ragazzo eredita un faro." })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Fatto.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "un ragazzo eredita un faro", view: { section: "general" } });
+  await done;
+  const { project } = await api("GET", `/projects/${fresh.id}`);
+  assert.equal(project.name, "Il guardiano");
+  assert.equal(project.brief, "Un ragazzo eredita un faro.");
+});

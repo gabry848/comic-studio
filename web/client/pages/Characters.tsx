@@ -263,8 +263,7 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
       </aside>
         {versions.length > 1 && (
           <section className="md:col-span-2 xl:col-span-1">
-            <p className="text-xs tracking-wide text-zinc-400 uppercase">Versioni</p>
-            <p className="mb-2 text-[11px] text-zinc-500">tocca per sceglierla</p>
+            <p className="mb-2 text-xs tracking-wide text-zinc-400 uppercase">Versioni</p>
             <div className="-m-1 flex gap-3 overflow-x-auto p-1 xl:max-h-[27.5rem] xl:flex-col xl:overflow-x-visible xl:overflow-y-auto">
               {[...versions].reverse().map((v) => (
                 <button
@@ -273,12 +272,15 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
                   disabled={run.isPending}
                   title={v.id === c.sheet.approvedId ? "Versione in uso" : "Usa questa versione per le vignette"}
                   onClick={() => v.id !== c.sheet.approvedId && run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))}
-                  className={cx("w-24 shrink-0 overflow-hidden rounded-xl ring-2 transition xl:w-20", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
+                  className={cx("relative w-24 shrink-0 overflow-hidden rounded-xl ring-2 transition xl:w-20", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
                 >
                   <StoryImage storyId={storyId} file={v.file} max={300} variant={v.engine === "upload" ? undefined : "figure"} alt="" className="aspect-[4/5] w-full object-cover" />
                   {v.refs.some((r) => r.includes("/uploads/")) && (
-                    <span className="block bg-zinc-50 px-1 py-0.5 text-center text-[10px] leading-tight text-zinc-500 dark:bg-zinc-900">
-                      dalle tue foto
+                    <span title="Disegnata dalle tue foto" className="absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full bg-black/60 text-white">
+                      <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                        <circle cx="12" cy="13" r="3.5" />
+                      </svg>
                     </span>
                   )}
                 </button>

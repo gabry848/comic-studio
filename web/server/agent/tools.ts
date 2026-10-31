@@ -56,6 +56,7 @@ import {
   selectPitch,
   setNarrativeStyle,
   startProduction,
+  updateProject,
   storyForModel,
   Style,
   TemplateKind,
@@ -155,6 +156,21 @@ export const TOOL_DEFS: ToolDef[] = [
       const s = ctx.projectId ? await createProjectStory(ctx.projectId, a) : await createStory(a);
       if (ctx.projectId) publish({ type: "project", projectId: ctx.projectId });
       return `Storia creata. storyId=${s.id} (fase: pitching).`;
+    },
+  }),
+  def({
+    name: "project_update",
+    label: "Aggiorno il progetto",
+    description: "Cambia nome o idea (brief, una o due frasi) del progetto corrente.",
+    schema: z.object({ name: z.string().min(1).optional(), brief: z.string().optional() }),
+    run: async (a, ctx) => {
+      if (!ctx.projectId) throw new Error("Nessun progetto aperto");
+      const { project } = await updateProject(ctx.projectId, (p) => {
+        if (a.name) p.name = a.name;
+        if (a.brief !== undefined) p.brief = a.brief;
+      });
+      publish({ type: "project", projectId: project.id });
+      return `Progetto aggiornato: «${project.name}».`;
     },
   }),
   def({

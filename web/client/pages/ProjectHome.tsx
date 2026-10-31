@@ -1,9 +1,12 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { Link, useParams } from "react-router";
 import { api, get, type Project, type StorySummary } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
-import { Badge, Button, ErrorNote, Input } from "../components/ui";
+import { ComicCover } from "../components/ComicCover";
+import { SectionLayout } from "../components/Shell";
+import { AddCard, ErrorNote } from "../components/ui";
+import { prefillChat } from "../events";
 
 const PHASE: Record<string, string> = {
   pitching: "soggetti",
@@ -15,61 +18,107 @@ const PHASE: Record<string, string> = {
   done: "finita",
 };
 
-/** Dashboard del progetto: storie a sinistra, chat generale (il regista) a destra. */
+/** Pagina del progetto: idea, storie come copertine e chat generale (il regista) fluttuante in basso. */
 export function ProjectHome() {
   const { pid } = useParams() as { pid: string };
-  const nav = useNavigate();
-  const location = useLocation();
+  const qc = useQueryClient();
   const data = useQuery({ queryKey: ["project", pid], queryFn: () => get<{ project: Project; stories: StorySummary[] }>(`/projects/${pid}`) });
-  const [title, setTitle] = useState("");
-  const create = useMutation({
-    mutationFn: () => api<{ id: string }>("POST", `/projects/${pid}/stories`, { request: title.trim(), title: title.trim() }),
-    onSuccess: (s) => nav(`/p/${pid}/s/${s.id}/characters`),
+  const rename = useMutation({
+    mutationFn: (name: string) => api("PATCH", `/projects/${pid}`, { name }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["project", pid] });
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+    },
   });
-  const firstPrompt = useRef((location.state as { prompt?: string } | null)?.prompt);
-  useEffect(() => {
-    if (firstPrompt.current) window.history.replaceState({}, "");
-  }, []);
+  const chat = <ChatPanel ctx={{ projectId: pid, section: "general" }} variant="float" />;
+
+  if (!data.data)
+    return (
+      <SectionLayout title="…" chat={null}>
+        {data.error ? <ErrorNote error={data.error} /> : <p className="text-sm text-zinc-500">Carico…</p>}
+      </SectionLayout>
+    );
+
+  const { project, stories } = data.data;
+  const suggestions = stories.length
+    ? ["A che punto siamo?", "Proponimi 3 soggetti per una nuova storia", "Crea una nuova storia: "]
+    : ["Proponimi 3 soggetti", "Il fumetto parla di "];
 
   return (
-    <div className="grid h-full min-h-0 gap-5 p-5 lg:grid-cols-[20rem_1fr]">
-      <section className="min-h-0 space-y-4 overflow-y-auto">
-        <div>
-          <h1 className="text-xl font-semibold">{data.data?.project.name ?? "…"}</h1>
-          {data.data?.project.brief && <p className="mt-1 text-sm text-zinc-500">{data.data.project.brief}</p>}
-        </div>
-        <div className="space-y-2">
-          {data.data?.stories.map((s) => (
-            <Link key={s.id} to={`/p/${pid}/s/${s.id}/characters`} className="block rounded-xl bg-white p-3 ring-1 ring-zinc-200 hover:ring-accent dark:bg-zinc-900 dark:ring-zinc-800">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-medium">{s.title}</p>
-                <Badge>{PHASE[s.phase] ?? s.phase}</Badge>
-              </div>
-              <p className="mt-1 text-xs text-zinc-400">
-                {s.pages} tavole · {s.panels} vignette
-              </p>
-            </Link>
+    <SectionLayout title={<ProjectTitle name={project.name} onRename={(n) => rename.mutate(n)} />} chat={chat}>
+      <div className="mb-10 max-w-3xl space-y-3">
+        {project.brief ? (
+          <p className="text-base leading-relaxed">{project.brief}</p>
+        ) : (
+          <button type="button" onClick={() => prefillChat("Il fumetto parla di ")} className="text-left text-base text-zinc-400 hover:text-accent">
+            Raccontami l'idea nella chat qui sotto: penso io a nome, storie e personaggi.
+          </button>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {suggestions.map((s) => (
+            <button key={s} type="button" onClick={() => prefillChat(s)} className="rounded-full bg-zinc-100 px-3 py-1 text-xs text-zinc-600 hover:bg-accent-soft hover:text-accent dark:bg-zinc-800 dark:text-zinc-300">
+              {s.replace(/:? $/, "…")}
+            </button>
           ))}
         </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (title.trim()) create.mutate();
-          }}
-          className="flex gap-2"
-        >
-          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Nuova storia: titolo o idea" />
-          <Button type="submit" disabled={!title.trim() || create.isPending}>
-            Crea
-          </Button>
-        </form>
-        <ErrorNote error={create.error} />
-      </section>
-      <div className="min-h-0">
-        <div className="h-full rounded-2xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-          <ChatPanel ctx={{ projectId: pid, section: "general" }} variant="page" initialPrompt={firstPrompt.current} />
-        </div>
+        <ErrorNote error={rename.error} />
       </div>
-    </div>
+
+      <div className="mb-3 flex items-baseline gap-3">
+        <h2 className="text-lg font-semibold">Storie</h2>
+        <span className="text-xs text-zinc-400">ogni storia ha i suoi personaggi, ambienti e stile</span>
+      </div>
+      <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
+        {stories.map((s) => (
+          <Link key={s.id} to={`/p/${pid}/s/${s.id}/characters`} className="group block">
+            <ComicCover
+              covers={s.covers}
+              title={s.title}
+              badge={PHASE[s.phase] ?? s.phase}
+              className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800"
+            />
+            <p className="mt-2 font-medium">{s.title}</p>
+            <p className="text-xs text-zinc-500">
+              {s.pages} tavole · {s.panels} vignette
+            </p>
+          </Link>
+        ))}
+        <AddCard label={stories.length ? "Nuova storia" : "Crea la prima storia"} onClick={() => prefillChat(stories.length ? "Crea una nuova storia: " : "Crea la prima storia: ")} />
+      </div>
+    </SectionLayout>
+  );
+}
+
+/** Nome del progetto: un clic per rinominarlo, Invio per salvare, Esc per lasciarlo com'è. */
+function ProjectTitle({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(name);
+  const cancelled = useRef(false);
+
+  if (!editing)
+    return (
+      <button type="button" title="Rinomina" onClick={() => ((cancelled.current = false), setValue(name), setEditing(true))} className="text-left hover:text-accent">
+        {name}
+      </button>
+    );
+
+  const done = () => {
+    setEditing(false);
+    if (cancelled.current) return;
+    const v = value.trim();
+    if (v && v !== name) onRename(v);
+  };
+  return (
+    <input
+      autoFocus
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={done}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") done();
+        if (e.key === "Escape") ((cancelled.current = true), setEditing(false));
+      }}
+      className="w-[min(32rem,100%)] border-b-2 border-accent bg-transparent outline-none"
+    />
   );
 }

@@ -7,6 +7,7 @@ import {
   EngineEnum,
   listProjects,
   loadProject,
+  loadStory,
   Preferences,
   projectStories,
   QualityEnum,
@@ -19,7 +20,29 @@ import { body } from "../http.js";
 
 export const projects = new Hono();
 
-projects.get("/", async (c) => c.json(await listProjects()));
+type Cover = { storyId: string; file: string; figure: boolean };
+
+/** Fino a tre personaggi della storia (model sheet scelta o foto caricata), per la copertina. */
+async function storyCovers(storyId: string): Promise<Cover[]> {
+  const s = await loadStory(storyId).catch(() => undefined);
+  if (!s) return [];
+  const rank = { protagonist: 0, main: 1, secondary: 2, extra: 3 };
+  const out: Cover[] = [];
+  for (const c of [...s.characters].sort((a, b) => rank[a.role] - rank[b.role])) {
+    const sheet = c.sheet.candidates.find((v) => v.id === c.sheet.approvedId) ?? c.sheet.candidates.at(-1);
+    const img = sheet ?? c.uploads.at(-1);
+    if (img) out.push({ storyId, file: img.file, figure: Boolean(sheet && sheet.engine !== "upload") });
+    if (out.length === 3) break;
+  }
+  return out;
+}
+
+const withCovers = async (pid: string) => Promise.all((await projectStories(pid)).map(async (s) => ({ ...s, covers: await storyCovers(s.id) })));
+
+projects.get("/", async (c) => {
+  const list = await listProjects();
+  return c.json(await Promise.all(list.map(async (p) => ({ ...p, covers: (await withCovers(p.id)).flatMap((s) => s.covers).slice(0, 3) }))));
+});
 
 projects.post("/", async (c) => {
   const input = await body(c, z.object({ name: z.string().min(1), brief: z.string().optional() }));
@@ -28,7 +51,7 @@ projects.post("/", async (c) => {
 
 projects.get("/:pid", async (c) => {
   const pid = c.req.param("pid");
-  return c.json({ project: await loadProject(pid), stories: await projectStories(pid) });
+  return c.json({ project: await loadProject(pid), stories: await withCovers(pid) });
 });
 
 projects.patch("/:pid", async (c) => {

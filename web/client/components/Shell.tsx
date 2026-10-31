@@ -102,7 +102,7 @@ export function Shell() {
  * Pagina di sezione: contenuto che scorre, chat fluttuante sopra in fondo.
  * Le immagini trascinate o incollate nella sezione finiscono allegate alla chat.
  */
-export function SectionLayout({ title, actions, children, chat }: { title: string; actions?: React.ReactNode; children: React.ReactNode; chat: React.ReactNode }) {
+export function SectionLayout({ title, actions, children, chat }: { title: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; chat: React.ReactNode }) {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");

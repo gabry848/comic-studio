@@ -63,7 +63,7 @@ Lavori dentro Comic Studio Web, un'app locale: l'utente vede in tempo reale sche
 `.trim();
 
 export async function directorPrompt(): Promise<string> {
-  return `${await readRoleBrief("director")}\n\n${WEB_RULES}`;
+  return `${await readRoleBrief("director")}\n\n${WEB_RULES}\n- Se il progetto si chiama ancora «Nuovo progetto», appena capisci l'idea dagli un nome breve e salva l'idea in una o due frasi con project_update.`;
 }
 
 const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
