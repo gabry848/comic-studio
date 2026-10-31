@@ -13,6 +13,11 @@ import {
   EngineEnum,
   exportStory,
   generateDesign,
+  generateOutfitImages,
+  OutfitInput,
+  removeOutfit,
+  setDefaultOutfit,
+  upsertOutfit,
   generatePageSheet,
   generateStyleSamples,
   generateThumbnails,
@@ -107,6 +112,7 @@ stories.post("/:sid/design", async (c) => {
       locationIds: z.array(z.string()).optional(),
       variants: z.number().int().min(1).max(4).optional(),
       autoApprove: z.boolean().optional(),
+      keepIdentity: z.boolean().optional(),
       ...ImageOpts,
     }),
   );
@@ -143,6 +149,34 @@ stories.post("/:sid/cast/:kind/:id/uploads/:uid/use", async (c) => {
   await useUploadAsSheet(c.req.param("sid"), Kind.parse(c.req.param("kind")), c.req.param("id"), c.req.param("uid"));
   changed(c.req.param("sid"));
   return c.json({ ok: true });
+});
+
+// --- guardaroba
+
+stories.post("/:sid/cast/character/:id/outfits", async (c) => {
+  const id = await upsertOutfit(c.req.param("sid"), c.req.param("id"), await body(c, OutfitInput));
+  changed(c.req.param("sid"));
+  return c.json({ id });
+});
+
+stories.delete("/:sid/cast/character/:id/outfits/:oid", async (c) => {
+  await removeOutfit(c.req.param("sid"), c.req.param("id"), c.req.param("oid"));
+  changed(c.req.param("sid"));
+  return c.json({ ok: true });
+});
+
+stories.post("/:sid/cast/character/:id/outfits/generate", async (c) => {
+  const opts = await body(c, z.object({ outfitIds: z.array(z.string()).optional(), ...ImageOpts }));
+  const r = await generateOutfitImages(c.req.param("sid"), c.req.param("id"), opts);
+  changed(c.req.param("sid"));
+  return c.json(r);
+});
+
+stories.post("/:sid/cast/character/:id/outfits/:oid/default", async (c) => {
+  const opts = await body(c, z.object({ redraw: z.boolean().optional(), ...ImageOpts }));
+  const r = await setDefaultOutfit(c.req.param("sid"), c.req.param("id"), c.req.param("oid"), opts);
+  changed(c.req.param("sid"));
+  return c.json(r);
 });
 
 // --- stile grafico e narrativo

@@ -87,6 +87,11 @@ const ACTIVITY: Record<string, string> = {
   library_update: "Aggiorno dal template",
   gate: "Ti chiedo una decisione",
   delegate: "Passo il lavoro a un collaboratore",
+  reference_add: "Salvo le immagini di riferimento",
+  outfit_upsert: "Aggiorno il guardaroba",
+  outfit_remove: "Tolgo un vestito",
+  outfit_generate: "Disegno i vestiti",
+  outfit_make_default: "Cambio il vestito principale",
 };
 
 const ROLE: Record<string, string> = {

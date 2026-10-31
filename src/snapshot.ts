@@ -52,6 +52,9 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
       },
       uploads: c.uploads.length ? c.uploads.map((u) => u.id) : undefined,
       templateRef: c.templateRef,
+      outfits: c.outfits.length
+        ? c.outfits.map((o) => ({ id: o.id, name: o.name, description: o.description, visual: o.visual, image: o.image.status, default: o.id === c.defaultOutfitId || undefined }))
+        : undefined,
     }));
     out.locations = story.locations.map((l) => ({
       id: l.id,

@@ -2,6 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, coverOf, get, libraryImage, storyImage, type Character, type LibraryItem, type StoryView } from "../api";
+
+type Outfit = Character["outfits"][number];
+const busy = (status: string) => status === "queued" || status === "generating";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
@@ -25,7 +28,8 @@ export function Characters() {
     queryKey: ["story", sid],
     queryFn: () => get<StoryView>(`/stories/${sid}`),
     // mentre si disegna, ricontrolla anche senza eventi live (riconnessioni, server riavviato)
-    refetchInterval: (q) => (q.state.data?.story.characters.some(drawing) ? 5000 : false),
+    refetchInterval: (q) =>
+      q.state.data?.story.characters.some((c) => drawing(c) || c.outfits.some((o) => busy(o.image.status))) ? 5000 : false,
   });
   const s = story.data?.story;
   const selected = s?.characters.find((c) => c.id === cid);
@@ -52,9 +56,12 @@ export function Characters() {
       <SectionLayout
         title={selected.name}
         actions={
-          <Link to={`/p/${pid}/s/${sid}/characters`} className="rounded-lg px-2 py-1 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-ink dark:hover:bg-zinc-800">
-            ← Tutti i personaggi
-          </Link>
+          <>
+            <Link to={`/p/${pid}/s/${sid}/characters`} className="rounded-lg px-2 py-1 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-ink dark:hover:bg-zinc-800">
+              ← Tutti i personaggi
+            </Link>
+            <DeleteCharacter storyId={sid} c={selected} backTo={`/p/${pid}/s/${sid}/characters`} onDone={refresh} />
+          </>
         }
         chat={chat}
       >
@@ -158,7 +165,6 @@ function CharacterCard({ storyId, c, to }: { storyId: string; c: Character; to: 
 }
 
 function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Character; onChanged: () => void }) {
-  const nav = useNavigate();
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged });
   const fileRef = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState(false);
@@ -249,19 +255,6 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
                   Aggiorna dal template
                 </MenuItem>
               )}
-              <MenuItem
-                danger
-                onClick={() =>
-                  (setMenu(false),
-                  confirm(`Togliere ${c.name} dalla storia? Le immagini restano su disco.`) &&
-                    run.mutate(async () => {
-                      await api("DELETE", `/stories/${storyId}/cast/character/${c.id}`);
-                      nav("..", { relative: "path" });
-                    }))
-                }
-              >
-                Togli dalla storia
-              </MenuItem>
             </div>
           )}
         </div>
@@ -285,6 +278,34 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
         ) : (
           <p className="text-sm text-zinc-400">{drawing(c) ? "Le viste arrivano appena finisce il disegno." : "Le viste compaiono con la prima immagine disegnata: chiedila alla chat."}</p>
         )}
+      </section>
+
+      <section>
+        <div className="mb-3 flex items-baseline gap-3">
+          <h2 className="text-lg font-semibold">Guardaroba</h2>
+          <span className="text-xs text-zinc-400">stesso viso e stesso fisico, vestiti diversi</span>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {c.outfits.map((o) => (
+            <OutfitCard
+              key={o.id}
+              storyId={storyId}
+              c={c}
+              o={o}
+              busy={run.isPending}
+              onZoom={(file) => setZoom({ src: storyImage(storyId, file, 2048), label: `${c.name} · ${o.name}` })}
+              onAction={(fn) => run.mutate(fn)}
+            />
+          ))}
+          <button
+            type="button"
+            onClick={() => prefillChat(`Aggiungi un vestito a ${c.name}: `)}
+            className="flex min-h-40 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-zinc-300 text-sm text-zinc-500 transition hover:border-accent hover:text-accent dark:border-zinc-700"
+          >
+            <span className="text-2xl leading-none">+</span>
+            Aggiungi un vestito
+          </button>
+        </div>
       </section>
 
       {versions.length > 1 && (
@@ -313,6 +334,70 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
   );
 }
 
+function OutfitCard({
+  storyId,
+  c,
+  o,
+  busy: disabled,
+  onZoom,
+  onAction,
+}: {
+  storyId: string;
+  c: Character;
+  o: Outfit;
+  busy: boolean;
+  onZoom: (file: string) => void;
+  onAction: (fn: () => Promise<unknown>) => void;
+}) {
+  const img = coverOf(o.image);
+  const generating = busy(o.image.status);
+  const base = `/stories/${storyId}/cast/character/${c.id}/outfits`;
+  const isDefault = c.defaultOutfitId === o.id;
+  return (
+    <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+      <button type="button" disabled={!img} onClick={() => img && onZoom(img.file)} className="relative block aspect-[3/2] w-full bg-zinc-50 dark:bg-zinc-950">
+        {img ? (
+          <StoryImage storyId={storyId} file={img.file} max={900} alt={o.name} className={cx("size-full", generating && "opacity-40")} />
+        ) : (
+          !generating && <span className="text-xs text-zinc-400">ancora da disegnare</span>
+        )}
+        {generating && <DrawingEffect hasImage={Boolean(img)} />}
+      </button>
+      <div className="space-y-2 p-3">
+        <div className="flex items-center gap-2">
+          <p className="mr-auto font-medium">{o.name}</p>
+          {isDefault && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent dark:bg-orange-950">principale</span>}
+        </div>
+        {o.description && <p className="text-xs leading-relaxed text-zinc-500">{o.description}</p>}
+        {o.image.status === "failed" && <p className="text-xs text-red-600">Non riuscito: {o.image.error}</p>}
+        <div className="flex flex-wrap gap-1">
+          {!generating && (
+            <SmallButton disabled={disabled} onClick={() => onAction(() => api("POST", `${base}/generate`, { outfitIds: [o.id] }))}>
+              {img ? "Ridisegna" : "Disegna"}
+            </SmallButton>
+          )}
+          {!isDefault && (
+            <SmallButton disabled={disabled || busy(c.sheet.status)} onClick={() => onAction(() => api("POST", `${base}/${o.id}/default`, {}))}>
+              Rendi principale
+            </SmallButton>
+          )}
+          <SmallButton disabled={disabled} onClick={() => confirm(`Togliere «${o.name}» dal guardaroba?`) && onAction(() => api("DELETE", `${base}/${o.id}`))}>
+            Togli
+          </SmallButton>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SmallButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" disabled={disabled} onClick={onClick} className="rounded-md px-2 py-1 text-xs text-zinc-600 ring-1 ring-zinc-200 hover:bg-zinc-50 disabled:opacity-50 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-800">
+      {children}
+    </button>
+  );
+}
+
 function Lightbox({ src, label, onClose }: { src: string; label: string; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -324,6 +409,34 @@ function Lightbox({ src, label, onClose }: { src: string; label: string; onClose
       <img src={src} alt={label} className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl" />
       <p className="text-sm text-white/80">{label} · Esc per chiudere</p>
     </div>
+  );
+}
+
+/** Elimina il personaggio dalla storia, dopo conferma (le immagini restano su disco). */
+function DeleteCharacter({ storyId, c, backTo, onDone }: { storyId: string; c: Character; backTo: string; onDone: () => void }) {
+  const nav = useNavigate();
+  const remove = useMutation({
+    mutationFn: () => api<{ usedInPanels: number }>("DELETE", `/stories/${storyId}/cast/character/${c.id}`),
+    onSuccess: () => {
+      onDone();
+      nav(backTo);
+    },
+  });
+  return (
+    <button
+      type="button"
+      disabled={remove.isPending}
+      title={remove.error ? (remove.error as Error).message : undefined}
+      onClick={() => {
+        if (confirm(`Eliminare ${c.name} dalla storia? Le sue immagini restano salvate su disco, ma il personaggio sparisce dal cast.`)) remove.mutate();
+      }}
+      className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm text-red-600 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:ring-red-900 dark:hover:bg-red-950"
+    >
+      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+      </svg>
+      {remove.isPending ? "Elimino…" : "Elimina"}
+    </button>
   );
 }
 

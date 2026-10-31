@@ -1,7 +1,7 @@
 import { getConfig, type EngineId, type Quality } from "../config.js";
 import { saveImageVersion } from "../images.js";
 import { enqueue } from "../jobs.js";
-import type { CharacterInput, ImageVersion, LocationInput, Story } from "../schemas.js";
+import type { CharacterInput, ImageVersion, LocationInput, OutfitInput, Story } from "../schemas.js";
 import { addLog, loadStory, slugify, updateStory } from "../store.js";
 
 /** Cast e luoghi: creazione, model sheet in coda, approvazione. */
@@ -41,6 +41,7 @@ export async function upsertCast(
           voice: c.voice ?? "",
           sheet: { status: "none", candidates: [] },
           uploads: [],
+          outfits: [],
         });
         ids.characters[c.name] = id;
       }
@@ -74,6 +75,8 @@ export interface DesignOptions {
   model?: string;
   /** approva subito la prima immagine generata (modifiche fatte dalla chat) */
   autoApprove?: boolean;
+  /** parte dalla model sheet attuale: stessa persona, cambia solo ciò che dicono le note (es. il vestito) */
+  keepIdentity?: boolean;
 }
 
 /**
@@ -99,7 +102,7 @@ export async function generateDesign(storyId: string, opts: DesignOptions = {}) 
     if (missingVisual) throw new Error(`Il personaggio ${missingVisual.name} non ha una descrizione visiva`);
     for (const c of chars) {
       c.sheet.status = "queued";
-      c.sheet.queuedWith = { engine, quality, model: opts.model, n: variants, autoApprove: opts.autoApprove };
+      c.sheet.queuedWith = { engine, quality, model: opts.model, n: variants, autoApprove: opts.autoApprove, keepIdentity: opts.keepIdentity };
       jobs.push({ kind: "character", targetId: c.id, n: variants });
       queued.push(`personaggio ${c.name}`);
     }
@@ -114,7 +117,8 @@ export async function generateDesign(storyId: string, opts: DesignOptions = {}) 
       addLog(s, "character-designer", `In coda: ${queued.join(", ")}`);
     }
   });
-  for (const j of jobs) enqueue({ storyId, ...j, engine, quality, model: opts.model, autoApprove: opts.autoApprove });
+  for (const j of jobs)
+    enqueue({ storyId, ...j, engine, quality, model: opts.model, autoApprove: opts.autoApprove, keepIdentity: j.kind === "character" ? opts.keepIdentity : undefined });
   return { queued, engine, quality };
 }
 
@@ -218,4 +222,85 @@ export async function approveStyleSample(storyId: string, imageId: string): Prom
     s.styleSamples.approvedId = imageId;
     s.styleSamples.status = "approved";
   });
+}
+
+// --- guardaroba
+
+function character(s: Story, id: string) {
+  const c = s.characters.find((x) => x.id === id);
+  if (!c) throw new Error(`Personaggio ${id} non trovato`);
+  return c;
+}
+
+/** Crea o modifica un vestito del guardaroba (riconosciuto per id o nome). Restituisce l'id. */
+export async function upsertOutfit(storyId: string, characterId: string, input: OutfitInput): Promise<string> {
+  const { result } = await updateStory(storyId, (s) => {
+    const c = character(s, characterId);
+    const existing = c.outfits.find((o) => (input.id ? o.id === input.id : o.name.toLowerCase() === input.name.toLowerCase()));
+    if (existing) {
+      if (input.id) existing.name = input.name;
+      if (input.description !== undefined) existing.description = input.description;
+      if (input.visual !== undefined) existing.visual = input.visual;
+      if (c.defaultOutfitId === existing.id && input.visual) c.outfit = input.visual;
+      addLog(s, "director", `Vestito «${existing.name}» di ${c.name} aggiornato`);
+      return existing.id;
+    }
+    let id = slugify(input.name);
+    while (c.outfits.some((o) => o.id === id)) id += "-2";
+    c.outfits.push({ id, name: input.name, description: input.description ?? "", visual: input.visual ?? "", image: { status: "none", candidates: [] } });
+    addLog(s, "director", `Nuovo vestito per ${c.name}: «${input.name}»`);
+    return id;
+  });
+  return result;
+}
+
+/** Toglie un vestito dal guardaroba (le immagini restano su disco). */
+export async function removeOutfit(storyId: string, characterId: string, outfitId: string): Promise<void> {
+  await updateStory(storyId, (s) => {
+    const c = character(s, characterId);
+    c.outfits = c.outfits.filter((o) => o.id !== outfitId);
+    if (c.defaultOutfitId === outfitId) c.defaultOutfitId = undefined;
+    for (const p of s.panels) for (const pc of p.characters) if (pc.characterId === characterId && pc.outfitId === outfitId) pc.outfitId = undefined;
+  });
+}
+
+/** Disegna i vestiti (senza id: quelli che non hanno ancora un'immagine) mantenendo viso e fisico. */
+export async function generateOutfitImages(storyId: string, characterId: string, opts: { outfitIds?: string[]; engine?: EngineId; quality?: Quality } = {}) {
+  const cfg = getConfig();
+  const engine = opts.engine ?? cfg.engine;
+  const quality = opts.quality ?? cfg.defaultQuality;
+  const targets: { id: string; name: string }[] = [];
+  await updateStory(storyId, (s) => {
+    if (!s.style) throw new Error("Prima definisci lo stile grafico");
+    const c = character(s, characterId);
+    const list = opts.outfitIds ? c.outfits.filter((o) => opts.outfitIds!.includes(o.id)) : c.outfits.filter((o) => !o.image.candidates.length);
+    for (const o of list) {
+      o.image.status = "queued";
+      o.image.queuedWith = { engine, quality, n: 1 };
+      targets.push({ id: o.id, name: o.name });
+    }
+    if (targets.length) addLog(s, "character-designer", `Vestiti di ${c.name} in coda: ${targets.map((t) => t.name).join(", ")}`);
+  });
+  for (const t of targets) enqueue({ storyId, kind: "outfit", targetId: `${characterId}/${t.id}`, engine, quality, n: 1 });
+  return { queued: targets.map((t) => t.name), engine, quality };
+}
+
+/**
+ * Rende un vestito del guardaroba quello principale e, se redraw, ridisegna la
+ * model sheet partendo da quella attuale: stessa persona, vestito nuovo.
+ */
+export async function setDefaultOutfit(storyId: string, characterId: string, outfitId: string, opts: { redraw?: boolean; engine?: EngineId; quality?: Quality } = {}) {
+  let name = "";
+  await updateStory(storyId, (s) => {
+    const c = character(s, characterId);
+    const o = c.outfits.find((x) => x.id === outfitId);
+    if (!o) throw new Error(`Vestito ${outfitId} non trovato`);
+    c.outfit = o.visual || o.description || o.name;
+    c.defaultOutfitId = o.id;
+    name = o.name;
+    addLog(s, "user", `Vestito principale di ${c.name}: «${o.name}»`);
+  });
+  const redraw = opts.redraw ?? true;
+  if (redraw) await generateDesign(storyId, { characterIds: [characterId], variants: 1, autoApprove: true, keepIdentity: true, engine: opts.engine, quality: opts.quality });
+  return { name, redrawing: redraw };
 }

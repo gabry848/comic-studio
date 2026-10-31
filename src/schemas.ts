@@ -72,6 +72,7 @@ export const QueuedWith = z.object({
   lettering: z.enum(["none", "model", "code"]).optional(),
   n: z.number().int().optional(),
   autoApprove: z.boolean().optional().describe("Approva subito la prima immagine generata"),
+  keepIdentity: z.boolean().optional().describe("Usa la model sheet attuale come riferimento: stessa persona, cambia solo ciò che dicono le note"),
 });
 export type QueuedWith = z.infer<typeof QueuedWith>;
 
@@ -90,6 +91,16 @@ export const CharacterRole = z.enum(["protagonist", "main", "secondary", "extra"
 export const TemplateRef = z.object({ id: z.string(), version: z.number().int() });
 export type TemplateRef = z.infer<typeof TemplateRef>;
 
+/** Un vestito del guardaroba di un personaggio, con la sua immagine (stessa persona, abiti diversi). */
+export const Outfit = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().default("").describe("Per l'autore, in italiano"),
+  visual: z.string().default("").describe("Prompt del vestito per il modello d'immagine"),
+  image: VisualAsset.default({ status: "none", candidates: [] }),
+});
+export type Outfit = z.infer<typeof Outfit>;
+
 export const Character = z.object({
   id: z.string(),
   name: z.string(),
@@ -104,6 +115,8 @@ export const Character = z.object({
   sheet: VisualAsset.default({ status: "none", candidates: [] }),
   uploads: z.array(ImageVersion).default([]).describe("Immagini fornite dall'autore: riferimenti per la model sheet"),
   templateRef: TemplateRef.optional(),
+  outfits: z.array(Outfit).default([]).describe("Guardaroba: vestiti alternativi con la loro immagine"),
+  defaultOutfitId: z.string().optional().describe("Vestito del guardaroba usato come vestito principale (outfit)"),
 });
 export type Character = z.infer<typeof Character>;
 
@@ -201,6 +214,7 @@ export const PanelCharacter = z.object({
   position: z
     .enum(["left", "center", "right", "foreground", "background"])
     .default("center"),
+  outfitId: z.string().optional().describe("Vestito del guardaroba del personaggio in questa vignetta (se diverso da quello principale)"),
 });
 
 export const PanelStatus = z.enum([
@@ -353,6 +367,14 @@ export const CharacterInput = z.object({
   voice: z.string().optional(),
 });
 export type CharacterInput = z.infer<typeof CharacterInput>;
+
+export const OutfitInput = z.object({
+  id: z.string().optional().describe("Ometti per un vestito nuovo; passa l'id per modificarlo"),
+  name: z.string().describe("Nome breve, es. 'Divisa da guardiano'"),
+  description: z.string().optional().describe("Per l'autore, in italiano naturale"),
+  visual: z.string().optional().describe("Prompt del vestito per il modello d'immagine, preciso (meglio in inglese)"),
+});
+export type OutfitInput = z.infer<typeof OutfitInput>;
 
 export const LocationInput = z.object({
   id: z.string().optional(),

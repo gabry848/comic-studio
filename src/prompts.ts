@@ -1,5 +1,5 @@
 import { panelsOfPage, slotOf } from "./layout.js";
-import type { Character, ImageVersion, Location, Panel, Rect, Story } from "./schemas.js";
+import type { Character, ImageVersion, Location, Outfit, Panel, Rect, Story } from "./schemas.js";
 
 /**
  * Costruzione dei "pacchetti" di generazione: prompt dettagliato in inglese
@@ -46,8 +46,9 @@ function styleBlock(story: Story): string {
     .join(" ");
 }
 
-function charLine(c: Character): string {
-  return `${c.name}: ${c.visual}${c.outfit ? ` Outfit: ${c.outfit}.` : ""}`;
+function charLine(c: Character, outfit?: Outfit): string {
+  const clothes = outfit ? outfit.visual || outfit.description || outfit.name : c.outfit;
+  return `${c.name}: ${c.visual}${clothes ? ` Outfit: ${clothes}.` : ""}`;
 }
 
 function aspectWord(w: number, h: number): string {
@@ -81,13 +82,17 @@ export function panelPackage(
   for (const pc of panel.characters) {
     const c = story.characters.find((x) => x.id === pc.characterId);
     if (!c) continue;
-    const img = usableImage(c.sheet);
+    const outfit = pc.outfitId ? c.outfits.find((o) => o.id === pc.outfitId) : undefined;
+    const outfitImg = outfit ? usableImage(outfit.image) : undefined;
+    const img = outfitImg ?? usableImage(c.sheet);
     let refTag = "";
     if (opts.withRefs && c.role !== "extra" && img && refs.length < maxRefs) {
-      refs.push({ label: `model sheet of ${c.name}`, file: img.file });
+      refs.push({ label: outfitImg ? `${c.name} in "${outfit!.name}"` : `model sheet of ${c.name}`, file: img.file });
       refTag = ` (see reference image ${refs.length})`;
       refNotes.push(
-        `- Reference image ${refs.length} is the character model sheet of ${c.name}: copy face, hairstyle, body type, skin tone and outfit exactly. Use only the character, not the sheet layout or background.`,
+        outfitImg
+          ? `- Reference image ${refs.length} shows ${c.name} wearing "${outfit!.name}": copy face, hairstyle, body type, skin tone and this outfit exactly. Use only the character, not the sheet layout or background.`
+          : `- Reference image ${refs.length} is the character model sheet of ${c.name}: copy face, hairstyle, body type, skin tone and outfit exactly. Use only the character, not the sheet layout or background.`,
       );
     }
     const bits = [
@@ -97,7 +102,7 @@ export function panelPackage(
     ]
       .filter(Boolean)
       .join("; ");
-    castLines.push(`- ${charLine(c)}${refTag}. In this panel → ${bits || "as described in the scene"}.`);
+    castLines.push(`- ${charLine(c, outfit)}${refTag}. In this panel → ${bits || "as described in the scene"}.`);
   }
 
   if (opts.withRefs && location && refs.length < maxRefs) {
@@ -221,12 +226,37 @@ function uploadRefs(uploads: ImageVersion[], label: string): RefSpec[] {
 const refWords = (n: number) => (n === 1 ? "reference image 1" : `reference images 1-${n}`);
 
 /**
+ * Riferimenti d'identità di un personaggio: la model sheet attuale (se c'è) e le
+ * immagini dell'autore. Servono a ridisegnarlo con abiti diversi senza cambiarlo.
+ */
+function identityRefs(c: Character): RefSpec[] {
+  const sheet = usableImage(c.sheet);
+  const uploads = uploadRefs(c.uploads, `author reference of ${c.name}`);
+  return sheet ? [{ label: `model sheet of ${c.name}`, file: sheet.file }, ...uploads.slice(-(MAX_UPLOAD_REFS - 1))] : uploads;
+}
+
+function identityLine(c: Character, refs: RefSpec[]): string {
+  const hasSheet = refs[0]?.label.startsWith("model sheet");
+  const who = hasSheet
+    ? `reference image 1 is the current model sheet of ${c.name}${refs.length > 1 ? `; ${refs.length === 2 ? "reference image 2 is" : `reference images 2-${refs.length} are`} the author's photos of the same person` : ""}`
+    : `${refWords(refs.length)} show ${c.name} as provided by the author`;
+  return `IDENTITY: ${who}. Keep exactly the same person: face, hair, skin tone, body type and proportions.`;
+}
+
+/**
  * Model sheet: con le immagini dell'autore l'identità viene da quelle e il testo
  * resta secondario, altrimenti il modello segue la descrizione e ignora le foto.
+ * keepIdentity: si parte dalla sheet attuale e cambia solo ciò che dicono le note (es. il vestito).
  */
-export function characterSheetPackage(story: Story, c: Character): GenPackage {
-  const refs = uploadRefs(c.uploads, `author reference of ${c.name}`);
+export function characterSheetPackage(story: Story, c: Character, opts: { keepIdentity?: boolean } = {}): GenPackage {
   const base = characterSheetPrompt(story, c);
+  if (opts.keepIdentity && usableImage(c.sheet)) {
+    const refs = identityRefs(c);
+    const [first, ...rest] = base.split("\n");
+    const identity = `${identityLine(c, refs)} Change ONLY what the written notes describe differently from reference image 1 (for example the outfit).`;
+    return { prompt: [first, identity, ...rest].join("\n"), refs };
+  }
+  const refs = uploadRefs(c.uploads, `author reference of ${c.name}`);
   if (!refs.length) return { prompt: base, refs };
   const [first, ...rest] = base.split("\n");
   const identity = [
@@ -235,6 +265,22 @@ export function characterSheetPackage(story: Story, c: Character): GenPackage {
     "Translate them into the STYLE below without changing who they are. The references always win over the written notes: use the notes only for what the references do not show (outfit, accessories, attitude).",
   ].join("\n");
   return { prompt: [first, identity, ...rest.map((l) => l.replace(/^APPEARANCE:/, "WRITTEN NOTES (secondary to the references):"))].join("\n"), refs };
+}
+
+/** Scheda di un vestito del guardaroba: la stessa persona, solo con abiti diversi. */
+export function outfitPackage(story: Story, c: Character, o: Outfit): GenPackage {
+  const refs = identityRefs(c);
+  return {
+    prompt: [
+      `Outfit sheet for a comic book character: ${c.name} wearing "${o.name}".`,
+      refs.length ? `${identityLine(c, refs)} Only the clothes change.` : `APPEARANCE: ${c.visual}`,
+      `OUTFIT: ${o.visual || o.description || o.name}`,
+      "LAYOUT: on a plain light-grey background show the same character three times, full body: front view, three-quarter view, back view. Even, neutral studio lighting. Show the outfit clearly: fabrics, colours, shoes and accessories.",
+      styleBlock(story),
+      `RULES: ${NO_TEXT_RULE}`,
+    ].join("\n"),
+    refs,
+  };
 }
 
 export function locationPackage(story: Story, l: Location): GenPackage {

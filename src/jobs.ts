@@ -3,8 +3,8 @@ import { getConfig, type EngineId, type Quality } from "./config.js";
 import { EngineError, getEngine, type ImageEngine } from "./engines/index.js";
 import { loadRef, saveImageVersion } from "./images.js";
 import { generationSize, pageAspect, slotOf } from "./layout.js";
-import { characterSheetPackage, locationPackage, pageSheetPackage, panelPackage, styleSamplePrompt, type GenPackage } from "./prompts.js";
-import type { ImageVersion, QueuedWith, Story } from "./schemas.js";
+import { characterSheetPackage, locationPackage, outfitPackage, pageSheetPackage, panelPackage, styleSamplePrompt, type GenPackage } from "./prompts.js";
+import type { ImageVersion, QueuedWith, Story, VisualAsset } from "./schemas.js";
 import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
 
 /**
@@ -14,7 +14,7 @@ import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
  * il server riprende i lavori rimasti in sospeso.
  */
 
-export type JobKind = "panel" | "thumb" | "character" | "location" | "page" | "style";
+export type JobKind = "panel" | "thumb" | "character" | "location" | "page" | "style" | "outfit";
 
 export interface Job {
   id: string;
@@ -29,6 +29,8 @@ export interface Job {
   lettering?: "none" | "model" | "code";
   /** personaggi e luoghi: approva subito la prima immagine generata */
   autoApprove?: boolean;
+  /** personaggi: parte dalla model sheet attuale e cambia solo ciò che dicono le note */
+  keepIdentity?: boolean;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
   error?: string;
   attempts: number;
@@ -125,20 +127,32 @@ export async function cancelStoryJobs(storyId: string): Promise<number> {
   return n;
 }
 
+/** L'immagine (VisualAsset) che un job aggiorna; per vignette e tavole non c'è. targetId di outfit = "<personaggio>/<vestito>". */
+function assetOf(s: Story, kind: JobKind, targetId: string): VisualAsset | undefined {
+  switch (kind) {
+    case "character":
+      return s.characters.find((c) => c.id === targetId)?.sheet;
+    case "location":
+      return s.locations.find((l) => l.id === targetId)?.image;
+    case "style":
+      return s.styleSamples;
+    case "outfit": {
+      const [cid, oid] = targetId.split("/");
+      return s.characters.find((c) => c.id === cid)?.outfits.find((o) => o.id === oid)?.image;
+    }
+    default:
+      return undefined;
+  }
+}
+
 function resetTargetStatus(s: Story, j: Job) {
   if (j.kind === "panel") {
     const p = s.panels.find((p) => p.id === j.targetId);
     if (p && (p.status === "queued" || p.status === "generating")) p.status = p.versions.length ? "review" : "draft";
-  } else if (j.kind === "character") {
-    const c = s.characters.find((c) => c.id === j.targetId);
-    if (c && (c.sheet.status === "queued" || c.sheet.status === "generating")) c.sheet.status = c.sheet.candidates.length ? "ready" : "none";
-  } else if (j.kind === "location") {
-    const l = s.locations.find((l) => l.id === j.targetId);
-    if (l && (l.image.status === "queued" || l.image.status === "generating")) l.image.status = l.image.candidates.length ? "ready" : "none";
-  } else if (j.kind === "style") {
-    const a = s.styleSamples;
-    if (a.status === "queued" || a.status === "generating") a.status = a.candidates.length ? "ready" : "none";
+    return;
   }
+  const a = assetOf(s, j.kind, j.targetId);
+  if (a && (a.status === "queued" || a.status === "generating")) a.status = a.candidates.length ? "ready" : "none";
 }
 
 function pump() {
@@ -203,21 +217,12 @@ async function markFailed(job: Job, message: string) {
         p.status = "failed";
         p.error = message;
       }
-    } else if (job.kind === "character") {
-      const c = s.characters.find((c) => c.id === job.targetId);
-      if (c) {
-        c.sheet.status = "failed";
-        c.sheet.error = message;
+    } else {
+      const a = assetOf(s, job.kind, job.targetId);
+      if (a) {
+        a.status = "failed";
+        a.error = message;
       }
-    } else if (job.kind === "location") {
-      const l = s.locations.find((l) => l.id === job.targetId);
-      if (l) {
-        l.image.status = "failed";
-        l.image.error = message;
-      }
-    } else if (job.kind === "style") {
-      s.styleSamples.status = "failed";
-      s.styleSamples.error = message;
     }
     addLog(s, "studio", `Errore ${job.kind} ${job.targetId}: ${message}`);
   });
@@ -228,14 +233,9 @@ async function setStatus(job: Job, status: "generating") {
     if (job.kind === "panel") {
       const p = s.panels.find((p) => p.id === job.targetId);
       if (p) p.status = status;
-    } else if (job.kind === "character") {
-      const c = s.characters.find((c) => c.id === job.targetId);
-      if (c) c.sheet.status = status;
-    } else if (job.kind === "location") {
-      const l = s.locations.find((l) => l.id === job.targetId);
-      if (l) l.image.status = status;
-    } else if (job.kind === "style") {
-      s.styleSamples.status = status;
+    } else {
+      const a = assetOf(s, job.kind, job.targetId);
+      if (a) a.status = status;
     }
   });
 }
@@ -306,7 +306,7 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
     case "character": {
       const c = story.characters.find((c) => c.id === job.targetId);
       if (!c) throw new Error(`Personaggio ${job.targetId} non trovato`);
-      const pkg = characterSheetPackage(story, c);
+      const pkg = characterSheetPackage(story, c, { keepIdentity: job.keepIdentity });
       const res = await generate(job, engine, story, pkg, { width: 1536, height: 1024 }, job.n ?? 2, "character");
       const versions: ImageVersion[] = [];
       for (const img of res.images) {
@@ -366,6 +366,27 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       });
       return res.costUsd;
     }
+    case "outfit": {
+      const [cid, oid] = job.targetId.split("/");
+      const c = story.characters.find((x) => x.id === cid);
+      if (!c) throw new Error(`Personaggio ${cid} non trovato`);
+      const outfit = c.outfits.find((o) => o.id === oid);
+      if (!outfit) throw new Error(`Vestito ${oid} non trovato`);
+      const pkg = outfitPackage(story, c, outfit);
+      const res = await generate(job, engine, story, pkg, { width: 1536, height: 1024 }, 1, "character");
+      const dir = `characters/${c.id}/outfits/${outfit.id}`;
+      const version = await saveImageVersion(story.id, dir, res.images[0]!, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd));
+      await updateStory(story.id, (s) => {
+        const a = assetOf(s, job.kind, job.targetId);
+        if (!a) return;
+        a.candidates.push(version);
+        a.approvedId = version.id;
+        a.status = "approved";
+        a.error = undefined;
+        addLog(s, "studio", `Vestito «${outfit.name}» di ${c.name} disegnato ($${res.costUsd.toFixed(3)})`);
+      });
+      return res.costUsd;
+    }
     case "style": {
       // targetId = soggetto della prova (testo libero), "" per quello automatico
       const prompt = styleSamplePrompt(story, job.targetId);
@@ -399,7 +420,9 @@ export async function resumePending(): Promise<number> {
     lettering: w?.lettering,
     n: w?.n ?? fallbackN,
     autoApprove: w?.autoApprove,
+    keepIdentity: w?.keepIdentity,
   });
+  const pending = (a: VisualAsset) => a.status === "queued" || a.status === "generating";
   for (const s of await listStories()) {
     const story = await loadStory(s.id).catch(() => undefined);
     if (!story) continue;
@@ -410,8 +433,12 @@ export async function resumePending(): Promise<number> {
       }
     }
     for (const c of story.characters) {
-      if (c.sheet.status === "queued" || c.sheet.status === "generating") {
+      if (pending(c.sheet)) {
         enqueue({ storyId: story.id, kind: "character", targetId: c.id, ...params(c.sheet.queuedWith, 1) });
+        n++;
+      }
+      for (const o of c.outfits.filter((o) => pending(o.image))) {
+        enqueue({ storyId: story.id, kind: "outfit", targetId: `${c.id}/${o.id}`, ...params(o.image.queuedWith, 1) });
         n++;
       }
     }

@@ -18,6 +18,11 @@ import {
   estimateImageCostUsd,
   exportStory,
   generateDesign,
+  generateOutfitImages,
+  OutfitInput,
+  removeOutfit,
+  setDefaultOutfit,
+  upsertOutfit,
   generatePageSheet,
   generateStyleSamples,
   generateThumbnails,
@@ -240,6 +245,10 @@ export const TOOL_DEFS: ToolDef[] = [
       locationIds: z.array(z.string()).optional(),
       variants: z.number().int().min(1).max(4).default(2),
       autoApprove: z.boolean().default(false).describe("Approva subito la prima immagine generata: usalo con variants=1 per le modifiche chieste in chat"),
+      keepIdentity: z
+        .boolean()
+        .default(false)
+        .describe("Parte dalla model sheet attuale: stessa persona (viso, fisico), cambia solo ciò che dicono le note. Usalo per cambiare vestito, non per cambiare l'aspetto"),
       engine: EngineEnum.optional(),
       quality: QualityEnum.optional(),
     }),
@@ -289,6 +298,50 @@ export const TOOL_DEFS: ToolDef[] = [
         saved.push((await addUpload(a.storyId, a.kind, a.id, await fs.readFile(file), name)).id);
       }
       return `Salvate ${saved.length} immagini di riferimento (${saved.join(", ")}).`;
+    },
+  }),
+  def({
+    name: "outfit_upsert",
+    label: "Guardaroba",
+    description: "Aggiunge o modifica un vestito nel guardaroba di un personaggio (riconosciuto per id o nome): description per l'autore, visual = prompt del vestito.",
+    schema: OutfitInput.extend({ storyId, characterId: z.string() }),
+    run: async ({ storyId: sid, characterId, ...o }) => `Vestito salvato: ${await upsertOutfit(sid, characterId, o)}`,
+  }),
+  def({
+    name: "outfit_remove",
+    label: "Togli un vestito",
+    description: "Toglie un vestito dal guardaroba. Solo se l'utente lo chiede.",
+    schema: z.object({ storyId, characterId: z.string(), outfitId: z.string() }),
+    run: async (a) => {
+      await removeOutfit(a.storyId, a.characterId, a.outfitId);
+      return "Vestito tolto.";
+    },
+  }),
+  def({
+    name: "outfit_generate",
+    label: "Disegna i vestiti",
+    description: "Disegna il personaggio con i vestiti del guardaroba (fronte, tre quarti, retro), stessa faccia e fisico. Senza outfitIds disegna quelli che non hanno ancora un'immagine.",
+    schema: z.object({ storyId, characterId: z.string(), outfitIds: z.array(z.string()).optional(), engine: EngineEnum.optional(), quality: QualityEnum.optional() }),
+    estimate: async (a) => {
+      if (!paid(a.engine)) return 0;
+      const c = (await loadStory(a.storyId)).characters.find((x) => x.id === a.characterId);
+      const n = a.outfitIds?.length ?? c?.outfits.filter((o) => !o.image.candidates.length).length ?? 0;
+      return n * imageCost(1536, 1024, a.quality ?? getConfig().defaultQuality, 1, 4);
+    },
+    run: async ({ storyId: sid, characterId, ...opts }) => {
+      const r = await generateOutfitImages(sid, characterId, opts);
+      return r.queued.length ? `In coda: ${r.queued.join(", ")}.` : "Niente da disegnare: tutti i vestiti hanno già un'immagine (passa outfitIds per ridisegnarli).";
+    },
+  }),
+  def({
+    name: "outfit_make_default",
+    label: "Vestito principale",
+    description: "Rende un vestito del guardaroba quello principale del personaggio e ridisegna la model sheet tenendo identici viso e fisico.",
+    schema: z.object({ storyId, characterId: z.string(), outfitId: z.string(), redraw: z.boolean().default(true) }),
+    estimate: async (a) => (a.redraw && paid() ? imageCost(1536, 1024, getConfig().defaultQuality, 1, 4) : 0),
+    run: async (a) => {
+      const r = await setDefaultOutfit(a.storyId, a.characterId, a.outfitId, { redraw: a.redraw });
+      return `«${r.name}» è ora il vestito principale.${r.redrawing ? " Ridisegno la model sheet con lo stesso viso e fisico." : ""}`;
     },
   }),
   def({

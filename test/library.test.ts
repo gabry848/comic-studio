@@ -138,3 +138,48 @@ test("importatore: copia le storie MCP senza toccare l'originale", async () => {
     rmSync(mcpDir, { recursive: true, force: true });
   }
 });
+
+test("guardaroba: vestiti con la stessa identità e vestito principale", async () => {
+  const s = await core.createStory({ request: "guardaroba" });
+  await core.patchStory(s.id, { style });
+  await core.upsertCast(s.id, { characters: [{ name: "Ada", visual: "tall woman, short black hair", outfit: "red coat" }] });
+  await core.generateDesign(s.id, { variants: 1, autoApprove: true });
+  await core.waitForIdle(s.id, 10_000);
+  const sheet = (await core.loadStory(s.id)).characters[0]!.sheet.approvedId!;
+
+  const oid = await core.upsertOutfit(s.id, "ada", { name: "Divisa", description: "La divisa da guardiana", visual: "navy uniform with brass buttons" });
+  assert.equal(oid, "divisa");
+  assert.equal(await core.upsertOutfit(s.id, "ada", { name: "divisa", visual: "navy uniform, cap" }), "divisa", "stesso nome = stesso vestito");
+  const r = await core.generateOutfitImages(s.id, "ada");
+  assert.deepEqual(r.queued, ["Divisa"]);
+  await core.waitForIdle(s.id, 10_000);
+  let ada = (await core.loadStory(s.id)).characters[0]!;
+  const outfitImg = ada.outfits[0]!.image;
+  assert.equal(outfitImg.status, "approved");
+  const v = outfitImg.candidates[0]!;
+  assert.ok(v.refs[0]!.endsWith(`${sheet}.png`), "il vestito parte dalla model sheet approvata");
+  assert.match(v.prompt, /IDENTITY: reference image 1 is the current model sheet of Ada/);
+  assert.match(v.prompt, /OUTFIT: navy uniform, cap/);
+
+  await core.setDefaultOutfit(s.id, "ada", "divisa");
+  await core.waitForIdle(s.id, 10_000);
+  ada = (await core.loadStory(s.id)).characters[0]!;
+  assert.equal(ada.outfit, "navy uniform, cap");
+  assert.equal(ada.defaultOutfitId, "divisa");
+  const redrawn = ada.sheet.candidates.at(-1)!;
+  assert.equal(ada.sheet.approvedId, redrawn.id, "la nuova model sheet è approvata");
+  assert.ok(redrawn.refs[0]!.endsWith(`${sheet}.png`), "ridisegnata partendo dalla sheet precedente");
+  assert.match(redrawn.prompt, /Change ONLY what the written notes describe differently/);
+
+  await core.saveScript(s.id, { pages: [{ panels: [{ description: "Ada in divisa", characters: [{ characterId: "ada", outfitId: "divisa" }] }] }] });
+  const st = await core.loadStory(s.id);
+  const { panelPackage } = await import("../src/prompts.js");
+  const pkg = panelPackage(st, st.panels[0]!, { withRefs: true, width: 1024, height: 1024 });
+  assert.equal(pkg.refs[0]!.file, outfitImg.candidates[0]!.file, "la vignetta usa l'immagine del vestito");
+  assert.match(pkg.prompt, /wearing "Divisa"/);
+
+  await core.removeOutfit(s.id, "ada", "divisa");
+  const after = await core.loadStory(s.id);
+  assert.equal(after.characters[0]!.outfits.length, 0);
+  assert.equal(after.panels[0]!.characters[0]!.outfitId, undefined, "le vignette non puntano a vestiti tolti");
+});

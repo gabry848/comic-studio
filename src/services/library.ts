@@ -207,6 +207,7 @@ export async function useTemplate(storyId: string, templateId: string): Promise<
           sheet: asset,
           uploads,
           templateRef: ref,
+          outfits: [],
         });
       } else {
         const d = t.data as Record<string, string>;

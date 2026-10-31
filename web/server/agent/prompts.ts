@@ -24,12 +24,13 @@ export const SECTION_LABEL: Record<ChatSection, string> = {
 
 const READ = ["story_get", "story_list", "image_view", "budget_status"];
 const REFS = ["reference_add"];
+const WARDROBE = ["outfit_upsert", "outfit_remove", "outfit_generate", "outfit_make_default"];
 const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
 
 /** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
 export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   general: [], // tutti, vedi toolsFor
-  characters: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
+  characters: [...READ, ...REFS, ...WARDROBE, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
   locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
   style: [...READ, "story_update", "style_samples_generate", "style_sample_approve", ...LIBRARY],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY],
@@ -45,7 +46,7 @@ export const ROLE_TOOLS: Record<DelegateRole, string[]> = {
   "pitch-critic": ["story_get", "pitches_review"],
   screenwriter: ["story_get", "story_update", "cast_upsert", "script_save", "layout_templates", "narrative_style_set"],
   "page-director": ["story_get", "panel_update", "layout_templates", "layout_apply"],
-  "character-designer": ["story_get", "cast_upsert", "design_generate", "image_view"],
+  "character-designer": ["story_get", "cast_upsert", "design_generate", "image_view", "outfit_upsert", "outfit_generate"],
   "panel-qa": ["story_get", "image_view", "panel_review"],
 };
 
@@ -71,6 +72,8 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "- Personaggio nuovo o richiesto in base alla storia: leggi trama e sinossi, crealo con cast_upsert (description in italiano per l'autore + visual, il prompt preciso in inglese) e disegnalo subito con design_generate(variants=1, autoApprove=true).",
     "- Modifica dell'aspetto (età, capelli, abiti...): aggiorna description e visual con cast_upsert e ridisegna subito con design_generate(characterIds=[id], variants=1, autoApprove=true). Per modifiche al carattere o alla voce non serve ridisegnare, ma aggiorna la description se cambia chi è.",
     "- Se un personaggio non ha description, scrivila (anche guardando la sua immagine con image_view) senza ridisegnarlo.",
+    "- Cambiare il vestito principale tenendo uguali viso e fisico: aggiorna outfit con cast_upsert e ridisegna con design_generate(characterIds=[id], variants=1, autoApprove=true, keepIdentity=true). Se il vestito è nel guardaroba usa outfit_make_default.",
+    "- Guardaroba: per aggiungere vestiti usa outfit_upsert (description per l'autore, visual = prompt del vestito) e poi outfit_generate per disegnarli; la persona resta identica. Nelle vignette un personaggio può indossare un vestito del guardaroba con characters[].outfitId.",
     "- Se manca lo stile grafico, definiscine uno adatto alla storia con story_update(style) e dillo in una riga.",
     "- Immagini allegate al messaggio (blocco <allegati>): le vedi. Se ritraggono un personaggio salvale come riferimento con reference_add (sul personaggio selezionato o su quello indicato; se è nuovo crealo prima con cast_upsert). Poi riscrivi la descrizione visiva perché corrisponda a quello che vedi (età, viso, capelli, corporatura: le foto contano più della trama) e ridisegna con design_generate(variants=1, autoApprove=true): il modello d'immagine riceve le foto e le segue.",
     "- Le immagini di riferimento già salvate le apri con image_view(characterId, imageId); upload_use approva una di loro così com'è.",
