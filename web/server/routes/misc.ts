@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { publish, subscribe, type AppEvent } from "../bus.js";
-import { budgetStatus, ENGINE_IDS, getConfig, getEngine, importStories, listImportable, listTemplates, z } from "../core.js";
+import { budgetStatus, ENGINE_IDS, getConfig, getEngine, importStories, listImportable, listTemplates, loadStory, z } from "../core.js";
 import { body } from "../http.js";
 import { STYLE_PRESETS } from "../presets.js";
 import { getSettings, saveSettings } from "../settings.js";
@@ -28,7 +28,15 @@ misc.get("/style-presets", (c) => c.json(STYLE_PRESETS.map(({ id, label, descrip
 
 misc.get("/layout/templates", (c) => c.json(listTemplates(Number(c.req.query("panels")) || undefined)));
 
-misc.get("/import/mcp", async (c) => c.json(await listImportable()));
+/** Storie importabili; per quelle già importate anche il progetto a cui appartengono (per aprirle). */
+misc.get("/import/mcp", async (c) => {
+  const list = await listImportable();
+  return c.json(
+    await Promise.all(
+      list.map(async (s) => (s.alreadyImported ? { ...s, projectId: (await loadStory(s.id).catch(() => undefined))?.projectId } : s)),
+    ),
+  );
+});
 misc.post("/import/mcp", async (c) => {
   const { storyIds, projectId } = await body(c, z.object({ storyIds: z.array(z.string()).min(1), projectId: z.string() }));
   const r = await importStories(storyIds, projectId);

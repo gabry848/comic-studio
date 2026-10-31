@@ -78,8 +78,21 @@ const ImageOpts = { engine: EngineEnum.optional(), quality: QualityEnum.optional
 
 stories.get("/:sid", async (c) => {
   const story = await loadStory(c.req.param("sid"));
-  return c.json({ story, jobs: jobSummary(story.id), production: productionSummary(story) });
+  return c.json({ story, jobs: jobSummary(story.id), production: productionSummary(story), exports: await listExports(story.id) });
 });
+
+/** File già esportati (PDF, CBZ) nella cartella exports/ della storia, dal più recente. */
+async function listExports(storyId: string) {
+  const dir = storyFile(storyId, "exports");
+  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  const out: { file: string; bytes: number; at: string }[] = [];
+  for (const name of names) {
+    if (!/\.(pdf|cbz)$/i.test(name)) continue;
+    const st = await fs.stat(path.join(dir, name)).catch(() => undefined);
+    if (st?.isFile()) out.push({ file: `exports/${name}`, bytes: st.size, at: st.mtime.toISOString() });
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at));
+}
 
 stories.patch("/:sid", async (c) => {
   const patch = await body(

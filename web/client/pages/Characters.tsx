@@ -1,17 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, coverOf, get, libraryImage, storyImage, type Character, type LibraryItem, type StoryView } from "../api";
+import { api, coverOf, get, storyImage, type Character, type StoryView } from "../api";
 
 type Outfit = Character["outfits"][number];
 
-const busy = (status: string) => status === "queued" || status === "generating";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { Lightbox } from "../components/Lightbox";
 import { StoryImage } from "../components/StoryImage";
+import { LibraryPicker } from "../components/LibraryPicker";
 import { PresetPicker } from "../components/StylePresets";
-import { cx, ErrorNote, Spinner } from "../components/ui";
+import { busy, DrawingEffect, Icon, ICON, MenuItem, OverlayButton, SmallButton } from "../components/section";
+import { cx, ErrorNote } from "../components/ui";
 import { prefillChat } from "../events";
 
 /**
@@ -96,7 +97,7 @@ export function Characters() {
           <PresetPicker storyId={sid} drawnCharacters={0} compact onApplied={refresh} />
         </section>
       )}
-      {libraryOpen && <LibraryPicker storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
+      {libraryOpen && <LibraryPicker kind="character" storyId={sid} onClose={() => setLibraryOpen(false)} onUsed={refresh} />}
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
         {s.characters.map((c) => (
           <CharacterCard key={c.id} storyId={sid} c={c} to={`/p/${pid}/s/${sid}/characters/${c.id}`} />
@@ -137,26 +138,6 @@ function Portrait({ storyId, c, max = 700, className }: { storyId: string; c: Ch
       {c.sheet.status === "failed" && (
         <div className="absolute inset-x-2 bottom-2 rounded-lg bg-red-50/95 px-2 py-1 text-xs text-red-700 dark:bg-red-950/95 dark:text-red-300">Immagine non riuscita: chiedi alla chat di riprovare.</div>
       )}
-    </div>
-  );
-}
-
-/** Effetto "sto disegnando": velo che respira, riflesso che scorre e pennino che gira. */
-function DrawingEffect({ hasImage }: { hasImage: boolean }) {
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      {!hasImage && (
-        <div className="absolute inset-0 bg-[linear-gradient(120deg,var(--color-accent-soft),#e0e7ff,#fef3c7,var(--color-accent-soft))] bg-[length:300%_300%] opacity-80 [animation:drift_4s_ease-in-out_infinite] dark:opacity-20" />
-      )}
-      <div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/70 to-transparent [animation:shimmer_1.8s_ease-in-out_infinite] dark:via-white/20" />
-      <div className="absolute inset-x-0 bottom-3 flex justify-center">
-        <span className="flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-medium shadow dark:bg-zinc-900/90">
-          <svg viewBox="0 0 24 24" className="size-4 animate-spin text-accent [animation-duration:2.4s]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-            <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
-          </svg>
-          Sto disegnando…
-        </span>
-      </div>
     </div>
   );
 }
@@ -427,7 +408,7 @@ function OutfitCard({
 
         {isMain ? (
           <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-white shadow-sm">
-            <OutfitIcon d={STAR} filled /> principale
+            <Icon d={ICON.star} filled /> principale
           </span>
         ) : (
           older &&
@@ -441,12 +422,12 @@ function OutfitCard({
         <div className="absolute top-2 right-2 flex gap-1 transition pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100">
           {own && !generating && !foreignVersion && (
             <OverlayButton label="Ridisegna" disabled={disabled} onClick={draw}>
-              <OutfitIcon d="M20 11a8 8 0 00-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0014.3 4.9L20 16M20 20v-4h-4" />
+              <Icon d={ICON.redraw} />
             </OverlayButton>
           )}
           {!isMain && !foreignVersion && (
             <OverlayButton label="Rendi principale" disabled={disabled} onClick={() => onAction(() => api("POST", `${base}/${o.id}/default`, {}))}>
-              <OutfitIcon d={STAR} />
+              <Icon d={ICON.star} />
             </OverlayButton>
           )}
           <OverlayButton
@@ -458,7 +439,7 @@ function OutfitCard({
               onAction(() => api("DELETE", `${base}/${o.id}`))
             }
           >
-            <OutfitIcon d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+            <Icon d={ICON.trash} />
           </OverlayButton>
         </div>
 
@@ -506,40 +487,6 @@ function OutfitCard({
   );
 }
 
-const STAR = "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z";
-
-function OutfitIcon({ d, filled }: { d: string; filled?: boolean }) {
-  return (
-    <svg viewBox="0 0 24 24" className="size-3.5" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d={d} />
-    </svg>
-  );
-}
-
-/** Pulsante tondo sopra l'immagine (azioni rapide del vestito). */
-function OverlayButton({ label, onClick, disabled, danger, children }: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-      className={cx("flex size-7 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 disabled:opacity-40", danger && "hover:bg-red-600")}
-    >
-      {children}
-    </button>
-  );
-}
-
-function SmallButton({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button type="button" disabled={disabled} onClick={onClick} className="rounded-md px-2 py-1 text-xs text-zinc-600 ring-1 ring-zinc-200 hover:bg-zinc-50 disabled:opacity-50 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-800">
-      {children}
-    </button>
-  );
-}
-
 /** Elimina il personaggio dalla storia, dopo conferma (le immagini restano su disco). */
 function DeleteCharacter({ storyId, c, backTo, onDone }: { storyId: string; c: Character; backTo: string; onDone: () => void }) {
   const nav = useNavigate();
@@ -565,38 +512,5 @@ function DeleteCharacter({ storyId, c, backTo, onDone }: { storyId: string; c: C
       </svg>
       {remove.isPending ? "Elimino…" : "Elimina"}
     </button>
-  );
-}
-
-function MenuItem({ children, onClick, danger }: { children: React.ReactNode; onClick: () => void; danger?: boolean }) {
-  return (
-    <button type="button" onClick={onClick} className={cx("block w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800", danger && "text-red-600")}>
-      {children}
-    </button>
-  );
-}
-
-function LibraryPicker({ storyId, onClose, onUsed }: { storyId: string; onClose: () => void; onUsed: () => void }) {
-  const items = useQuery({ queryKey: ["library", "character"], queryFn: () => get<LibraryItem[]>("/library?kind=character") });
-  const use = useMutation({ mutationFn: (tid: string) => api("POST", `/library/${tid}/use`, { storyId }), onSuccess: () => (onUsed(), onClose()) });
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="mb-6 rounded-2xl bg-white p-4 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-      <p className="mb-3 text-sm font-medium">Personaggi dalla libreria</p>
-      {items.data?.length === 0 && <p className="text-sm text-zinc-500">La libreria è vuota: pubblica un personaggio dalla sua pagina (Altro…).</p>}
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-        {items.data?.map((t) => (
-          <button key={t.id} type="button" disabled={use.isPending} onClick={() => use.mutate(t.id)} className="text-left">
-            {t.cover ? <img src={libraryImage(t.id, t.cover, 300)} alt="" className="aspect-[4/5] w-full rounded-xl object-cover ring-1 ring-zinc-200 hover:ring-2 hover:ring-accent" /> : <div className="aspect-[4/5] rounded-xl bg-zinc-100" />}
-            <p className="mt-1 text-sm">{t.name}</p>
-          </button>
-        ))}
-      </div>
-      <ErrorNote error={use.error} />
-    </div>
   );
 }

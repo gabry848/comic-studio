@@ -35,7 +35,7 @@ export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
   style: [...READ, ...COVER, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY],
-  plot: [...READ, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
+  plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
   storyboard: [...READ, "panel_update", "layout_templates", "layout_apply", "script_save", "thumbnails_generate", "gate"],
   production: [...READ, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
   reader: [...READ, ...COVER, "pages_render", "story_export"],
