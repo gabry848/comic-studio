@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api, coverOf, storyImage, type ImageVersion, type Style } from "../api";
-import { BibleBar } from "../components/BibleBar";
+import { BibleBar, StyleAddCard } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { LibraryPicker } from "../components/LibraryPicker";
 import { Lightbox } from "../components/Lightbox";
@@ -10,7 +10,6 @@ import {
   AskChat,
   busy,
   cardClass,
-  ChatAddCard,
   ChatChips,
   DrawingEffect,
   headerButtonClass,
@@ -103,7 +102,7 @@ export function StylePage() {
               <p className="text-xs leading-relaxed text-zinc-500">{p.description}</p>
             </button>
           ))}
-          <ChatAddCard label="Uno stile tutto mio" prompt="Voglio uno stile grafico così: " className="aspect-[4/5]" />
+          <StyleAddCard sid={sid} what="style" label="Uno stile tutto mio" prompt="Voglio uno stile grafico così: " className="aspect-[4/5]" />
         </div>
         <ErrorNote error={run.error ?? presets.error} />
       </SectionLayout>

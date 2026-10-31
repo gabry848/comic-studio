@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { api, get, type LibraryItem, type NarrativeStyle, type Story } from "../api";
-import { BibleBar } from "../components/BibleBar";
+import { BibleBar, StyleAddCard } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
-import { AskChat, cardClass, ChatAddCard, ChatChips, headerButtonClass, Icon, ICON, MenuItem, OverlayActions, OverlayButton, SectionHeading, SectionLoading, useStory } from "../components/section";
+import { AskChat, cardClass, ChatChips, headerButtonClass, Icon, ICON, MenuItem, OverlayActions, OverlayButton, SectionHeading, SectionLoading, useStory } from "../components/section";
 import { askConfirm } from "../components/ConfirmDialog";
 import { cx, ErrorNote } from "../components/ui";
 
@@ -159,7 +159,7 @@ export function NarrativePage() {
               onDelete={() => void askConfirm({ title: "Eliminare questa prova?", confirmLabel: "Elimina", danger: true }).then((ok) => ok && run.mutate(() => api("DELETE", `/stories/${sid}/narrative/tests/${t.id}`)))}
             />
           ))}
-          <ChatAddCard label={tests.length ? "Nuova prova" : "Scrivi la prima prova"} prompt="Scrivi una prova: " className="min-h-48" />
+          <StyleAddCard sid={sid} what="narrative" label={tests.length ? "Nuova prova" : "Scrivi la prima prova"} prompt="Scrivi una prova: " className="min-h-48" />
         </div>
       </section>
     </SectionLayout>

@@ -5,7 +5,7 @@ import { api, coverOf, get, storyImage, type Character, type StoryView } from ".
 
 type Outfit = Character["outfits"][number];
 
-import { BibleBar, ProjectAddCard, useStoryBible } from "../components/BibleBar";
+import { BibleBar, ProjectAddCard, RemoveCastButton, useStoryBible } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { Lightbox } from "../components/Lightbox";
@@ -511,20 +511,5 @@ function DeleteCharacter({ storyId, c, backTo, onDone }: { storyId: string; c: C
       nav(backTo);
     },
   });
-  return (
-    <button
-      type="button"
-      disabled={remove.isPending}
-      title={remove.error ? (remove.error as Error).message : undefined}
-      onClick={async () => {
-        if (await askConfirm({ title: `Eliminare ${c.name} dalla storia?`, message: "Le sue immagini restano salvate su disco, ma il personaggio sparisce dal cast.", confirmLabel: "Elimina", danger: true })) remove.mutate();
-      }}
-      className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm text-red-600 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:ring-red-900 dark:hover:bg-red-950"
-    >
-      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
-      </svg>
-      {remove.isPending ? "Elimino…" : "Elimina"}
-    </button>
-  );
+  return <RemoveCastButton sid={storyId} kind="character" id={c.id} name={c.name} onRemove={() => remove.mutate()} pending={remove.isPending} error={remove.error} />;
 }

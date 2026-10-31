@@ -10,7 +10,6 @@ import {
   backLinkClass,
   busy,
   ChatChips,
-  DeleteButton,
   DrawingEffect,
   headerButtonClass,
   MenuItem,
@@ -18,7 +17,7 @@ import {
   SectionLoading,
   useStory,
 } from "../components/section";
-import { BibleBar, ProjectAddCard } from "../components/BibleBar";
+import { BibleBar, ProjectAddCard, RemoveCastButton } from "../components/BibleBar";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { askConfirm } from "../components/ConfirmDialog";
@@ -283,15 +282,5 @@ function DeleteLocation({ storyId, l, backTo, onDone }: { storyId: string; l: Lo
       nav(backTo);
     },
   });
-  return (
-    <DeleteButton
-      pending={remove.isPending}
-      title={remove.error ? (remove.error as Error).message : undefined}
-      onClick={() =>
-        void askConfirm({ title: `Eliminare ${l.name} dalla storia?`, message: "Le sue immagini restano salvate su disco, ma le vignette ambientate qui perdono il riferimento.", confirmLabel: "Elimina", danger: true }).then(
-          (ok) => ok && remove.mutate(),
-        )
-      }
-    />
-  );
+  return <RemoveCastButton sid={storyId} kind="location" id={l.id} name={l.name} onRemove={() => remove.mutate()} pending={remove.isPending} error={remove.error} />;
 }
