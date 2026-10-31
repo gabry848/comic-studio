@@ -371,7 +371,8 @@ export const Story = z.object({
   cover: VisualAsset.default({ status: "none", candidates: [] }).describe("Copertina della storia"),
   coverSpec: CoverSpec.optional(),
   kind: z.enum(["story", "bible"]).default("story").describe("bible = Bibbia del progetto: cast, ambienti e stili comuni a tutte le storie"),
-  projectLinks: ProjectLinks.default({ enabled: false, characters: [], locations: [], localOnly: [], style: true, narrative: true, synced: {} }),
+  // funzione: un oggetto di default sarebbe lo stesso per tutte le storie lette, e le modifiche passerebbero dall'una all'altra
+  projectLinks: ProjectLinks.default(() => ({ enabled: false, characters: [], locations: [], localOnly: [], style: true, narrative: true, synced: {} })),
 });
 export type Story = z.infer<typeof Story>;
 

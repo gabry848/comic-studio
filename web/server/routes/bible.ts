@@ -5,7 +5,9 @@ import {
   bibleOverview,
   bibleSynced,
   ensureBible,
+  importProjectBible,
   keepInStory,
+  loadProject,
   loadStory,
   promoteToProject,
   setStyleInherit,
@@ -30,6 +32,15 @@ function thumb(e: Character | Location): string | undefined {
 }
 
 bible.get("/projects/:pid/bible", async (c) => c.json(await bibleOverview(c.req.param("pid"))));
+
+/** Porta nel progetto personaggi, ambienti e stili che sono solo nelle storie. */
+bible.post("/projects/:pid/bible/import", async (c) => {
+  const pid = c.req.param("pid");
+  const r = await importProjectBible(pid);
+  for (const sid of (await loadProject(pid)).storyIds) publish({ type: "story", storyId: sid });
+  publish({ type: "project", projectId: pid });
+  return c.json(r);
+});
 
 /** Per le pagine di una storia: gli elementi del progetto e quali usa, e se gli stili sono ereditati. */
 bible.get("/stories/:sid/bible", async (c) => {

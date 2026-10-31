@@ -126,3 +126,35 @@ test("bibbia: elemento tolto dal progetto e storia nata prima della Bibbia", asy
   assert.ok(!(await load(old.id)).locations.some((l) => l.id === "faro"), "tolto dal progetto e non usato nelle vignette: sparisce");
   assert.ok((await load(old.id)).characters.some((c) => c.id === "ugo"));
 });
+
+test("bibbia: importa nel progetto personaggi e stili delle storie, senza toccare stili diversi", async () => {
+  const p = await core.createProject({ name: "Due episodi vecchi" });
+  const a = await core.createStory({ request: "a", projectId: p.id });
+  const b = await core.createStory({ request: "b", projectId: p.id });
+  for (const s of [a, b]) await core.attachStory(p.id, s.id);
+  await core.upsertCast(a.id, { characters: [{ name: "Gabriele", role: "protagonist", visual: "man" }, { name: "Luca", role: "secondary", visual: "boy" }] });
+  await core.upsertCast(b.id, { characters: [{ name: "Sofia", role: "protagonist", visual: "woman" }, { name: "Banditi", role: "extra", visual: "thugs" }] });
+  await core.patchStory(a.id, { style });
+  await core.patchStory(b.id, { style: { ...style, name: "Romance" } });
+
+  const r = await core.importProjectBible(p.id);
+  assert.equal(r.added.length, 4);
+  assert.equal(r.styles.length, 1, "segnala la storia con lo stile suo");
+  assert.deepEqual(r.conflicts, []);
+  const bibleId = (await core.loadProject(p.id)).bibleId!;
+  const bible = await load(bibleId);
+  assert.deepEqual(bible.characters.map((c) => c.id).sort(), ["banditi", "gabriele", "luca", "sofia"]);
+  assert.equal(bible.style?.name, "Acquerello", "lo stile della prima storia diventa quello del progetto");
+  const sb = await load(b.id);
+  assert.equal(sb.style?.name, "Romance", "la seconda storia tiene il suo stile");
+  assert.equal(sb.projectLinks.style, false);
+  assert.ok(!sb.characters.some((c) => c.id === "gabriele"), "le storie non ricevono i personaggi delle altre");
+});
+
+test("bibbia: i legami di default non sono condivisi tra storie", () => {
+  const base = { request: "x", createdAt: "", updatedAt: "" };
+  const a = core.Story.parse({ ...base, id: "a_000001", title: "a" });
+  const b = core.Story.parse({ ...base, id: "b_000002", title: "b" });
+  a.projectLinks.localOnly.push("c:x");
+  assert.deepEqual(b.projectLinks.localOnly, []);
+});

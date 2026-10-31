@@ -5,7 +5,7 @@ import { api, coverOf, get, storyImage, type Character, type StoryView } from ".
 
 type Outfit = Character["outfits"][number];
 
-import { BibleBar } from "../components/BibleBar";
+import { BibleBar, useStoryBible } from "../components/BibleBar";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { Lightbox } from "../components/Lightbox";
@@ -159,6 +159,9 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged });
   const fileRef = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState(false);
+  const bible = useStoryBible(storyId).data;
+  // personaggio solo di questa storia: si può pubblicare nel progetto per usarlo nelle altre
+  const onlyHere = Boolean(bible?.available && !bible.isBible && !bible.characters?.some((x) => x.id === c.id && x.used));
   const versions = c.sheet.candidates;
   const sheet = coverOf(c.sheet);
   const isSheet = Boolean(sheet && sheet.engine !== "upload");
@@ -244,6 +247,11 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
               <MenuItem onClick={() => (setMenu(false), run.mutate(() => api("POST", "/library/publish", { storyId, kind: "character", entityId: c.id })))}>
                 {c.templateRef ? "Pubblica una nuova versione nella libreria" : "Pubblica nella libreria"}
               </MenuItem>
+              {onlyHere && (
+                <MenuItem onClick={() => (setMenu(false), run.mutate(() => api("POST", `/stories/${storyId}/bible/promote`, { kind: "character", id: c.id })))}>
+                  Pubblica nel progetto
+                </MenuItem>
+              )}
               {c.templateRef && (
                 <MenuItem
                   onClick={() =>

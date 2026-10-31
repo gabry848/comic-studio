@@ -88,7 +88,7 @@ export function BibleBar({ pid, sid, section }: { pid: string; sid: string; sect
       const ok = await askConfirm({
         title: "Portare questa storia nella Bibbia del progetto?",
         message:
-          "Protagonisti, personaggi principali, ambienti e stili salgono nel progetto e da lì li usano anche le altre storie. Se il progetto ha già un elemento con lo stesso nome o uno stile, vale quello del progetto.",
+          "Protagonisti, personaggi principali e ambienti salgono nel progetto e da lì li usano anche le altre storie. Se il progetto ha già un elemento con lo stesso nome, vale quello del progetto. Gli stili della storia non cambiano.",
         confirmLabel: "Porta nel progetto",
       });
       if (ok) run.mutate(() => api("POST", `/stories/${sid}/bible/attach`));
@@ -218,7 +218,12 @@ export function BibleBar({ pid, sid, section }: { pid: string; sid: string; sect
 
 /** Nella Bibbia: cosa vale per tutte le storie e chi usa cosa. */
 function ProjectSectionNote({ pid, section }: { pid: string; section: Section }) {
+  const qc = useQueryClient();
   const overview = useProjectBible(pid);
+  const imp = useMutation({
+    mutationFn: () => api<{ added: string[]; adopted: string[]; conflicts: string[]; styles: string[] }>("POST", `/projects/${pid}/bible/import`),
+    onSettled: () => void qc.invalidateQueries(),
+  });
   const o = overview.data;
   if (!o) return null;
   const items = section === "characters" ? o.characters : section === "locations" ? o.locations : [];
@@ -242,6 +247,21 @@ function ProjectSectionNote({ pid, section }: { pid: string; section: Section })
             </li>
           ))}
         </ul>
+      )}
+      {(section === "characters" || section === "locations") && (
+        <div className="mt-3 text-xs text-zinc-500">
+          <button type="button" disabled={imp.isPending} onClick={() => imp.mutate()} className={cx("text-sm", linkButton)}>
+            {imp.isPending ? "Importo…" : "Importa nel progetto personaggi, ambienti e stili delle storie"}
+          </button>
+          {imp.data && (
+            <p className="mt-1">
+              {imp.data.added.length ? `Aggiunti: ${imp.data.added.join(", ")}.` : "Niente di nuovo da importare."}
+              {imp.data.styles.length > 0 && ` ${imp.data.styles.join("; ")}.`}
+              {imp.data.conflicts.length > 0 && ` Non importati (c'è già un altro personaggio con lo stesso id): ${imp.data.conflicts.join(", ")}.`}
+            </p>
+          )}
+          <ErrorNote error={imp.error} />
+        </div>
       )}
       {o.unlinked.length > 0 && (
         <p className="mt-3 text-xs text-zinc-500">

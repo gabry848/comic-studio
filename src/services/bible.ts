@@ -113,6 +113,7 @@ interface Plan {
 /** Cosa va allineato tra una storia e la Bibbia, senza toccare niente. */
 function plan(s: Story, bible: Story): Plan {
   const links = structuredClone(s.projectLinks);
+  links.localOnly = links.localOnly.filter((k) => entityOf(s, k) !== undefined);
   const pushes: Plan["pushes"] = [];
   const pulls: Plan["pulls"] = [];
   const dropped: BibleKey[] = [];
@@ -352,6 +353,51 @@ export async function bibleOverview(projectId: string) {
   };
 }
 
+/**
+ * Accende i legami di una storia nata prima della Bibbia senza cambiarle
+ * niente: tutto quello che ha resta suo, e gli stili seguono il progetto solo
+ * se il progetto non ne ha uno o è lo stesso (altrimenti restano personalizzati).
+ */
+function enableLinks(s: Story, bible: Story): void {
+  const l = s.projectLinks;
+  if (l.enabled) return;
+  l.enabled = true;
+  for (const c of s.characters) if (!l.characters.includes(c.id)) l.localOnly.push(`c:${c.id}`);
+  for (const x of s.locations) if (!l.locations.includes(x.id)) l.localOnly.push(`l:${x.id}`);
+  l.localOnly = [...new Set(l.localOnly)];
+  for (const key of ["style", "narrative"] as const) {
+    const S = entityOf(s, key);
+    const B = entityOf(bible, key);
+    if (B === undefined) {
+      l[key] = true; // il suo stile, se c'è, diventa quello del progetto
+      delete l.synced[key];
+    } else if (S === undefined || hash(S) === hash(B)) {
+      l[key] = true;
+      l.synced[key] = hash(S);
+    } else l[key] = false;
+  }
+}
+
+/**
+ * Collega un elemento della storia al progetto: sale nel progetto ("up"); se il
+ * progetto ha già lo stesso id con lo stesso nome, la storia usa quello del
+ * progetto ("adopted"); con lo stesso id e un altro nome non si può ("conflict").
+ */
+function linkUp(s: Story, bible: Story, key: BibleKey): "up" | "adopted" | "conflict" | "missing" {
+  const S = entityOf(s, key) as Character | Location | undefined;
+  if (!S) return "missing";
+  const B = entityOf(bible, key) as Character | Location | undefined;
+  if (B && B.name.toLowerCase() !== S.name.toLowerCase()) return "conflict";
+  const l = s.projectLinks;
+  l.localOnly = l.localOnly.filter((k) => k !== key);
+  const list = key.startsWith("c:") ? l.characters : l.locations;
+  if (!list.includes(key.slice(2))) list.push(key.slice(2));
+  // senza impronta sale nel progetto; se il progetto lo ha già, vince il progetto
+  if (B) l.synced[key] = hash(S);
+  else delete l.synced[key];
+  return B ? "adopted" : "up";
+}
+
 async function bibleOf(storyId: string): Promise<{ story: Story; bible: Story }> {
   const story = await loadStory(storyId);
   if (story.kind === "bible") throw new Error("Questa è già la Bibbia del progetto");
@@ -371,8 +417,8 @@ export async function useFromProject(storyId: string, kind: "character" | "locat
   if (on && !B) throw new Error(`Nel progetto non c'è ${kind === "character" ? "il personaggio" : "l'ambiente"} ${id}`);
   if (on) await shareFiles(bible.id, storyId, B);
   await updateStory(storyId, (s) => {
+    enableLinks(s, bible);
     const l = s.projectLinks;
-    l.enabled = true;
     const list = kind === "character" ? l.characters : l.locations;
     if (on) {
       if (!list.includes(id)) list.push(id);
@@ -399,24 +445,20 @@ export async function promoteToProject(storyId: string, kind: "character" | "loc
     throw new Error(`Nel progetto c'è già un elemento con id ${id} (${B.name}): rinomina prima questo`);
   }
   await updateStory(storyId, (s) => {
-    const l = s.projectLinks;
-    l.enabled = true;
-    l.localOnly = l.localOnly.filter((k) => k !== key);
-    const list = kind === "character" ? l.characters : l.locations;
-    if (!list.includes(id)) list.push(id);
-    // senza impronta sale nel progetto; se il progetto lo ha già, vince il progetto
-    if (B) l.synced[key] = hash(entityOf(s, key));
-    else delete l.synced[key];
+    enableLinks(s, bible);
+    linkUp(s, bible, key);
   });
   await scheduleSync(story.projectId!);
+  await bibleSynced();
   return { adopted: Boolean(B) };
 }
 
 /** Tieni l'elemento solo in questa storia: non segue più il progetto. */
 export async function keepInStory(storyId: string, kind: "character" | "location", id: string): Promise<void> {
-  await bibleOf(storyId);
+  const { bible } = await bibleOf(storyId);
   const key = `${kind === "character" ? "c" : "l"}:${id}`;
   await updateStory(storyId, (s) => {
+    enableLinks(s, bible);
     unlink(s.projectLinks, key);
     if (!s.projectLinks.localOnly.includes(key)) s.projectLinks.localOnly.push(key);
   });
@@ -428,7 +470,7 @@ export async function setStyleInherit(storyId: string, what: "style" | "narrativ
   const B = entityOf(bible, what);
   if (inherit && B) await shareFiles(bible.id, storyId, B);
   await updateStory(storyId, (s) => {
-    s.projectLinks.enabled = true;
+    enableLinks(s, bible);
     s.projectLinks[what] = inherit;
     if (inherit && B) {
       setEntity(s, what, B);
@@ -439,24 +481,60 @@ export async function setStyleInherit(storyId: string, what: "style" | "narrativ
 }
 
 /**
- * Collega al progetto una storia nata prima della Bibbia: personaggi principali,
- * ambienti e stili salgono nel progetto; quelli che il progetto ha già (stesso
- * id) diventano quelli del progetto. Gli stili del progetto, se ci sono, vincono.
+ * Collega al progetto una storia nata prima della Bibbia: protagonisti,
+ * personaggi principali e ambienti salgono nel progetto (quelli che il progetto
+ * ha già, con lo stesso nome, diventano quelli del progetto). Gli stili restano
+ * come sono: se sono diversi da quelli del progetto, diventano personalizzati.
  */
 export async function attachStoryToBible(storyId: string): Promise<{ characters: number; locations: number }> {
   const { story, bible } = await bibleOf(storyId);
   await updateStory(storyId, (s) => {
-    const l = s.projectLinks;
-    l.enabled = true;
-    for (const key of ["style", "narrative"] as const) {
-      const B = entityOf(bible, key);
-      if (B) l.synced[key] = hash(entityOf(s, key)); // vince il progetto
-    }
+    enableLinks(s, bible);
+    for (const c of s.characters) if (MAIN_ROLES.includes(c.role)) linkUp(s, bible, `c:${c.id}`);
+    for (const x of s.locations) linkUp(s, bible, `l:${x.id}`);
   });
   await scheduleSync(story.projectId!);
   await bibleSynced();
   const after = await loadStory(storyId);
   return { characters: after.projectLinks.characters.length, locations: after.projectLinks.locations.length };
+}
+
+/**
+ * Porta nel progetto tutto quello che è solo nelle storie: personaggi (comparse
+ * comprese) e ambienti. Gli stili della prima storia che ne ha uno diventano
+ * quelli del progetto; una storia con stili diversi li tiene come personalizzati.
+ */
+export async function importProjectBible(projectId: string): Promise<{ added: string[]; adopted: string[]; conflicts: string[]; styles: string[] }> {
+  const bibleId = await ensureBible(projectId);
+  const project = await loadProject(projectId);
+  const out = { added: [] as string[], adopted: [] as string[], conflicts: [] as string[], styles: [] as string[] };
+  for (const sid of project.storyIds) {
+    const s = await loadStory(sid).catch(() => undefined);
+    if (!s || s.kind === "bible") continue;
+    const l0 = s.projectLinks;
+    const local = [
+      ...s.characters.filter((c) => !(l0.enabled && l0.characters.includes(c.id))).map((c) => ({ key: `c:${c.id}`, name: c.name })),
+      ...s.locations.filter((x) => !(l0.enabled && l0.locations.includes(x.id))).map((x) => ({ key: `l:${x.id}`, name: x.name })),
+    ];
+    if (!local.length && l0.enabled) continue;
+    const bible = await loadStory(bibleId);
+    await updateStory(sid, (st) => {
+      enableLinks(st, bible);
+      if (!st.projectLinks.style) out.styles.push(`${st.title}: stile grafico suo (diverso da quello del progetto)`);
+      if (!st.projectLinks.narrative) out.styles.push(`${st.title}: stile narrativo suo (diverso da quello del progetto)`);
+      for (const c of local) {
+        const r = linkUp(st, bible, c.key);
+        const label = `${c.name} (${st.title})`;
+        if (r === "up") out.added.push(label);
+        else if (r === "adopted") out.adopted.push(label);
+        else if (r === "conflict") out.conflicts.push(label);
+      }
+    });
+    // una storia alla volta: chi viene dopo trova nel progetto quelli già saliti
+    await scheduleSync(projectId);
+    await bibleSynced();
+  }
+  return out;
 }
 
 /** Riassunto per l'agent e per le pagine: cosa viene dal progetto in questa storia. */

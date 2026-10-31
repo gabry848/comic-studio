@@ -29,7 +29,7 @@ const REFS = ["reference_add"];
 const WARDROBE = ["outfit_upsert", "outfit_remove", "outfit_generate", "outfit_make_default"];
 const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
 const COVER = ["cover_generate", "cover_approve", "cover_set_image", "cover_view"];
-const BIBLE = ["project_bible", "project_use", "project_promote", "project_keep_local", "project_attach_story"];
+const BIBLE = ["project_bible", "project_use", "project_promote", "project_keep_local", "project_attach_story", "project_import"];
 
 /** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
 export const SECTION_TOOLS: Record<ChatSection, string[]> = {

@@ -2,6 +2,7 @@ import {
   attachStoryToBible,
   bibleOverview,
   bibleSynced,
+  importProjectBible,
   keepInStory,
   loadStory,
   promoteToProject,
@@ -19,6 +20,8 @@ import type { ToolContext, ToolDef } from "./tools.js";
 
 const storyId = z.string().describe("id della storia");
 const kind = z.enum(["character", "location"]);
+
+const json = (v: unknown) => JSON.stringify(v, null, 1);
 
 function def<S extends z.ZodObject>(d: ToolDef<S>): ToolDef {
   return d as unknown as ToolDef;
@@ -86,10 +89,20 @@ export const BIBLE_TOOL_DEFS: ToolDef[] = [
     },
   }),
   def({
+    name: "project_import",
+    label: "Importa le storie nel progetto",
+    description: "Porta nella Bibbia del progetto tutto quello che è solo nelle storie: personaggi (comparse comprese), ambienti, stile grafico e narrativo. Gli stili della prima storia diventano quelli del progetto; le storie con stili diversi li tengono come personalizzati. Solo su richiesta dell'utente.",
+    schema: z.object({ projectId: z.string().optional(), storyId: storyId.optional() }),
+    run: async (a, ctx) => {
+      const r = await importProjectBible(await projectOf(a, ctx));
+      return json(r);
+    },
+  }),
+  def({
     name: "project_attach_story",
     label: "Collega la storia alla Bibbia",
     description:
-      "Collega alla Bibbia del progetto una storia nata prima: protagonisti, personaggi principali, ambienti e stili salgono nel progetto; dove il progetto ha già lo stesso elemento o uno stile, vale quello del progetto. Solo su richiesta dell'utente.",
+      "Collega alla Bibbia del progetto una storia nata prima: protagonisti, personaggi principali e ambienti salgono nel progetto; dove il progetto ha già lo stesso elemento, vale quello del progetto. Gli stili restano quelli della storia (personalizzati se diversi da quelli del progetto). Solo su richiesta dell'utente.",
     schema: z.object({ storyId }),
     run: async (a) => {
       const r = await attachStoryToBible(a.storyId);
