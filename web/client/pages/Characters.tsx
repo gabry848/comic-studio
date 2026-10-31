@@ -375,7 +375,7 @@ function OutfitCard({
         </div>
         {o.description && <p className="text-xs leading-relaxed text-zinc-500">{o.description}</p>}
         {o.image.status === "failed" && <p className="text-xs text-red-600">Non riuscito: {o.image.error}</p>}
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {!generating && (
             <SmallButton disabled={disabled} onClick={() => onAction(() => api("POST", `${base}/generate`, { outfitIds: [o.id] }))}>
               {img ? "Ridisegna" : "Disegna"}
@@ -386,9 +386,20 @@ function OutfitCard({
               Rendi principale
             </SmallButton>
           )}
-          <SmallButton disabled={disabled} onClick={() => confirm(`Togliere «${o.name}» dal guardaroba?`) && onAction(() => api("DELETE", `${base}/${o.id}`))}>
-            Togli
-          </SmallButton>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              confirm(`Eliminare «${o.name}» dal guardaroba?${isDefault ? " È il vestito principale: la model sheet resta com'è." : ""}`) &&
+              onAction(() => api("DELETE", `${base}/${o.id}`))
+            }
+            className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-xs text-red-600 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:ring-red-900 dark:hover:bg-red-950"
+          >
+            <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+            </svg>
+            Elimina
+          </button>
         </div>
       </div>
     </div>

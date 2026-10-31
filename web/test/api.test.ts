@@ -244,3 +244,10 @@ test("guardaroba dalla chat: risposta interrotta ripresa da sola e vestito diseg
   const outfit = lia.outfits.find((o: { name: string }) => o.name === "Vestito da sera");
   assert.equal(outfit.image.status, "approved", "il vestito è stato disegnato nello stesso passo");
 });
+
+test("guardaroba: eliminare un vestito", async () => {
+  const { id } = await api("POST", `/stories/${storyId}/cast/character/lia/outfits`, { name: "Da buttare", visual: "old coat" });
+  await api("DELETE", `/stories/${storyId}/cast/character/lia/outfits/${id}`);
+  const lia = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "lia");
+  assert.ok(!lia.outfits.some((o: { id: string }) => o.id === id));
+});
