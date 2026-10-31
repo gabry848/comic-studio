@@ -23,13 +23,14 @@ export const SECTION_LABEL: Record<ChatSection, string> = {
 };
 
 const READ = ["story_get", "story_list", "image_view", "budget_status"];
+const REFS = ["reference_add"];
 const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
 
 /** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
 export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   general: [], // tutti, vedi toolsFor
-  characters: [...READ, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
-  locations: [...READ, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
+  characters: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY],
+  locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY],
   style: [...READ, "story_update", "style_samples_generate", "style_sample_approve", ...LIBRARY],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY],
   plot: [...READ, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_select", "cast_upsert", "script_save", "layout_templates", "delegate", "gate"],
@@ -69,13 +70,15 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "- Personaggio nuovo o richiesto in base alla storia: leggi trama e sinossi, crealo con cast_upsert (descrizione visiva precisa, in inglese) e disegnalo subito con design_generate(variants=1, autoApprove=true).",
     "- Modifica dell'aspetto (età, capelli, abiti...): aggiorna la descrizione con cast_upsert e ridisegna subito con design_generate(characterIds=[id], variants=1, autoApprove=true). Per modifiche al carattere o alla voce non serve ridisegnare.",
     "- Se manca lo stile grafico, definiscine uno adatto alla storia con story_update(style) e dillo in una riga.",
-    "- Se l'utente ha caricato immagini del personaggio, design_generate le usa come riferimento; upload_use le approva così come sono.",
+    "- Immagini allegate al messaggio (blocco <allegati>): le vedi. Se ritraggono un personaggio salvale come riferimento con reference_add (sul personaggio selezionato o su quello indicato; se è nuovo crealo prima con cast_upsert). Poi riscrivi la descrizione visiva perché corrisponda a quello che vedi (età, viso, capelli, corporatura: le foto contano più della trama) e ridisegna con design_generate(variants=1, autoApprove=true): il modello d'immagine riceve le foto e le segue.",
+    "- Le immagini di riferimento già salvate le apri con image_view(characterId, imageId); upload_use approva una di loro così com'è.",
     "- Se l'utente vuole scegliere tra più versioni, usa variants=2-4 senza autoApprove.",
     "Rispondi in una o due frasi: cosa hai cambiato e che l'immagine sta arrivando.",
   ].join("\n"),
   locations: [
     "Sei nella sezione Ambienti. L'utente ti dice cosa vuole e tu lo fai subito.",
     "- Luogo nuovo o modificato: cast_upsert(locations) con una descrizione visiva precisa in inglese, poi design_generate(locationIds=[id], variants=1, autoApprove=true).",
+    "- Immagini allegate (blocco <allegati>): salvale come riferimento del luogo con reference_add, adegua la descrizione e ridisegna: il modello d'immagine le riceve.",
     "Rispondi in una o due frasi.",
   ].join("\n"),
   style:
@@ -140,7 +143,7 @@ export async function contextBlock(projectId: string | undefined, view: ChatView
   return `<contesto>\n${lines.join("\n")}\n</contesto>`;
 }
 
-/** Toglie il blocco di contesto dal testo di un messaggio utente (per mostrarlo nell'interfaccia). */
+/** Toglie i blocchi di contesto e allegati dal testo di un messaggio utente (per mostrarlo nell'interfaccia). */
 export function stripContext(text: string): string {
-  return text.replace(/^<contesto>[\s\S]*?<\/contesto>\s*/, "");
+  return text.replace(/^<contesto>[\s\S]*?<\/contesto>\s*/, "").replace(/^<allegati>[\s\S]*?<\/allegati>\s*/, "");
 }

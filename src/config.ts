@@ -77,6 +77,8 @@ export function getConfig() {
       concurrency: num("OPENAI_CONCURRENCY", 3),
       timeoutMs: num("OPENAI_TIMEOUT_MS", 240_000),
       moderation: (process.env.OPENAI_MODERATION ?? "auto") as "auto" | "low",
+      /** fedeltà ai riferimenti dell'autore nelle model sheet: high | low | off */
+      inputFidelity: (process.env.OPENAI_INPUT_FIDELITY ?? "high") as "high" | "low" | "off",
     },
     comfyui: {
       url: (process.env.COMFYUI_URL ?? "http://127.0.0.1:8188").replace(/\/$/, ""),

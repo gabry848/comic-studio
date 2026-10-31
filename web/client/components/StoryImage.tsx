@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { storyImage } from "../api";
+import { storyImage, type ImageVariant } from "../api";
 import { cx } from "./ui";
 
 /** Immagine della storia servita ridotta dal server; segnaposto finché non c'è. */
-export function StoryImage({ storyId, file, max = 512, alt, className, variant }: { storyId: string; file?: string; max?: number; alt: string; className?: string; variant?: "figure" }) {
+export function StoryImage({ storyId, file, max = 512, alt, className, variant }: { storyId: string; file?: string; max?: number; alt: string; className?: string; variant?: ImageVariant }) {
   const [broken, setBroken] = useState(false);
   if (!file || broken) {
     return (

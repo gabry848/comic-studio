@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, coverOf, get, libraryImage, type Character, type LibraryItem, type StoryView } from "../api";
+import { api, coverOf, get, libraryImage, SHEET_VIEWS, storyImage, type Character, type LibraryItem, type StoryView } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
@@ -112,18 +112,32 @@ function Portrait({ storyId, c, max = 700, className }: { storyId: string; c: Ch
           className={cx("size-full object-cover transition", drawing(c) && "opacity-40 blur-[1px]")}
         />
       ) : (
-        <div className="flex size-full items-center justify-center font-display text-6xl text-zinc-300 dark:text-zinc-600">{c.name.charAt(0)}</div>
+        <div className={cx("flex size-full items-center justify-center font-display text-6xl text-zinc-300 dark:text-zinc-600", drawing(c) && "animate-pulse")}>{c.name.charAt(0)}</div>
       )}
-      {drawing(c) && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span className="flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-medium shadow dark:bg-zinc-900/90">
-            <Spinner className="text-accent" /> Sto disegnando…
-          </span>
-        </div>
-      )}
+      {drawing(c) && <DrawingEffect hasImage={Boolean(cover)} />}
       {c.sheet.status === "failed" && (
         <div className="absolute inset-x-2 bottom-2 rounded-lg bg-red-50/95 px-2 py-1 text-xs text-red-700 dark:bg-red-950/95 dark:text-red-300">Immagine non riuscita: chiedi alla chat di riprovare.</div>
       )}
+    </div>
+  );
+}
+
+/** Effetto "sto disegnando": velo che respira, riflesso che scorre e pennino che gira. */
+function DrawingEffect({ hasImage }: { hasImage: boolean }) {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {!hasImage && (
+        <div className="absolute inset-0 bg-[linear-gradient(120deg,var(--color-accent-soft),#e0e7ff,#fef3c7,var(--color-accent-soft))] bg-[length:300%_300%] opacity-80 [animation:drift_4s_ease-in-out_infinite] dark:opacity-20" />
+      )}
+      <div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/70 to-transparent [animation:shimmer_1.8s_ease-in-out_infinite] dark:via-white/20" />
+      <div className="absolute inset-x-0 bottom-3 flex justify-center">
+        <span className="flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-medium shadow dark:bg-zinc-900/90">
+          <svg viewBox="0 0 24 24" className="size-4 animate-spin text-accent [animation-duration:2.4s]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+            <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
+          </svg>
+          Sto disegnando…
+        </span>
+      </div>
     </div>
   );
 }
@@ -145,7 +159,8 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
   const [menu, setMenu] = useState(false);
   const versions = c.sheet.candidates;
   const sheet = coverOf(c.sheet);
-  const [allViews, setAllViews] = useState(false);
+  const isSheet = Boolean(sheet && sheet.engine !== "upload");
+  const [zoom, setZoom] = useState<{ src: string; label: string }>();
 
   const upload = (files: FileList | null) =>
     run.mutate(async () => {
@@ -157,36 +172,9 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
     });
 
   return (
+    <div className="space-y-10">
     <div className="grid gap-8 md:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-      <div>
-        <Portrait storyId={storyId} c={c} max={1000} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 dark:ring-zinc-800" />
-        {sheet && sheet.engine !== "upload" && (
-          <div className="mt-3">
-            <button type="button" onClick={() => setAllViews((v) => !v)} className="text-xs text-zinc-500 hover:text-ink">
-              {allViews ? "Nascondi le altre viste" : "Mostra tutte le viste"}
-            </button>
-            {allViews && <StoryImage storyId={storyId} file={sheet.file} max={1600} alt={`Tutte le viste di ${c.name}`} className="mt-2 w-full rounded-xl ring-1 ring-zinc-200 dark:ring-zinc-800" />}
-          </div>
-        )}
-        {versions.length > 1 && (
-          <div className="mt-4">
-            <p className="mb-2 text-xs text-zinc-500">Versioni: tocca quella che preferisci</p>
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              {[...versions].reverse().map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  disabled={run.isPending}
-                  onClick={() => v.id !== c.sheet.approvedId && run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))}
-                  className={cx("w-20 shrink-0 overflow-hidden rounded-xl ring-2 transition", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
-                >
-                  <StoryImage storyId={storyId} file={v.file} max={300} variant={v.engine === "upload" ? undefined : "figure"} alt="" className="aspect-[4/5] w-full object-cover" />
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+      <Portrait storyId={storyId} c={c} max={1000} className="aspect-[4/5] rounded-2xl ring-1 ring-zinc-200 dark:ring-zinc-800" />
 
       <aside className="space-y-5 text-sm">
         <div className="space-y-2">
@@ -269,6 +257,83 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
         </div>
         <ErrorNote error={run.error} />
       </aside>
+    </div>
+
+      <section>
+        <div className="mb-3 flex items-baseline gap-3">
+          <h2 className="text-lg font-semibold">Tutte le viste</h2>
+          {isSheet && <span className="text-xs text-zinc-400">tocca una vista per ingrandirla</span>}
+        </div>
+        {isSheet && sheet ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {SHEET_VIEWS.slice(0, 4).map((v) => (
+                <ViewTile key={v.id} label={v.label} aspect="aspect-[5/8]" thumb={storyImage(storyId, sheet.file, 640, `view-${v.id}`)} onOpen={() => setZoom({ src: storyImage(storyId, sheet.file, 1400, `view-${v.id}`), label: `${c.name} · ${v.label}` })} />
+              ))}
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              {SHEET_VIEWS.slice(4).map((v) => (
+                <ViewTile key={v.id} label={v.label} aspect="aspect-square" thumb={storyImage(storyId, sheet.file, 480, `view-${v.id}`)} onOpen={() => setZoom({ src: storyImage(storyId, sheet.file, 1200, `view-${v.id}`), label: `${c.name} · ${v.label}` })} />
+              ))}
+            </div>
+            <button type="button" onClick={() => setZoom({ src: storyImage(storyId, sheet.file, 2048), label: `${c.name} · model sheet completa` })} className="text-xs text-zinc-500 hover:text-ink">
+              Apri la model sheet completa
+            </button>
+          </div>
+        ) : (
+          <p className="text-sm text-zinc-400">{drawing(c) ? "Le viste arrivano appena finisce il disegno." : "Le viste compaiono con la prima immagine disegnata: chiedila alla chat."}</p>
+        )}
+      </section>
+
+      {versions.length > 1 && (
+        <section>
+          <h2 className="mb-1 text-lg font-semibold">Versioni</h2>
+          <p className="mb-3 text-xs text-zinc-500">Tocca quella che preferisci: diventa il riferimento per le vignette.</p>
+          <div className="flex gap-3 overflow-x-auto pb-1">
+            {[...versions].reverse().map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                disabled={run.isPending}
+                onClick={() => v.id !== c.sheet.approvedId && run.mutate(() => api("POST", `/stories/${storyId}/design/approve`, { kind: "character", id: c.id, imageId: v.id }))}
+                className={cx("w-24 shrink-0 overflow-hidden rounded-xl ring-2 transition", v.id === c.sheet.approvedId ? "ring-accent" : "ring-transparent hover:ring-zinc-300")}
+              >
+                <StoryImage storyId={storyId} file={v.file} max={300} variant={v.engine === "upload" ? undefined : "figure"} alt="" className="aspect-[4/5] w-full object-cover" />
+                {v.refs.length > 0 && <span className="block bg-zinc-50 py-0.5 text-center text-[10px] text-zinc-500 dark:bg-zinc-900">dalle tue foto</span>}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}
+    </div>
+  );
+}
+
+function ViewTile({ label, thumb, aspect, onOpen }: { label: string; thumb: string; aspect: string; onOpen: () => void }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <button type="button" onClick={onOpen} className="group text-left">
+      <div className={cx("relative overflow-hidden rounded-xl bg-zinc-100 ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:bg-zinc-800 dark:ring-zinc-800", aspect)}>
+        {!loaded && <div className="absolute inset-0 animate-pulse bg-zinc-100 dark:bg-zinc-800" />}
+        <img src={thumb} alt={label} loading="lazy" onLoad={() => setLoaded(true)} className="size-full object-cover" />
+      </div>
+      <p className="mt-1.5 text-xs text-zinc-500">{label}</p>
+    </button>
+  );
+}
+
+function Lightbox({ src, label, onClose }: { src: string; label: string; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div role="dialog" aria-label={label} onClick={onClose} className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 backdrop-blur-sm">
+      <img src={src} alt={label} className="max-h-[85vh] max-w-full rounded-xl object-contain shadow-2xl" />
+      <p className="text-sm text-white/80">{label} · Esc per chiudere</p>
     </div>
   );
 }

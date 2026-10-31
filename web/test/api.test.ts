@@ -163,3 +163,45 @@ test("la chat si riprende dal disco con la sua conversazione", async () => {
   const again = await api("POST", "/chats", { projectId, section: "general", reuse: true, model: MODEL });
   assert.equal(again.meta.id, list[0].id);
 });
+
+test("allegati: l'immagine arriva all'agent e diventa riferimento del personaggio", async () => {
+  const sharp = (await import("sharp")).default;
+  const chat = await api("POST", "/chats", { projectId, storyId, section: "characters", model: MODEL });
+  const form = new FormData();
+  const png = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#a33" } }).png().toBuffer();
+  form.append("file", new File([new Uint8Array(png)], "foto.png", { type: "image/png" }));
+  const res = await app.request(`/api/chats/${chat.meta.id}/attachments`, { method: "POST", body: form });
+  assert.equal(res.status, 200);
+  const att = await res.json();
+  assert.match(att.id, /^att_[a-f0-9]{8}$/);
+  const before = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "lia").uploads.length;
+
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("reference_add", { storyId, kind: "character", id: "lia", attachmentIds: [att.id] })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Salvata come riferimento di Lia.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "usa questa foto per Lia", view: { storyId, section: "characters" }, attachments: [att.id] });
+  await done;
+
+  const lia = (await api("GET", `/stories/${storyId}`)).story.characters.find((c: { id: string }) => c.id === "lia");
+  assert.equal(lia.uploads.length, before + 1);
+  const v = await api("GET", `/chats/${chat.meta.id}`);
+  assert.deepEqual(v.transcript[0].attachments, [att.id]);
+  assert.equal(v.transcript[0].text, "usa questa foto per Lia");
+  const thumb = await app.request(`/api/chats/${chat.meta.id}/attachments/${att.id}?max=100`);
+  assert.equal(thumb.headers.get("content-type"), "image/jpeg");
+  const unknown = await app.request(`/api/chats/${chat.meta.id}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text: "x", attachments: ["att_00000000"] }),
+  });
+  assert.equal(unknown.status, 404);
+});
+
+test("modelli OpenAI: solo la famiglia GPT-6.1", async () => {
+  const m = await api("GET", "/chats/models");
+  const openai = m.providers.find((p: { provider: string }) => p.provider === "openai");
+  assert.ok(openai.models.every((x: { id: string }) => x.id.startsWith("gpt-6.1-")));
+  assert.ok(openai.models.some((x: { id: string }) => x.id === "gpt-6.1-terra"));
+});

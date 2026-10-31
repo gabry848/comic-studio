@@ -13,7 +13,7 @@ export * from "./layout.js";
 export * from "./snapshot.js";
 export { getConfig, loadEnvFiles, PROJECT_ROOT, type Config, type EngineId, type Quality } from "./config.js";
 export { ENGINE_IDS, getEngine } from "./engines/index.js";
-export { figureFile, imageForModel, previewDataUrl, previewFile, saveImageVersion } from "./images.js";
+export { figureFile, imageForModel, previewDataUrl, previewFile, saveImageVersion, SHEET_VIEWS, sheetViewFile, type SheetView } from "./images.js";
 export { renderStory } from "./render.js";
 export { exportCbz, exportPdf } from "./export.js";
 

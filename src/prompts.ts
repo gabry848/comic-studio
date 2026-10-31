@@ -214,21 +214,35 @@ export function locationPrompt(story: Story, l: Location): string {
 /** Massimo di immagini dell'autore passate come riferimento a una model sheet o a un luogo. */
 const MAX_UPLOAD_REFS = 4;
 
-function uploadRefs(uploads: ImageVersion[], label: string): { refs: RefSpec[]; line: string } {
-  const refs = uploads.slice(-MAX_UPLOAD_REFS).map((u) => ({ label, file: u.file }));
-  if (!refs.length) return { refs, line: "" };
-  const n = refs.length === 1 ? "reference image 1 shows" : `reference images 1-${refs.length} show`;
-  return { refs, line: `REFERENCES: ${n} the subject as provided by the author: keep its identity, shapes, colors and details, but redraw it in the STYLE below.` };
+function uploadRefs(uploads: ImageVersion[], label: string): RefSpec[] {
+  return uploads.slice(-MAX_UPLOAD_REFS).map((u) => ({ label, file: u.file }));
 }
 
+const refWords = (n: number) => (n === 1 ? "reference image 1" : `reference images 1-${n}`);
+
+/**
+ * Model sheet: con le immagini dell'autore l'identità viene da quelle e il testo
+ * resta secondario, altrimenti il modello segue la descrizione e ignora le foto.
+ */
 export function characterSheetPackage(story: Story, c: Character): GenPackage {
-  const { refs, line } = uploadRefs(c.uploads, `author reference of ${c.name}`);
-  return { prompt: [characterSheetPrompt(story, c), line].filter(Boolean).join("\n"), refs };
+  const refs = uploadRefs(c.uploads, `author reference of ${c.name}`);
+  const base = characterSheetPrompt(story, c);
+  if (!refs.length) return { prompt: base, refs };
+  const [first, ...rest] = base.split("\n");
+  const identity = [
+    `IDENTITY: ${c.name} is the person shown in ${refWords(refs.length)} (photos or drawings provided by the author).`,
+    "Reproduce faithfully: face shape, eyes, nose, mouth, eyebrows, skin tone, freckles or marks, apparent age, hair colour, length and texture, body type.",
+    "Translate them into the STYLE below without changing who they are. The references always win over the written notes: use the notes only for what the references do not show (outfit, accessories, attitude).",
+  ].join("\n");
+  return { prompt: [first, identity, ...rest.map((l) => l.replace(/^APPEARANCE:/, "WRITTEN NOTES (secondary to the references):"))].join("\n"), refs };
 }
 
 export function locationPackage(story: Story, l: Location): GenPackage {
-  const { refs, line } = uploadRefs(l.uploads, `author reference of ${l.name}`);
-  return { prompt: [locationPrompt(story, l), line].filter(Boolean).join("\n"), refs };
+  const refs = uploadRefs(l.uploads, `author reference of ${l.name}`);
+  const base = locationPrompt(story, l);
+  if (!refs.length) return { prompt: base, refs };
+  const line = `REFERENCES: ${refWords(refs.length)} show this place as provided by the author: keep its layout, architecture, landmarks and colours, redrawn in the STYLE below. The references win over the written description.`;
+  return { prompt: [base, line].join("\n"), refs };
 }
 
 /** Prova di stile: una scena di esempio disegnata con lo stile grafico della storia. */

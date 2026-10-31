@@ -42,6 +42,12 @@ function withExtraModels<T extends Provider<any>>(base: T): T {
   return p;
 }
 
+/** Modelli mostrati nella scelta, per provider (gli altri restano utilizzabili se già scelti). */
+const VISIBLE: Partial<Record<string, string[]>> = {
+  openai: ["gpt-6.1-terra", "gpt-6.1-luna", "gpt-6.1-sol"],
+};
+const visible = (m: Model<any>) => !VISIBLE[m.provider] || VISIBLE[m.provider]!.includes(m.id);
+
 export const models = createModels();
 models.setProvider(anthropicProvider());
 models.setProvider(withExtraModels(openaiProvider()));
@@ -86,7 +92,7 @@ export async function listChatModels() {
   for (const p of models.getProviders()) {
     const id = p.id;
     if (!(CHAT_PROVIDERS as readonly string[]).includes(id) && !id.startsWith("faux")) continue;
-    out.push({ provider: id, configured: await isConfigured(id), models: models.getModels(id).map(info) });
+    out.push({ provider: id, configured: await isConfigured(id), models: models.getModels(id).filter(visible).map(info) });
   }
   return out;
 }
@@ -111,7 +117,7 @@ export async function defaultModelRef(saved?: string): Promise<string> {
   }
   for (const p of [...CHAT_PROVIDERS, ...models.getProviders().map((x) => x.id).filter((id) => id.startsWith("faux"))]) {
     if (!(await isConfigured(p))) continue;
-    const list = models.getModels(p);
+    const list = models.getModels(p).filter(visible);
     const pick = PREFERRED[p]?.map((id) => list.find((m) => m.id === id)).find(Boolean) ?? list[0];
     if (pick) return `${pick.provider}/${pick.id}`;
   }

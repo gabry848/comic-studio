@@ -55,55 +55,74 @@ export async function previewFile(storyId: string, file: string, maxSide = 512):
   return cache;
 }
 
+/** Le viste di una model sheet (vedi characterSheetPrompt): 4 pose in alto, 3 espressioni in basso. */
+export const SHEET_VIEWS = ["front", "three-quarter", "side", "back", "neutral", "joyful", "angry"] as const;
+export type SheetView = (typeof SHEET_VIEWS)[number];
+
+/** Prima riga vuota (tutta sfondo) tra le pose e i primi piani: lì si divide la sheet. */
+function sheetSplit(data: Buffer, info: { width: number; height: number; channels: number }, bg: number[]): number {
+  const inked = (y: number) => {
+    for (let x = 0; x < info.width; x += 3) {
+      const i = (y * info.width + x) * info.channels;
+      if (Math.abs(data[i]! - bg[0]!) + Math.abs(data[i + 1]! - bg[1]!) + Math.abs(data[i + 2]! - bg[2]!) > 45) return true;
+    }
+    return false;
+  };
+  for (let y = Math.round(info.height * 0.4); y < Math.round(info.height * 0.85); y++) if (!inked(y)) return y;
+  return Math.round(info.height * 0.68);
+}
+
 /**
- * Figura intera di un personaggio ritagliata dalla sua model sheet: la vista
- * frontale è la prima in alto a sinistra (vedi characterSheetPrompt). Il taglio
- * in basso cade sulla prima riga vuota sotto la figura, prima dei primi piani;
- * poi la figura viene centrata su sfondo uguale a quello della sheet, in 4:5.
+ * Una vista ritagliata dalla model sheet: la sua cella (colonna della fila in
+ * alto o in basso), rifilata sullo sfondo e centrata nel rapporto `aspect`
+ * (larghezza/altezza). Il risultato è in cache accanto alla storia.
  */
-export async function figureFile(storyId: string, file: string, maxSide = 600): Promise<string> {
+export async function sheetViewFile(storyId: string, file: string, view: SheetView, maxSide = 600, aspect = 0.62): Promise<string> {
+  const index = SHEET_VIEWS.indexOf(view);
+  const isHead = index >= 4;
+  const ratio = isHead ? 1 : aspect;
   const src = storyFile(storyId, file);
-  const cache = storyFile(storyId, `cache/figure-${maxSide}/${file.replace(/[\\/]/g, "__")}.jpg`);
+  const cache = storyFile(storyId, `cache/view-${view}-${maxSide}-${ratio}/${file.replace(/[\\/]/g, "__")}.jpg`);
   const srcStat = await fs.stat(src);
   if (existsSync(cache) && (await fs.stat(cache)).mtimeMs >= srcStat.mtimeMs) return cache;
 
-  const { width = 0, height = 0 } = await sharp(src).metadata();
-  const colW = Math.round(width * 0.27);
-  const { data, info } = await sharp(src).extract({ left: 0, top: 0, width: colW, height }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  const px = (x: number, y: number) => (y * info.width + x) * info.channels;
-  const bg = [data[px(2, 2)]!, data[px(2, 2) + 1]!, data[px(2, 2) + 2]!];
-  const inked = (y: number) => {
-    let n = 0;
-    for (let x = 0; x < info.width; x += 2) {
-      const i = px(x, y);
-      if (Math.abs(data[i]! - bg[0]!) + Math.abs(data[i + 1]! - bg[1]!) + Math.abs(data[i + 2]! - bg[2]!) > 45) n++;
-    }
-    return n;
-  };
-  let cut = Math.round(height * 0.7);
-  for (let y = Math.round(height * 0.4); y < Math.round(height * 0.85); y++) {
-    if (inked(y) === 0) {
-      cut = y;
-      break;
-    }
-  }
+  const { data, info } = await sharp(src).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const at = (2 * info.width + 2) * info.channels;
+  const bg = [data[at]!, data[at + 1]!, data[at + 2]!];
   const background = { r: bg[0]!, g: bg[1]!, b: bg[2]! };
-  const region = await sharp(src).extract({ left: 0, top: 0, width: colW, height: cut }).toBuffer();
-  const fig = await sharp(region).trim({ background, threshold: 18 }).toBuffer({ resolveWithObject: true });
+  const split = sheetSplit(data, info, bg);
+  const cols = isHead ? 3 : 4;
+  const col = isHead ? index - 4 : index;
+  const left = Math.floor((info.width / cols) * col);
+  const width = Math.floor(info.width / cols);
+  const top = isHead ? split : 0;
+  const height = isHead ? info.height - split : split;
+  const cell = await sharp(src).extract({ left, top, width, height }).toBuffer();
+  const fig = await sharp(cell).trim({ background, threshold: 18 }).toBuffer({ resolveWithObject: true });
   const w = fig.info.width;
   const h = fig.info.height;
-  const H = Math.round(h * 1.12);
-  const W = Math.max(Math.round(H * 0.8), w + 24);
-  const top = Math.round((H - h) / 2);
-  const left = Math.round((W - w) / 2);
-  const padded = await sharp(fig.data).extend({ top, bottom: H - h - top, left, right: W - w - left, background }).toBuffer();
+  // margine attorno alla figura, poi allargata al rapporto voluto
+  let H = Math.round(h * (isHead ? 1.1 : 1.08));
+  let W = Math.round(H * ratio);
+  if (W < w * 1.08) {
+    W = Math.round(w * 1.08);
+    H = Math.round(W / ratio);
+  }
+  const padTop = Math.round((H - h) / 2);
+  const padLeft = Math.round((W - w) / 2);
+  const padded = await sharp(fig.data).extend({ top: padTop, bottom: H - h - padTop, left: padLeft, right: W - w - padLeft, background }).toBuffer();
   const out = await sharp(padded)
-    .resize({ width: Math.round(maxSide * 0.8), height: maxSide, fit: "cover" })
+    .resize({ width: Math.round(maxSide * Math.min(1, ratio)), height: Math.round(maxSide / Math.max(1, ratio)), fit: "cover" })
     .jpeg({ quality: 85 })
     .toBuffer();
   await fs.mkdir(path.dirname(cache), { recursive: true });
   await fs.writeFile(cache, out);
   return cache;
+}
+
+/** Figura intera frontale (4:5), usata nelle schede dei personaggi. */
+export function figureFile(storyId: string, file: string, maxSide = 600): Promise<string> {
+  return sheetViewFile(storyId, file, "front", maxSide, 0.8);
 }
 
 /** Anteprima JPEG come data URL, con cache su disco. */

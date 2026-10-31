@@ -1,6 +1,8 @@
+import fs from "node:fs/promises";
 import { Hono } from "hono";
+import sharp from "sharp";
 import { z } from "../core.js";
-import { body } from "../http.js";
+import { body, HttpError } from "../http.js";
 import { defaultModelRef, listChatModels } from "../agent/models.js";
 import { SECTIONS } from "../agent/prompts.js";
 import { ChatSession } from "../agent/session.js";
@@ -59,9 +61,29 @@ chats.patch("/:id", async (c) => {
 });
 
 chats.post("/:id/messages", async (c) => {
-  const { text, view } = await body(c, z.object({ text: z.string().min(1), view: View.default({}) }));
-  await (await ChatSession.get(c.req.param("id"))).send(text, view);
+  const { text, view, attachments } = await body(c, z.object({ text: z.string().min(1), view: View.default({}), attachments: z.array(z.string()).max(8).default([]) }));
+  await (await ChatSession.get(c.req.param("id"))).send(text, view, attachments);
   return c.json({ ok: true }, 202);
+});
+
+/** Immagine allegata dall'utente (trascinata, incollata o scelta): resta in attesa del prossimo messaggio. */
+chats.post("/:id/attachments", async (c) => {
+  const form = await c.req.parseBody();
+  const file = form.file;
+  if (!(file instanceof File)) throw new HttpError(400, "Manca il file (campo 'file')");
+  if (!file.type.startsWith("image/")) throw new HttpError(400, "Si possono allegare solo immagini");
+  const session = await ChatSession.get(c.req.param("id"));
+  return c.json(await session.addAttachment(Buffer.from(await file.arrayBuffer()), file.name || "immagine"));
+});
+
+chats.get("/:id/attachments/:att", async (c) => {
+  const session = await ChatSession.get(c.req.param("id"));
+  const max = Math.min(2048, Math.max(64, Number(c.req.query("max") ?? 400)));
+  const buf = await sharp(await fs.readFile(session.attachmentPath(c.req.param("att"))))
+    .resize({ width: max, height: max, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 82 })
+    .toBuffer();
+  return c.body(new Uint8Array(buf), 200, { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" });
 });
 
 chats.post("/:id/steer", async (c) => {

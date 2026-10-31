@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Agent, type AgentEvent, type AgentMessage } from "@earendil-works/pi-agent-core";
+import type { ImageContent } from "@earendil-works/pi-ai";
+import sharp from "sharp";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { publish } from "../bus.js";
 import { budgetStatus, getConfig, loadProject, newId, withLock, writeAtomic, z } from "../core.js";
@@ -28,6 +30,8 @@ export const ChatMeta = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   pendingGate: z.object({ type: z.enum(GATE_TYPES), storyId: z.string(), message: z.string(), at: z.string() }).optional(),
+  /** Immagini allegate ai messaggi: file in <dataDir>/chats/<id>/<attId>.png */
+  attachments: z.array(z.object({ id: z.string(), name: z.string(), at: z.string() })).default([]),
 });
 export type ChatMeta = z.infer<typeof ChatMeta>;
 
@@ -56,6 +60,7 @@ export interface UiMessage {
   tools: UiToolCall[];
   at: number;
   error?: string;
+  attachments?: string[];
 }
 
 const chatsDir = () => path.join(getConfig().dataDir, "chats");
@@ -63,6 +68,15 @@ const chatFile = (id: string) => {
   if (!/^chat_[a-f0-9]{8}$/.test(id)) throw new Error(`chatId non valido: ${id}`);
   return path.join(chatsDir(), `${id}.json`);
 };
+
+const ATT_ID = /^att_[a-f0-9]{8}$/;
+const attachmentFile = (chatId: string, attId: string) => {
+  if (!ATT_ID.test(attId)) throw new Error(`Allegato non valido: ${attId}`);
+  return path.join(chatsDir(), chatId.replace(/[^a-z0-9_]/g, ""), `${attId}.png`);
+};
+
+/** Id degli allegati citati nel blocco <allegati> di un messaggio utente. */
+const attachmentIds = (text: string) => [...(text.match(/<allegati>[\s\S]*?<\/allegati>/)?.[0].matchAll(/att_[a-f0-9]{8}/g) ?? [])].map((m) => m[0]);
 
 const label = (name: string) => toolDef(name)?.label ?? name;
 const textOf = (content: unknown): string =>
@@ -81,7 +95,9 @@ export function transcriptForUi(messages: AgentMessage[]): UiMessage[] {
   const byCall = new Map<string, UiToolCall>();
   for (const m of messages as { role: string; content: unknown; timestamp?: number; toolCallId?: string; isError?: boolean; errorMessage?: string }[]) {
     if (m.role === "user") {
-      out.push({ role: "user", text: stripContext(textOf(m.content)), tools: [], at: m.timestamp ?? 0 });
+      const raw = textOf(m.content);
+      const atts = attachmentIds(raw);
+      out.push({ role: "user", text: stripContext(raw), tools: [], at: m.timestamp ?? 0, ...(atts.length ? { attachments: atts } : {}) });
     } else if (m.role === "assistant") {
       const blocks = (m.content as { type: string; text?: string; id?: string; name?: string }[]) ?? [];
       const tools = blocks.filter((b) => b.type === "toolCall").map((b) => ({ id: b.id!, name: b.name!, label: label(b.name!) }));
@@ -133,7 +149,28 @@ export class ChatSession {
         return { wait: true };
       },
       delegate: (role, task, signal) => this.delegate(role, task, signal),
+      attachment: (attId) => this.attachment(attId),
     };
+  }
+
+  private attachment(attId: string): { file: string; name: string } {
+    const a = this.meta.attachments.find((x) => x.id === attId);
+    if (!a) throw new Error(`Allegato ${attId} non trovato in questa chat`);
+    return { file: attachmentFile(this.meta.id, attId), name: a.name };
+  }
+
+  /** Salva un'immagine allegata dall'utente (normalizzata in PNG, lato lungo ≤ 2048). */
+  async addAttachment(data: Buffer, name: string): Promise<{ id: string; name: string }> {
+    const id = newId("att");
+    const png = await sharp(data).rotate().resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true }).png().toBuffer();
+    await writeAtomic(attachmentFile(this.meta.id, id), png);
+    this.meta.attachments.push({ id, name, at: new Date().toISOString() });
+    await this.save();
+    return { id, name };
+  }
+
+  attachmentPath(attId: string): string {
+    return this.attachment(attId).file;
   }
 
   private async init(messages: AgentMessage[]) {
@@ -201,6 +238,7 @@ export class ChatSession {
   private async delegate(role: DelegateRole, task: string, signal?: AbortSignal): Promise<string> {
     const childCtx: ToolContext = {
       projectId: this.meta.projectId,
+      attachment: (attId) => this.attachment(attId),
       gate: () => ({ wait: false }),
       delegate: async () => {
         throw new Error("Un sub-agent non può delegare");
@@ -233,9 +271,20 @@ export class ChatSession {
     return textOf(last.content) || `${role}: lavoro completato.`;
   }
 
-  /** Invia un messaggio dell'utente; la risposta arriva come eventi SSE. */
-  async send(text: string, view: ChatView): Promise<void> {
+  /** Invia un messaggio dell'utente (con eventuali immagini allegate); la risposta arriva come eventi SSE. */
+  async send(text: string, view: ChatView, attachments: string[] = []): Promise<void> {
     if (this.running) throw new Error("L'agent sta già lavorando: usa Interrompi per correggerlo o Ferma per fermarlo");
+    const atts = attachments.map((id) => ({ id, ...this.attachment(id) }));
+    const images: ImageContent[] = await Promise.all(
+      atts.map(async (a) => ({
+        type: "image" as const,
+        mimeType: "image/jpeg",
+        data: (await sharp(a.file).resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()).toString("base64"),
+      })),
+    );
+    const attBlock = atts.length
+      ? `<allegati>\nImmagini allegate a questo messaggio, nell'ordine (usa questi id con reference_add):\n${atts.map((a) => `${a.id} · ${a.name}`).join("\n")}\n</allegati>\n\n`
+      : "";
     this.meta.pendingGate = undefined;
     const b = await budgetStatus();
     this.runStartSpent = b.spentUsd + b.inFlightUsd;
@@ -243,7 +292,7 @@ export class ChatSession {
     if (view.storyId) this.meta.storyId = view.storyId;
     if (this.meta.title === "Nuova chat") this.meta.title = text.slice(0, 60);
     await this.save();
-    void this.agent.prompt(`${ctx}\n\n${text}`).catch((e: Error) => this.emit({ kind: "error", message: e.message }));
+    void this.agent.prompt(`${ctx}\n\n${attBlock}${text}`, images.length ? images : undefined).catch((e: Error) => this.emit({ kind: "error", message: e.message }));
   }
 
   /** Correzione mentre lavora: arriva all'agent dopo i tool in corso. */

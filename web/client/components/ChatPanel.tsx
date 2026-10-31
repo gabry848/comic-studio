@@ -29,6 +29,15 @@ interface Live {
 
 const EMPTY_LIVE: Live = { stream: "", tools: {} };
 
+/** Immagine in attesa di essere inviata con il prossimo messaggio. */
+interface Pending {
+  key: string;
+  url: string;
+  name: string;
+  id?: string;
+  error?: string;
+}
+
 const PLACEHOLDER: Partial<Record<ChatSection, string>> = {
   general: "Dimmi cosa vuoi fare: «un fumetto di 4 tavole su un faro che si riaccende»",
   characters: "Es. «crea i personaggi della storia» o «Lia ha i capelli lunghi»",
@@ -104,6 +113,7 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
   const [text, setText] = useState("");
   const [sendError, setSendError] = useState<string>();
   const [history, setHistory] = useState(variant === "page");
+  const [pending, setPending] = useState<Pending[]>([]);
   const [hiddenReplyAt, setHiddenReplyAt] = useState(0);
   const view = chat.data;
   const chatId = view?.meta.id;
@@ -160,6 +170,30 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId]);
 
+  // immagini trascinate, incollate o scelte: si caricano subito e partono col prossimo messaggio
+  async function attach(files: File[]) {
+    if (!chatId) return;
+    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
+      const item: Pending = { key: crypto.randomUUID(), url: URL.createObjectURL(file), name: file.name };
+      setPending((p) => [...p, item]);
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        const { id } = await api<{ id: string }>("POST", `/chats/${chatId}/attachments`, fd);
+        setPending((p) => p.map((x) => (x.key === item.key ? { ...x, id } : x)));
+      } catch (e) {
+        setPending((p) => p.map((x) => (x.key === item.key ? { ...x, error: (e as Error).message } : x)));
+      }
+    }
+  }
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
+  useEffect(() => {
+    const onAttach = (e: Event) => void attachRef.current((e as CustomEvent<File[]>).detail);
+    window.addEventListener("chat:attach", onAttach);
+    return () => window.removeEventListener("chat:attach", onAttach);
+  }, []);
+
   // primo messaggio scritto alla creazione del progetto: parte da solo, una volta
   const sentInitial = useRef(false);
   useEffect(() => {
@@ -169,20 +203,32 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPrompt, view]);
 
+  const ready = pending.filter((p) => p.id).map((p) => p.id!);
+  const uploading = pending.some((p) => !p.id && !p.error);
+
   async function send(preset?: string) {
-    const t = (preset ?? text).trim();
-    if (!t || !chatId) return;
+    const attachments = preset ? [] : ready;
+    const t = (preset ?? text).trim() || (attachments.length ? "Guarda le immagini allegate." : "");
+    if (!t || !chatId || (!preset && uploading)) return;
     setSendError(undefined);
-    if (!preset) setText("");
+    if (!preset) {
+      setText("");
+      setPending([]);
+    }
     try {
       if (running) {
         await api("POST", `/chats/${chatId}/steer`, { text: t });
       } else {
-        patchView((v) => ({ ...v, meta: { ...v.meta, pendingGate: undefined }, transcript: [...v.transcript, { role: "user", text: t, tools: [], at: Date.now() }] }));
+        patchView((v) => ({
+          ...v,
+          meta: { ...v.meta, pendingGate: undefined },
+          transcript: [...v.transcript, { role: "user", text: t, tools: [], at: Date.now(), ...(attachments.length ? { attachments } : {}) }],
+        }));
         setRunning(true);
         setHiddenReplyAt(0);
         await api("POST", `/chats/${chatId}/messages`, {
           text: t,
+          attachments,
           view: { storyId: ctx.storyId, section: ctx.section, entityKind: ctx.entityKind, entityId: ctx.entityId },
         });
       }
@@ -229,7 +275,10 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
       meta={view?.meta}
       onPatch={patch}
       onNewChat={() => void newChat()}
-      disabled={!chatId}
+      disabled={!chatId || uploading}
+      pending={running ? [] : pending}
+      onRemovePending={(key) => setPending((p) => p.filter((x) => x.key !== key))}
+      onPick={(files) => void attach(files)}
     />
   );
 
@@ -249,7 +298,7 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
   if (variant === "page") {
     return (
       <section className="flex h-full min-h-0 flex-col">
-        <Conversation messages={transcript} live={live} running={running} subTools={subTools} empty={PLACEHOLDER.general!} className="flex-1" />
+        <Conversation chatId={chatId} messages={transcript} live={live} running={running} subTools={subTools} empty={PLACEHOLDER.general!} className="flex-1" />
         <div className="mx-auto w-full max-w-3xl space-y-2 px-4 pt-2 pb-4">
           {notes}
           {composer}
@@ -264,7 +313,7 @@ export function ChatPanel({ ctx, variant, initialPrompt }: { ctx: ChatContext; v
       <div className="pointer-events-auto w-full max-w-2xl space-y-2">
         {history && (
           <div className="rounded-2xl bg-white/95 shadow-xl ring-1 ring-zinc-200 backdrop-blur dark:bg-zinc-900/95 dark:ring-zinc-800">
-            <Conversation messages={transcript} live={live} running={running} subTools={subTools} empty="Ancora nessun messaggio." className="max-h-[50vh]" />
+            <Conversation chatId={chatId} messages={transcript} live={live} running={running} subTools={subTools} empty="Ancora nessun messaggio." className="max-h-[50vh]" />
           </div>
         )}
         {showReply && (
@@ -302,8 +351,12 @@ function Composer(p: {
   onPatch: (p: Partial<Pick<ChatMeta, "autonomous" | "model" | "effort">>) => void;
   onNewChat: () => void;
   disabled: boolean;
+  pending: Pending[];
+  onRemovePending: (key: string) => void;
+  onPick: (files: File[]) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const [menu, setMenu] = useState(false);
   const { setText } = p;
   useEffect(() => {
@@ -339,6 +392,28 @@ function Composer(p: {
           </button>
         </div>
       )}
+      {p.pending.length > 0 && (
+        <div className="flex flex-wrap gap-2 px-3 pt-3">
+          {p.pending.map((a) => (
+            <div key={a.key} title={a.error ?? a.name} className={cx("group relative size-14 overflow-hidden rounded-lg ring-1", a.error ? "ring-red-400" : "ring-zinc-200 dark:ring-zinc-700")}>
+              <img src={a.url} alt={a.name} className={cx("size-full object-cover", !a.id && !a.error && "opacity-50")} />
+              {!a.id && !a.error && (
+                <span className="absolute inset-0 flex items-center justify-center">
+                  <span className="size-4 animate-spin rounded-full border-2 border-accent border-r-transparent" />
+                </span>
+              )}
+              <button
+                type="button"
+                aria-label="Togli l'immagine"
+                onClick={() => p.onRemovePending(a.key)}
+                className="absolute top-0.5 right-0.5 flex size-5 items-center justify-center rounded-full bg-black/60 text-xs text-white opacity-0 group-hover:opacity-100"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -362,8 +437,29 @@ function Composer(p: {
               p.onSend();
             }
           }}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+            if (!files.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            p.onPick(files);
+          }}
           placeholder={p.placeholder}
           className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-zinc-400"
+        />
+        <IconButton label="Allega immagini" onClick={() => fileRef.current?.click()}>
+          <Icon d="M21 12.5l-8.5 8.5a5 5 0 01-7-7L14 5.5a3.5 3.5 0 015 5L10.5 19a2 2 0 01-3-3L15 8.5" />
+        </IconButton>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            p.onPick(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
         />
         <IconButton label="Impostazioni della chat" active={menu} onClick={() => setMenu((m) => !m)}>
           <Icon d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6" />
@@ -371,7 +467,7 @@ function Composer(p: {
         <button
           type="submit"
           aria-label={p.running ? "Invia l'indicazione" : "Invia"}
-          disabled={!p.text.trim() || p.disabled}
+          disabled={(!p.text.trim() && !p.pending.some((a) => a.id)) || p.disabled}
           className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-white transition hover:brightness-110 disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800"
         >
           <Icon d="M12 19V5M5 12l7-7 7 7" />
@@ -446,7 +542,23 @@ function ChatMenu({ meta, onPatch, onNewChat, onClose }: { meta: ChatMeta; onPat
   );
 }
 
-function Conversation({ messages, live, running, subTools, empty, className }: { messages: UiMessage[]; live: Live; running: boolean; subTools: UiToolCall[]; empty: string; className?: string }) {
+function Conversation({
+  chatId,
+  messages,
+  live,
+  running,
+  subTools,
+  empty,
+  className,
+}: {
+  chatId?: string;
+  messages: UiMessage[];
+  live: Live;
+  running: boolean;
+  subTools: UiToolCall[];
+  empty: string;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
@@ -456,7 +568,7 @@ function Conversation({ messages, live, running, subTools, empty, className }: {
       <div className="mx-auto max-w-3xl space-y-4 px-4 py-4">
         {messages.length === 0 && !running && <p className="py-8 text-center text-sm text-zinc-400">{empty}</p>}
         {messages.map((m, i) => (
-          <Message key={i} m={m} live={live.tools} />
+          <Message key={i} m={m} live={live.tools} chatId={chatId} />
         ))}
         {running && live.stream && <Prose text={live.stream} />}
         {running && subTools.length > 0 && <p className="text-xs text-zinc-400">{subTools.map(activity).join(" · ")}</p>}
@@ -465,9 +577,20 @@ function Conversation({ messages, live, running, subTools, empty, className }: {
   );
 }
 
-function Message({ m, live }: { m: UiMessage; live: Record<string, UiToolCall> }) {
+function Message({ m, live, chatId }: { m: UiMessage; live: Record<string, UiToolCall>; chatId?: string }) {
   if (m.role === "user") {
-    return <div className="ml-auto w-fit max-w-[85%] rounded-2xl bg-zinc-100 px-3.5 py-2 text-sm whitespace-pre-wrap dark:bg-zinc-800">{m.text}</div>;
+    return (
+      <div className="ml-auto flex w-fit max-w-[85%] flex-col items-end gap-1.5">
+        {m.attachments && chatId && (
+          <div className="flex flex-wrap justify-end gap-1.5">
+            {m.attachments.map((id) => (
+              <img key={id} src={`/api/chats/${chatId}/attachments/${id}?max=240`} alt="" className="size-20 rounded-xl object-cover ring-1 ring-zinc-200 dark:ring-zinc-700" />
+            ))}
+          </div>
+        )}
+        <div className="rounded-2xl bg-zinc-100 px-3.5 py-2 text-sm whitespace-pre-wrap dark:bg-zinc-800">{m.text}</div>
+      </div>
+    );
   }
   const tools = m.tools.map((t) => ({ ...t, ...live[t.id] }));
   const failed = tools.filter((t) => t.isError);

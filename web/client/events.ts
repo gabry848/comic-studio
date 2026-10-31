@@ -43,3 +43,9 @@ export function useLiveEvents(): void {
 export function prefillChat(text: string): void {
   window.dispatchEvent(new CustomEvent("chat:prefill", { detail: text }));
 }
+
+/** Allega immagini alla chat aperta (trascinate o incollate nella sezione). */
+export function attachToChat(files: File[]): void {
+  const images = files.filter((f) => f.type.startsWith("image/"));
+  if (images.length) window.dispatchEvent(new CustomEvent("chat:attach", { detail: images }));
+}

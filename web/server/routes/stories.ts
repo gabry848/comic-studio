@@ -27,6 +27,9 @@ import {
   Preferences,
   figureFile,
   previewFile,
+  SHEET_VIEWS,
+  sheetViewFile,
+  type SheetView,
   productionSummary,
   QualityEnum,
   regeneratePanel,
@@ -299,7 +302,8 @@ const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg"
 
 /**
  * Immagine della storia: ridotta e in cache (max = lato lungo), l'originale con
- * max=0, oppure con variant=figure la figura frontale ritagliata da una model sheet.
+ * max=0, oppure da una model sheet: variant=figure (figura frontale 4:5) o
+ * variant=view-<vista> (front, three-quarter, side, back, neutral, joyful, angry).
  */
 stories.get("/:sid/image", async (c) => {
   const sid = c.req.param("sid");
@@ -307,8 +311,16 @@ stories.get("/:sid/image", async (c) => {
   if (!file) throw new HttpError(400, "Manca il parametro file");
   const max = Number(c.req.query("max") ?? 512);
   const side = Math.min(2048, Math.max(128, max));
-  const full =
-    c.req.query("variant") === "figure" ? await figureFile(sid, file, side) : max > 0 ? await previewFile(sid, file, side) : storyFile(sid, file);
+  const variant = c.req.query("variant");
+  const view = variant?.startsWith("view-") ? (variant.slice(5) as SheetView) : undefined;
+  if (view && !SHEET_VIEWS.includes(view)) throw new HttpError(400, `Vista sconosciuta: ${view}`);
+  const full = view
+    ? await sheetViewFile(sid, file, view, side)
+    : variant === "figure"
+      ? await figureFile(sid, file, side)
+      : max > 0
+        ? await previewFile(sid, file, side)
+        : storyFile(sid, file);
   const type = MIME[path.extname(full).toLowerCase()] ?? "application/octet-stream";
   return c.body(new Uint8Array(await fs.readFile(full)), 200, { "content-type": type, "cache-control": "private, max-age=31536000, immutable" });
 });

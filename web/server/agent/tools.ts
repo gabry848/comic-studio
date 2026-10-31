@@ -1,9 +1,11 @@
 import { Type } from "@earendil-works/pi-ai";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import fs from "node:fs/promises";
 import { publish } from "../bus.js";
 import {
   addPitches,
   addStyleTest,
+  addUpload,
   applyLayout,
   approveDesign,
   approveStyleSample,
@@ -72,6 +74,8 @@ import {
 
 export interface ToolContext {
   projectId?: string;
+  /** File e nome di un'immagine allegata dall'utente in questa chat. */
+  attachment(attId: string): { file: string; name: string };
   /** Il regista chiede una decisione all'utente (modalità per parti) o decide da solo. */
   gate(type: GateType, storyId: string, message: string): { wait: boolean };
   /** Lancia un sub-agent con il ruolo indicato e restituisce il suo riassunto. */
@@ -269,6 +273,21 @@ export const TOOL_DEFS: ToolDef[] = [
     run: async (a) => {
       await useUploadAsSheet(a.storyId, a.kind, a.id, a.uploadId);
       return "Immagine approvata come riferimento.";
+    },
+  }),
+  def({
+    name: "reference_add",
+    label: "Salva immagini di riferimento",
+    description:
+      "Salva immagini allegate dall'utente in chat (id att_… nel blocco <allegati>) come riferimento di un personaggio o di un luogo. Da quel momento design_generate le passa al modello d'immagine.",
+    schema: z.object({ storyId, kind: z.enum(["character", "location"]), id: z.string(), attachmentIds: z.array(z.string()).min(1) }),
+    run: async (a, ctx) => {
+      const saved: string[] = [];
+      for (const att of a.attachmentIds) {
+        const { file, name } = ctx.attachment(att);
+        saved.push((await addUpload(a.storyId, a.kind, a.id, await fs.readFile(file), name)).id);
+      }
+      return `Salvate ${saved.length} immagini di riferimento (${saved.join(", ")}).`;
     },
   }),
   def({

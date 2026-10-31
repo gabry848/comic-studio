@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useParams } from "react-router";
 import { get, type Project, type StorySummary } from "../api";
-import { useLiveEvents } from "../events";
+import { attachToChat, useLiveEvents } from "../events";
 import { cx } from "./ui";
 
 /** Layout: barra laterale (progetto → storie → sezioni) e area principale. */
@@ -97,10 +98,53 @@ export function Shell() {
   );
 }
 
-/** Pagina di sezione: contenuto che scorre, chat fluttuante sopra in fondo. */
+/**
+ * Pagina di sezione: contenuto che scorre, chat fluttuante sopra in fondo.
+ * Le immagini trascinate o incollate nella sezione finiscono allegate alla chat.
+ */
 export function SectionLayout({ title, actions, children, chat }: { title: string; actions?: React.ReactNode; children: React.ReactNode; chat: React.ReactNode }) {
+  const [dragging, setDragging] = useState(false);
+  const depth = useRef(0);
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+
+  useEffect(() => {
+    if (!chat) return;
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
+      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+      if (!files.length) return;
+      e.preventDefault();
+      attachToChat(files);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [chat]);
+
   return (
-    <div className="relative h-full min-h-0">
+    <div
+      className="relative h-full min-h-0"
+      onDragEnter={(e) => {
+        if (!chat || !hasFiles(e)) return;
+        depth.current++;
+        setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (chat && hasFiles(e)) e.preventDefault();
+      }}
+      onDragLeave={() => {
+        if (--depth.current <= 0) {
+          depth.current = 0;
+          setDragging(false);
+        }
+      }}
+      onDrop={(e) => {
+        if (!chat || !hasFiles(e)) return;
+        e.preventDefault();
+        depth.current = 0;
+        setDragging(false);
+        attachToChat(Array.from(e.dataTransfer.files));
+      }}
+    >
       <div className="h-full overflow-y-auto">
         <div className="mx-auto max-w-6xl px-6 pt-6 pb-48">
           <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -110,6 +154,11 @@ export function SectionLayout({ title, actions, children, chat }: { title: strin
           {children}
         </div>
       </div>
+      {dragging && (
+        <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-3xl border-2 border-dashed border-accent bg-accent-soft/80 backdrop-blur-sm dark:bg-orange-950/80">
+          <p className="text-lg font-medium text-accent">Rilascia le immagini: le allego alla chat</p>
+        </div>
+      )}
       {chat}
     </div>
   );

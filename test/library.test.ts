@@ -46,7 +46,8 @@ test("upload: riferimento per la model sheet e approvazione diretta", async () =
   let story = await core.loadStory(s.id);
   const cand = story.characters[0]!.sheet.candidates[0]!;
   assert.deepEqual(cand.refs, [up.file], "la proposta usa l'immagine caricata come riferimento");
-  assert.match(cand.prompt, /REFERENCES: reference image 1/);
+  assert.match(cand.prompt, /IDENTITY: Nora is the person shown in reference image 1/);
+  assert.match(cand.prompt, /WRITTEN NOTES \(secondary to the references\): tall woman/);
   await core.useUploadAsSheet(s.id, "character", "nora", up.id);
   story = await core.loadStory(s.id);
   assert.equal(story.characters[0]!.sheet.approvedId, up.id);

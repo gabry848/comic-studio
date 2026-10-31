@@ -122,8 +122,23 @@ export class OpenAIEngine implements ImageEngine {
     return this.post("/images/generations", JSON.stringify(this.commonFields(req, model, n)), "application/json", req.signal);
   }
 
+  /**
+   * Con riferimenti dell'autore (model sheet e luoghi) chiede la massima fedeltà
+   * alle immagini; se il modello non conosce il parametro riprova senza.
+   */
   private async edit(req: GenRequest, model: string, n: number): Promise<ImagesResponse> {
     const fields = this.commonFields(req, model, n);
+    const fidelity = getConfig().openai.inputFidelity;
+    if (fidelity === "off" || (req.purpose !== "character" && req.purpose !== "location")) return this.editRequest(req, fields);
+    try {
+      return await this.editRequest(req, { ...fields, input_fidelity: fidelity });
+    } catch (e) {
+      if (e instanceof EngineError && e.status === 400 && /input_fidelity/i.test(e.message)) return this.editRequest(req, fields);
+      throw e;
+    }
+  }
+
+  private async editRequest(req: GenRequest, fields: Record<string, unknown>): Promise<ImagesResponse> {
     const images = req.refs.slice(0, 16).map((r) => ({
       image_url: `data:${r.mime};base64,${r.data.toString("base64")}`,
     }));
