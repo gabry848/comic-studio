@@ -370,12 +370,13 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "outfit_make_default",
     label: "Vestito principale",
-    description: "Rende un vestito del guardaroba quello principale del personaggio e ridisegna la model sheet tenendo identici viso e fisico.",
-    schema: z.object({ storyId, characterId: z.string(), outfitId: z.string(), redraw: z.boolean().default(true) }),
-    estimate: async (a) => (a.redraw && paid() ? imageCost(1536, 1024, getConfig().defaultQuality, 1, 4) : 0),
+    description:
+      "Rende un vestito del guardaroba il principale della versione attuale del personaggio. Non ridisegna il personaggio e non crea una nuova versione: nelle vignette senza vestito indicato indosserà questo. Se il vestito non ha ancora un'immagine per questa versione, la disegna.",
+    schema: z.object({ storyId, characterId: z.string(), outfitId: z.string() }),
+    estimate: async () => (paid() ? imageCost(1536, 1024, getConfig().defaultQuality, 1, 4) : 0),
     run: async (a) => {
-      const r = await setDefaultOutfit(a.storyId, a.characterId, a.outfitId, { redraw: a.redraw });
-      return `«${r.name}» è ora il vestito principale.${r.redrawing ? " Ridisegno la model sheet con lo stesso viso e fisico." : ""}`;
+      const r = await setDefaultOutfit(a.storyId, a.characterId, a.outfitId);
+      return `«${r.name}» è ora il vestito principale.${r.drawing ? " Lo disegno per questa versione." : ""}`;
     },
   }),
   def({

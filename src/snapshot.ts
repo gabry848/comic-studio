@@ -1,6 +1,6 @@
 import { jobSummary } from "./jobs.js";
 import { panelsOfPage } from "./layout.js";
-import { outfitImageFor, selectedVersion, usableImage } from "./prompts.js";
+import { mainOutfitFor, outfitImageFor, selectedVersion, usableImage } from "./prompts.js";
 import type { Story } from "./schemas.js";
 
 /**
@@ -53,15 +53,17 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
       uploads: c.uploads.length ? c.uploads.map((u) => u.id) : undefined,
       templateRef: c.templateRef,
       outfits: c.outfits.length
-        ? c.outfits.map((o) => ({
-            id: o.id,
-            name: o.name,
-            description: o.description,
-            visual: o.visual,
-            scope: o.scope === "version" ? `solo versioni ${o.sheetIds.join(", ")}` : "tutte le versioni",
-            image: outfitImageFor(o, usableImage(c.sheet)?.id) ? "disegnato per la versione attuale" : o.image.status,
-            default: o.id === c.defaultOutfitId || undefined,
-          }))
+        ? c.outfits
+            .filter((o) => !o.baseOf || o.baseOf === usableImage(c.sheet)?.id)
+            .map((o) => ({
+              id: o.id,
+              name: o.name,
+              description: o.description,
+              visual: o.visual,
+              scope: o.baseOf ? "vestito di base della versione attuale" : o.scope === "version" ? `solo versioni ${o.sheetIds.join(", ")}` : "tutte le versioni",
+              image: outfitImageFor(o, usableImage(c.sheet)?.id) ? "disegnato per la versione attuale" : o.image.status,
+              main: o.id === mainOutfitFor(c, usableImage(c.sheet)?.id)?.id || undefined,
+            }))
         : undefined,
     }));
     out.locations = story.locations.map((l) => ({

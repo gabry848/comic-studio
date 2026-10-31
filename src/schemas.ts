@@ -74,7 +74,6 @@ export const QueuedWith = z.object({
   n: z.number().int().optional(),
   autoApprove: z.boolean().optional().describe("Approva subito la prima immagine generata"),
   keepIdentity: z.boolean().optional().describe("Usa la model sheet attuale come riferimento: stessa persona, cambia solo ciò che dicono le note"),
-  outfitImage: z.string().optional().describe("Immagine del vestito principale da tenere anche sulla nuova versione"),
 });
 export type QueuedWith = z.infer<typeof QueuedWith>;
 
@@ -111,10 +110,7 @@ export const Outfit = z.preprocess(
   image: VisualAsset.default({ status: "none", candidates: [] }),
   scope: OutfitScope.default("all"),
   sheetIds: z.array(z.string()).default([]).describe("Versioni della model sheet a cui appartiene, se scope = version"),
-  reuse: z
-    .record(z.string(), z.string())
-    .default({})
-    .describe("Immagini tenute su altre versioni senza ridisegnarle: versione della model sheet → id dell'immagine"),
+  baseOf: z.string().optional().describe("Vestito di base della versione indicata della model sheet: quello con cui è disegnata"),
   }),
 );
 export type Outfit = z.infer<typeof Outfit>;
@@ -134,7 +130,11 @@ export const Character = z.object({
   uploads: z.array(ImageVersion).default([]).describe("Immagini fornite dall'autore: riferimenti per la model sheet"),
   templateRef: TemplateRef.optional(),
   outfits: z.array(Outfit).default([]).describe("Guardaroba: vestiti alternativi con la loro immagine"),
-  defaultOutfitId: z.string().optional().describe("Vestito del guardaroba usato come vestito principale (outfit)"),
+  defaultOutfitId: z.string().optional().describe("Non più usato: il vestito principale ora è per versione (mainOutfits)"),
+  mainOutfits: z
+    .record(z.string(), z.string())
+    .default({})
+    .describe("Vestito principale per versione della model sheet (id sheet → id vestito); se manca è il vestito di base di quella versione"),
 });
 export type Character = z.infer<typeof Character>;
 

@@ -174,7 +174,7 @@ stories.post("/:sid/cast/character/:id/outfits/generate", async (c) => {
 });
 
 stories.post("/:sid/cast/character/:id/outfits/:oid/default", async (c) => {
-  const opts = await body(c, z.object({ redraw: z.boolean().optional(), ...ImageOpts }));
+  const opts = await body(c, z.object(ImageOpts));
   const r = await setDefaultOutfit(c.req.param("sid"), c.req.param("id"), c.req.param("oid"), opts);
   changed(c.req.param("sid"));
   return c.json(r);

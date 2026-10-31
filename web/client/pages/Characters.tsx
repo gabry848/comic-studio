@@ -179,10 +179,13 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
   const sheet = coverOf(c.sheet);
   const isSheet = Boolean(sheet && sheet.engine !== "upload");
   const [zoom, setZoom] = useState<{ src: string; label: string }>();
+  // guardaroba della versione scelta: il suo vestito di base, quelli per tutte le versioni e quelli solo suoi
+  const mainId = sheet ? (c.mainOutfits[sheet.id] ?? c.outfits.find((o) => o.baseOf === sheet.id)?.id) : undefined;
+  const rank = (o: Outfit) => (o.id === mainId ? 0 : o.baseOf ? 1 : 2);
   const ownOutfits = c.outfits
     .filter((o) => o.scope !== "version" || !o.sheetIds.length || (sheet && o.sheetIds.includes(sheet.id)))
-    .sort((a, b) => Number(b.id === c.defaultOutfitId) - Number(a.id === c.defaultOutfitId));
-  const otherOutfits = c.outfits.filter((o) => !ownOutfits.includes(o));
+    .sort((a, b) => rank(a) - rank(b));
+  const otherOutfits = c.outfits.filter((o) => !ownOutfits.includes(o) && !o.baseOf);
 
   const upload = (files: FileList | null) =>
     run.mutate(async () => {
@@ -331,6 +334,7 @@ function CharacterView({ storyId, c, onChanged }: { storyId: string; c: Characte
               c={c}
               o={o}
               sheetId={sheet?.id}
+              isMain={o.id === mainId}
               busy={run.isPending}
               onZoom={(file) => setZoom({ src: storyImage(storyId, file, 2048), label: `${c.name} · ${o.name}` })}
               onAction={(fn) => run.mutate(fn)}
@@ -379,6 +383,7 @@ function OutfitCard({
   c,
   o,
   sheetId,
+  isMain,
   foreignVersions,
   busy: disabled,
   onZoom,
@@ -389,15 +394,15 @@ function OutfitCard({
   o: Outfit;
   /** Versione del personaggio di cui mostrare il vestito. */
   sheetId?: string;
+  /** È il vestito principale della versione scelta. */
+  isMain?: boolean;
   /** Numeri delle versioni, per i vestiti che appartengono solo ad altre versioni. */
   foreignVersions?: number[];
   busy: boolean;
   onZoom: (file: string) => void;
   onAction: (fn: () => Promise<unknown>) => void;
 }) {
-  // l'immagine disegnata su questa versione o tenuta per lei quando il vestito è diventato principale
-  const kept = sheetId ? o.reuse[sheetId] : undefined;
-  const own = sheetId ? [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId || v.id === kept) : undefined;
+  const own = sheetId ? [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId) : undefined;
   const foreignVersion = foreignVersions !== undefined;
   const onlyLabel = foreignVersions
     ? foreignVersions.length === 1
@@ -410,7 +415,6 @@ function OutfitCard({
   const img = own ?? older;
   const generating = busy(o.image.status);
   const base = `/stories/${storyId}/cast/character/${c.id}/outfits`;
-  const isDefault = c.defaultOutfitId === o.id;
   const setScope = (scope: Outfit["scope"]) => onAction(() => api("POST", base, { id: o.id, name: o.name, scope }));
   const draw = () => onAction(() => api("POST", `${base}/generate`, { outfitIds: [o.id] }));
   return (
@@ -421,7 +425,7 @@ function OutfitCard({
         </button>
         {generating && <DrawingEffect hasImage={Boolean(img)} />}
 
-        {isDefault ? (
+        {isMain ? (
           <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-white shadow-sm">
             <OutfitIcon d={STAR} filled /> principale
           </span>
@@ -440,8 +444,8 @@ function OutfitCard({
               <OutfitIcon d="M20 11a8 8 0 00-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0014.3 4.9L20 16M20 20v-4h-4" />
             </OverlayButton>
           )}
-          {!isDefault && !foreignVersion && (
-            <OverlayButton label="Rendi principale: ridisegna il personaggio con questo vestito" disabled={disabled || busy(c.sheet.status)} onClick={() => onAction(() => api("POST", `${base}/${o.id}/default`, {}))}>
+          {!isMain && !foreignVersion && (
+            <OverlayButton label="Rendi principale" disabled={disabled} onClick={() => onAction(() => api("POST", `${base}/${o.id}/default`, {}))}>
               <OutfitIcon d={STAR} />
             </OverlayButton>
           )}
@@ -450,7 +454,7 @@ function OutfitCard({
             danger
             disabled={disabled}
             onClick={() =>
-              confirm(`Eliminare «${o.name}» dal guardaroba?${isDefault ? " È il vestito principale: la model sheet resta com'è." : ""}`) &&
+              confirm(`Eliminare «${o.name}» dal guardaroba?${o.baseOf ? " È il vestito con cui è disegnata questa versione." : ""}`) &&
               onAction(() => api("DELETE", `${base}/${o.id}`))
             }
           >
@@ -473,21 +477,27 @@ function OutfitCard({
       <div className="space-y-1 p-3">
         <div className="flex items-center gap-2">
           <p className="mr-auto min-w-0 truncate font-medium">{o.name}</p>
-          <label className="relative flex shrink-0 items-center text-[11px] text-zinc-500" title="Tutte le versioni: si ridisegna da solo per ogni nuova versione del personaggio">
-            <select
-              value={o.scope}
-              disabled={disabled}
-              onChange={(e) => setScope(e.target.value as Outfit["scope"])}
-              aria-label="Per quali versioni del personaggio"
-              className="cursor-pointer appearance-none rounded-md bg-transparent py-0.5 pr-4 pl-1.5 outline-none hover:bg-zinc-100 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-            >
-              <option value="all">tutte le versioni</option>
-              <option value="version">{onlyLabel}</option>
-            </select>
-            <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-0.5 size-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
-              <path d="M6 9l6 6 6-6" />
-            </svg>
-          </label>
+          {o.baseOf ? (
+            <span className="shrink-0 text-[11px] text-zinc-400" title="Il vestito con cui è disegnata questa versione del personaggio">
+              di questa versione
+            </span>
+          ) : (
+            <label className="relative flex shrink-0 items-center text-[11px] text-zinc-500" title="Tutte le versioni: si ridisegna da solo per ogni nuova versione del personaggio">
+              <select
+                value={o.scope}
+                disabled={disabled}
+                onChange={(e) => setScope(e.target.value as Outfit["scope"])}
+                aria-label="Per quali versioni del personaggio"
+                className="cursor-pointer appearance-none rounded-md bg-transparent py-0.5 pr-4 pl-1.5 outline-none hover:bg-zinc-100 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <option value="all">tutte le versioni</option>
+                <option value="version">{onlyLabel}</option>
+              </select>
+              <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-0.5 size-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+                <path d="M6 9l6 6 6-6" />
+              </svg>
+            </label>
+          )}
         </div>
         {o.description && <p className="text-xs leading-relaxed text-zinc-500">{o.description}</p>}
         {o.image.status === "failed" && <p className="text-xs text-red-600">Non riuscito: {o.image.error}</p>}

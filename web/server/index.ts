@@ -4,7 +4,7 @@ import path from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import { addMissingBaseOutfits, listStories, loadStory, resumePending, updateStory } from "./core.js";
+import { listStories, loadStory, migrateWardrobe, resumePending, updateStory } from "./core.js";
 import { errorStatus } from "./http.js";
 import { chats } from "./routes/chats.js";
 import { library } from "./routes/library.js";
@@ -42,13 +42,13 @@ export function createApp() {
   return app;
 }
 
-/** Storie create prima del vestito principale nel guardaroba: lo aggiunge ai personaggi già disegnati. */
+/** Guardaroba del modello precedente: ogni versione dei personaggi riceve il suo vestito di base (senza disegnarlo). */
 async function migrateWardrobes(): Promise<void> {
   for (const s of await listStories()) {
     const copy = await loadStory(s.id).catch(() => undefined);
-    if (!copy || !addMissingBaseOutfits(copy.characters)) continue;
+    if (!copy?.characters.map(migrateWardrobe).some(Boolean)) continue;
     await updateStory(s.id, (story) => {
-      addMissingBaseOutfits(story.characters);
+      for (const c of story.characters) migrateWardrobe(c);
     }).catch(() => undefined);
   }
 }

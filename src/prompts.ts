@@ -30,11 +30,20 @@ export function usableImage(asset: { candidates: ImageVersion[]; approvedId?: st
   return approvedImage(asset) ?? asset.candidates[0];
 }
 
-/** Immagine del vestito per una versione della model sheet: la più recente disegnata su quella versione o tenuta per lei. */
+/** Immagine del vestito disegnata sulla versione indicata della model sheet (la più recente). */
 export function outfitImageFor(o: Outfit, sheetId: string | undefined): ImageVersion | undefined {
+  return sheetId ? [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId) : undefined;
+}
+
+/** Vestito di base di una versione della model sheet: quello con cui è disegnata. */
+export function baseOutfitOf(c: Character, sheetId: string | undefined): Outfit | undefined {
+  return sheetId ? c.outfits.find((o) => o.baseOf === sheetId) : undefined;
+}
+
+/** Vestito principale di una versione: quello scelto dall'autore, altrimenti quello di base. */
+export function mainOutfitFor(c: Character, sheetId: string | undefined): Outfit | undefined {
   if (!sheetId) return undefined;
-  const kept = o.reuse[sheetId];
-  return [...o.image.candidates].reverse().find((v) => v.basedOn === sheetId || v.id === kept);
+  return c.outfits.find((o) => o.id === c.mainOutfits[sheetId]) ?? baseOutfitOf(c, sheetId);
 }
 
 export function selectedVersion(panel: Panel): ImageVersion | undefined {
@@ -89,8 +98,11 @@ export function panelPackage(
   for (const pc of panel.characters) {
     const c = story.characters.find((x) => x.id === pc.characterId);
     if (!c) continue;
-    const outfit = pc.outfitId ? c.outfits.find((o) => o.id === pc.outfitId) : undefined;
-    const outfitImg = outfit ? (outfitImageFor(outfit, usableImage(c.sheet)?.id) ?? usableImage(outfit.image)) : undefined;
+    const sheetId = usableImage(c.sheet)?.id;
+    // senza vestito indicato indossa il principale; quello di base è già nella model sheet
+    const main = mainOutfitFor(c, sheetId);
+    const outfit = pc.outfitId ? c.outfits.find((o) => o.id === pc.outfitId) : main && !main.baseOf ? main : undefined;
+    const outfitImg = outfit ? (outfitImageFor(outfit, sheetId) ?? usableImage(outfit.image)) : undefined;
     const img = outfitImg ?? usableImage(c.sheet);
     let refTag = "";
     if (opts.withRefs && c.role !== "extra" && img && refs.length < maxRefs) {
@@ -236,8 +248,7 @@ const refWords = (n: number) => (n === 1 ? "reference image 1" : `reference imag
  * Riferimenti d'identità di un personaggio: la model sheet attuale (se c'è) e le
  * immagini dell'autore. Servono a ridisegnarlo con abiti diversi senza cambiarlo.
  */
-function identityRefs(c: Character): RefSpec[] {
-  const sheet = usableImage(c.sheet);
+function identityRefs(c: Character, sheet = usableImage(c.sheet)): RefSpec[] {
   const uploads = uploadRefs(c.uploads, `author reference of ${c.name}`);
   return sheet ? [{ label: `model sheet of ${c.name}`, file: sheet.file }, ...uploads.slice(-(MAX_UPLOAD_REFS - 1))] : uploads;
 }
@@ -275,13 +286,20 @@ export function characterSheetPackage(story: Story, c: Character, opts: { keepId
 }
 
 /** Scheda di un vestito del guardaroba: la stessa persona, solo con abiti diversi. */
-export function outfitPackage(story: Story, c: Character, o: Outfit): GenPackage {
-  const refs = identityRefs(c);
+/**
+ * Il personaggio con un vestito, su una versione della model sheet. Il vestito
+ * di base è quello che la sheet ha già addosso: si copia, non si inventa.
+ */
+export function outfitPackage(story: Story, c: Character, o: Outfit, sheet = usableImage(c.sheet)): GenPackage {
+  const refs = identityRefs(c, sheet);
+  const fromSheet = Boolean(o.baseOf && sheet);
   return {
     prompt: [
       `Outfit sheet for a comic book character: ${c.name} wearing "${o.name}".`,
-      refs.length ? `${identityLine(c, refs)} Only the clothes change.` : `APPEARANCE: ${c.visual}`,
-      `OUTFIT: ${o.visual || o.description || o.name}`,
+      refs.length ? `${identityLine(c, refs)} ${fromSheet ? "Keep the clothes too." : "Only the clothes change."}` : `APPEARANCE: ${c.visual}`,
+      fromSheet
+        ? `OUTFIT: exactly the clothes worn in reference image 1, same garments, colours, shoes and accessories${o.visual ? ` (${o.visual})` : ""}.`
+        : `OUTFIT: ${o.visual || o.description || o.name}`,
       "LAYOUT: on a plain light-grey background show the same character three times, full body: front view, three-quarter view, back view. Even, neutral studio lighting. Show the outfit clearly: fabrics, colours, shoes and accessories.",
       styleBlock(story),
       `RULES: ${NO_TEXT_RULE}`,

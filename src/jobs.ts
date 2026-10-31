@@ -6,7 +6,6 @@ import { generationSize, pageAspect, slotOf } from "./layout.js";
 import {
   characterSheetPackage,
   locationPackage,
-  outfitImageFor,
   outfitPackage,
   pageSheetPackage,
   panelPackage,
@@ -16,7 +15,7 @@ import {
 } from "./prompts.js";
 import type { ImageVersion, QueuedWith, Story, VisualAsset } from "./schemas.js";
 import { addLog, listStories, loadStory, newId, updateStory } from "./store.js";
-import { linkDefaultOutfit, outfitVersions } from "./wardrobe.js";
+import { outfitsToDraw } from "./wardrobe.js";
 
 /**
  * Coda di generazione in background. Le chiamate MCP rispondono subito con
@@ -42,8 +41,6 @@ export interface Job {
   autoApprove?: boolean;
   /** personaggi: parte dalla model sheet attuale e cambia solo ciò che dicono le note */
   keepIdentity?: boolean;
-  /** personaggi: immagine del vestito principale da tenere sulle nuove versioni */
-  outfitImage?: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
   error?: string;
   attempts: number;
@@ -332,12 +329,11 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
         if (!ch) return;
         ch.sheet.candidates.push(...versions);
         if (job.autoApprove && versions[0]) ch.sheet.approvedId = versions[0].id;
-        linkDefaultOutfit(ch, versions, job.outfitImage);
         ch.sheet.status = ch.sheet.approvedId ? "approved" : "ready";
         ch.sheet.error = undefined;
         addLog(s, "studio", `Model sheet di ${ch.name}: ${versions.length} proposte`);
       });
-      if (job.autoApprove && versions[0]) await refreshOutfitsForVersion(story.id, c.id, { engine: job.engine as EngineId, quality: job.quality as Quality });
+      if (job.autoApprove && versions[0]) await syncWardrobe(story.id, c.id, { engine: job.engine as EngineId, quality: job.quality as Quality });
       return res.costUsd;
     }
     case "location": {
@@ -387,13 +383,15 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       if (!c) throw new Error(`Personaggio ${cid} non trovato`);
       const outfit = c.outfits.find((o) => o.id === oid);
       if (!outfit) throw new Error(`Vestito ${oid} non trovato`);
-      const pkg = outfitPackage(story, c, outfit);
+      // il vestito di base si disegna sulla sua versione, gli altri su quella attuale
+      const sheet = outfit.baseOf ? c.sheet.candidates.find((v) => v.id === outfit.baseOf) : usableImage(c.sheet);
+      const pkg = outfitPackage(story, c, outfit, sheet);
       const res = await generate(job, engine, story, pkg, { width: 1536, height: 1024 }, 1, "character");
       const dir = `characters/${c.id}/outfits/${outfit.id}`;
       // legato alla versione della model sheet usata come identità: cambiando versione si vedono i suoi vestiti
       const version = await saveImageVersion(story.id, dir, res.images[0]!, {
         ...meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd),
-        basedOn: usableImage(c.sheet)?.id,
+        basedOn: sheet?.id,
       });
       await updateStory(story.id, (s) => {
         const a = assetOf(s, job.kind, job.targetId);
@@ -426,29 +424,24 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
 }
 
 /**
- * Vestiti "per tutte le versioni" disegnati su versioni più vecchie di quella
- * scelta ora: li rimette in coda perché seguano il nuovo aspetto del personaggio.
- * Tornando a una versione vecchia non si ridisegna nulla da solo.
+ * Guardaroba della versione attuale del personaggio: disegna il suo vestito di
+ * base, se manca, e rimette in coda i vestiti "per tutte le versioni" disegnati
+ * su versioni più vecchie. Tornando a una versione vecchia non si ridisegnano.
  */
-export async function refreshOutfitsForVersion(storyId: string, characterId: string, opts: { engine?: EngineId; quality?: Quality } = {}): Promise<string[]> {
+export async function syncWardrobe(storyId: string, characterId: string, opts: { engine?: EngineId; quality?: Quality } = {}): Promise<string[]> {
   const cfg = getConfig();
   const engine = opts.engine ?? cfg.engine;
   const quality = opts.quality ?? cfg.defaultQuality;
   const { result: ids } = await updateStory(storyId, (s) => {
     const c = s.characters.find((x) => x.id === characterId);
-    const sheetId = c && usableImage(c.sheet)?.id;
-    if (!c || !sheetId || !s.style) return [];
-    const index = (id?: string) => c.sheet.candidates.findIndex((v) => v.id === id);
-    const out: string[] = [];
-    for (const o of c.outfits) {
-      if (o.scope !== "all" || o.image.status === "queued" || o.image.status === "generating" || !o.image.candidates.length) continue;
-      if (outfitImageFor(o, sheetId) || index(sheetId) <= Math.max(...outfitVersions(o).map(index))) continue;
+    if (!c || !s.style) return [];
+    const list = outfitsToDraw(c);
+    for (const o of list) {
       o.image.status = "queued";
       o.image.queuedWith = { engine, quality, n: 1 };
-      out.push(o.id);
     }
-    if (out.length) addLog(s, "studio", `Nuova versione di ${c.name}: ridisegno ${out.length} vestiti del guardaroba`);
-    return out;
+    if (list.length) addLog(s, "studio", `Guardaroba di ${c.name}: disegno ${list.map((o) => `«${o.name}»`).join(", ")}`);
+    return list.map((o) => o.id);
   });
   for (const id of ids) enqueue({ storyId, kind: "outfit", targetId: `${characterId}/${id}`, engine, quality, n: 1 });
   return ids;
@@ -469,7 +462,6 @@ export async function resumePending(): Promise<number> {
     n: w?.n ?? fallbackN,
     autoApprove: w?.autoApprove,
     keepIdentity: w?.keepIdentity,
-    outfitImage: w?.outfitImage,
   });
   const pending = (a: VisualAsset) => a.status === "queued" || a.status === "generating";
   for (const s of await listStories()) {
