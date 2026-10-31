@@ -26,6 +26,11 @@ import {
   generateStoryCover,
   generateDesign,
   generateOutfitImages,
+  generateLocationViews,
+  addLocationViewImage,
+  LocationViewInput,
+  removeLocationView,
+  upsertLocationView,
   OutfitInput,
   removeOutfit,
   setDefaultOutfit,
@@ -358,6 +363,55 @@ export const TOOL_DEFS: ToolDef[] = [
     },
   }),
   def({
+    name: "location_view_upsert",
+    label: "Vista di un luogo",
+    description:
+      "Aggiunge o modifica una vista di un luogo (riconosciuta per id o nome): un'altra inquadratura dello stesso posto, es. 'Dall'alto', 'Dal molo', 'Interno'. name breve in italiano, description per l'autore, visual = punto di vista preciso in inglese (es. \"bird's-eye view from above the square, the fountain in the centre\"). Si disegna partendo dall'immagine principale del luogo: stesso posto, cambia solo il punto di vista. attachmentId = immagine allegata dall'utente che mostra proprio questa vista: diventa la versione in uso. draw: disegna subito (default: sì senza allegato, no con l'allegato; con l'allegato e draw=true la ridisegna nello stile della storia).",
+    schema: LocationViewInput.extend({
+      storyId,
+      locationId: z.string(),
+      attachmentId: z.string().optional().describe("Immagine allegata in chat (att_…) per questa vista"),
+      draw: z.boolean().optional().describe("Disegna subito la vista"),
+    }),
+    estimate: async (a) => ((a.draw ?? !a.attachmentId) && paid() ? imageCost(1536, 1024, getConfig().defaultQuality, 1, 2) : 0),
+    run: async ({ storyId: sid, locationId, attachmentId, draw, ...v }, ctx) => {
+      const id = await upsertLocationView(sid, locationId, v);
+      if (attachmentId) {
+        const { file, name } = ctx.attachment(attachmentId);
+        await addLocationViewImage(sid, locationId, await fs.readFile(file), { viewId: id, label: name });
+      }
+      if (!(draw ?? !attachmentId)) return `Vista salvata: ${id}${attachmentId ? " (con l'immagine allegata)" : ""}.`;
+      const r = await generateLocationViews(sid, locationId, { viewIds: [id] });
+      return `Vista salvata (${id}) e in disegno (${r.engine}, ${r.quality}).`;
+    },
+  }),
+  def({
+    name: "location_view_remove",
+    label: "Togli una vista",
+    description: "Toglie una vista di un luogo. Solo se l'utente lo chiede: le vignette che la usavano tornano all'immagine principale del luogo.",
+    schema: z.object({ storyId, locationId: z.string(), viewId: z.string() }),
+    run: async (a) => {
+      await removeLocationView(a.storyId, a.locationId, a.viewId);
+      return "Vista tolta.";
+    },
+  }),
+  def({
+    name: "location_view_generate",
+    label: "Disegna le viste",
+    description: "Ridisegna viste esistenti di un luogo (una versione nuova ciascuna, che diventa quella in uso). Senza viewIds disegna quelle che non hanno ancora un'immagine.",
+    schema: z.object({ storyId, locationId: z.string(), viewIds: z.array(z.string()).optional(), engine: EngineEnum.optional(), quality: QualityEnum.optional() }),
+    estimate: async (a) => {
+      if (!paid(a.engine)) return 0;
+      const l = (await loadStory(a.storyId)).locations.find((x) => x.id === a.locationId);
+      const n = a.viewIds?.length ?? l?.views.filter((v) => !v.image.candidates.length).length ?? 0;
+      return n * imageCost(1536, 1024, a.quality ?? getConfig().defaultQuality, 1, 2);
+    },
+    run: async ({ storyId: sid, locationId, ...opts }) => {
+      const r = await generateLocationViews(sid, locationId, opts);
+      return r.queued.length ? `In coda: ${r.queued.join(", ")}.` : "Niente da disegnare: tutte le viste hanno già un'immagine (passa viewIds per ridisegnarle).";
+    },
+  }),
+  def({
     name: "outfit_upsert",
     label: "Guardaroba",
     description:
@@ -647,12 +701,13 @@ export const TOOL_DEFS: ToolDef[] = [
     name: "image_view",
     label: "Guarda un'immagine",
     description:
-      "Restituisce un'immagine da guardare: vignetta, model sheet, luogo o tavola composta. Per le immagini caricate dall'utente passa characterId/locationId e imageId = id dell'upload (story_get cast le elenca in uploads).",
+      "Restituisce un'immagine da guardare: vignetta, model sheet, luogo (o una sua vista, con locationId e viewId) o tavola composta. Per le immagini caricate dall'utente passa characterId/locationId e imageId = id dell'upload (story_get cast le elenca in uploads).",
     schema: z.object({
       storyId,
       panelId: z.string().optional(),
       characterId: z.string().optional(),
       locationId: z.string().optional(),
+      viewId: z.string().optional().describe("Vista del luogo, con locationId"),
       page: z.number().int().optional(),
       imageId: z.string().optional(),
       maxSide: z.number().int().min(256).max(2048).default(1024),

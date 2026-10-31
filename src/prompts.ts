@@ -1,5 +1,5 @@
 import { panelsOfPage, slotOf } from "./layout.js";
-import type { Character, CoverSpec, ImageVersion, Location, Outfit, Panel, Rect, Scene, Story, TimeOfDay } from "./schemas.js";
+import type { Character, CoverSpec, ImageVersion, Location, LocationView, Outfit, Panel, Rect, Scene, Story, TimeOfDay } from "./schemas.js";
 
 /**
  * Costruzione dei "pacchetti" di generazione: prompt dettagliato in inglese
@@ -20,6 +20,9 @@ export interface GenPackage {
 /** Recitazione credibile: il modello tende al sorriso generico e alle smorfie. */
 const ACTING_RULE =
   "ACTING: natural, believable, restrained acting as in a grounded film. Each face shows exactly the described expression, with matching eyes, brows, mouth and posture; no default smiles, no exaggerated mugging, no identical expressions on different characters. Eyelines go where the scene says; nobody looks at the camera unless stated.";
+
+/** Viste del luogo in più passate a una vignetta, oltre a quella scelta e all'immagine principale. */
+const MAX_EXTRA_VIEWS = 2;
 
 const NO_TEXT_RULE =
   "Draw NO text of any kind: no letters, no speech balloons, no captions, no sound-effect lettering, no panel borders or frames, no signatures, no watermarks.";
@@ -148,13 +151,33 @@ export function panelPackage(
     castLines.push(`- ${charLine(c, outfit)}${refTag}. In this panel → ${bits || "as described in the scene"}.`);
   }
 
-  if (opts.withRefs && location && refs.length < maxRefs) {
-    const img = usableImage(location.image);
-    if (img) {
-      refs.push({ label: `location ${location.name}`, file: img.file });
+  if (opts.withRefs && location) {
+    // la vista scelta per la vignetta viene prima; le altre, se c'è posto, spiegano com'è fatto lo spazio
+    const chosen = location.views.find((v) => v.id === panel.locationViewId);
+    const main = usableImage(location.image);
+    if (chosen && refs.length < maxRefs) {
+      const img = usableImage(chosen.image);
+      if (img) {
+        refs.push({ label: `location ${location.name}, ${chosen.name}`, file: img.file });
+        refNotes.push(
+          `- Reference image ${refs.length} shows the location "${location.name}" from the viewpoint "${chosen.name}", the closest to this panel: match its architecture, materials, colors and atmosphere, from the camera angle of this panel.`,
+        );
+      }
+    }
+    if (main && refs.length < maxRefs) {
+      refs.push({ label: `location ${location.name}`, file: main.file });
       refNotes.push(
         `- Reference image ${refs.length} is the establishing concept of the location "${location.name}": match its architecture, materials, colors and atmosphere, seen from the camera angle of this panel.`,
       );
+    }
+    const others = location.views.filter((v) => v !== chosen).flatMap((v) => {
+      const img = usableImage(v.image);
+      return img ? [{ v, img }] : [];
+    });
+    for (const { v, img } of others.slice(0, MAX_EXTRA_VIEWS)) {
+      if (refs.length >= maxRefs - 1) break; // un posto resta alla continuità
+      refs.push({ label: `location ${location.name}, ${v.name}`, file: img.file });
+      refNotes.push(`- Reference image ${refs.length} shows the same location from another viewpoint ("${v.name}"): use it only to understand the layout of the space.`);
     }
   }
 
@@ -344,6 +367,44 @@ export function locationPackage(story: Story, l: Location): GenPackage {
   if (!refs.length) return { prompt: base, refs };
   const line = `REFERENCES: ${refWords(refs.length)} show this place as provided by the author: keep its layout, architecture, landmarks and colours, redrawn in the STYLE below. The references win over the written description.`;
   return { prompt: [base, line].join("\n"), refs };
+}
+
+/**
+ * Un'altra inquadratura del luogo: parte dall'immagine principale (stesso
+ * posto, cambia solo il punto di vista) e, se l'autore ha caricato una foto di
+ * questa vista, ridisegna quella nello stile della storia.
+ */
+export function locationViewPackage(story: Story, l: Location, v: LocationView): GenPackage {
+  const refs: RefSpec[] = [];
+  const notes: string[] = [];
+  const main = usableImage(l.image);
+  if (main) {
+    refs.push({ label: `location ${l.name}`, file: main.file });
+    notes.push(`- Reference image ${refs.length} is the establishing view of this place: keep architecture, materials, colours, landmarks and atmosphere identical. Only the camera position changes.`);
+  }
+  const photo = [...v.image.candidates].reverse().find((x) => x.engine === "upload");
+  if (photo) {
+    refs.push({ label: `author picture of ${l.name}, ${v.name}`, file: photo.file });
+    notes.push(`- Reference image ${refs.length} is the author's picture of exactly this viewpoint: keep its framing and layout, redrawn in the STYLE below.`);
+  }
+  for (const u of uploadRefs(l.uploads, `author reference of ${l.name}`).slice(0, MAX_UPLOAD_REFS - refs.length)) {
+    refs.push(u);
+    notes.push(`- Reference image ${refs.length} is a picture of this place provided by the author.`);
+  }
+  return {
+    prompt: [
+      `Concept art for a comic book location: ${l.name}, seen from a different viewpoint — ${v.name}.`,
+      `VIEWPOINT: ${v.visual || v.description || v.name}`,
+      notes.length ? `REFERENCE IMAGES:\n${notes.join("\n")}` : "",
+      `DESCRIPTION OF THE PLACE: ${l.visual}`,
+      "Readable layout of the space with rich environmental detail, no people. It will be used as a reference for later panels set here.",
+      styleBlock(story),
+      `RULES: ${NO_TEXT_RULE}`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    refs,
+  };
 }
 
 /** Prova di stile: una scena di esempio disegnata con lo stile grafico della storia. */

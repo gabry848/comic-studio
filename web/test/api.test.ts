@@ -296,6 +296,85 @@ test("guardaroba dalla chat: risposta interrotta ripresa da sola e vestito diseg
   assert.equal(outfit.image.status, "approved", "il vestito è stato disegnato nello stesso passo");
 });
 
+test("viste dei luoghi: dalla chat, caricate, riordinate, nelle vignette e nella libreria", async () => {
+  const faroOf = async (sid = storyId) => (await api("GET", `/stories/${sid}`)).story.locations.find((l: { id: string }) => l.id === "scogliera");
+  const base = `/stories/${storyId}/cast/location/scogliera/views`;
+  await api("POST", `/stories/${storyId}/cast`, { locations: [{ name: "Scogliera", visual: "white lighthouse on a cliff" }] });
+  await api("POST", `/stories/${storyId}/design`, { locationIds: ["scogliera"], variants: 1, autoApprove: true });
+  await core.waitForIdle(storyId, 10_000);
+
+  // dalla chat: la vista nasce e si disegna partendo dall'immagine principale
+  const chat = await api("POST", "/chats", { projectId, storyId, section: "locations", model: MODEL });
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("location_view_upsert", { storyId, locationId: "scogliera", name: "Dall'alto", visual: "bird's-eye view of the cliff" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Sto disegnando la vista dall'alto.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "Aggiungi la vista dall'alto", view: { storyId, section: "locations", entityKind: "location", entityId: "scogliera" } });
+  await done;
+  await core.waitForIdle(storyId, 10_000);
+  let faro = await faroOf();
+  const above = faro.views[0];
+  assert.equal(above.name, "Dall'alto");
+  assert.equal(above.image.status, "approved");
+  assert.equal(above.image.candidates[0].refs[0], faro.image.candidates[0].file, "parte dall'immagine principale");
+
+  // vista nuova da un'immagine caricata, poi ridisegnata nello stile della storia
+  const form = new FormData();
+  const png = await (await import("sharp")).default({ create: { width: 32, height: 32, channels: 3, background: "#369" } }).png().toBuffer();
+  form.append("file", new File([new Uint8Array(png)], "molo.png", { type: "image/png" }));
+  const up = await app.request(`/api${base}/upload`, { method: "POST", body: form });
+  assert.equal(up.status, 200);
+  const { viewId } = await up.json();
+  await api("POST", `${base}/generate`, { viewIds: [viewId] });
+  await core.waitForIdle(storyId, 10_000);
+  faro = await faroOf();
+  let pier = faro.views.find((v: { id: string }) => v.id === viewId);
+  assert.equal(pier.name, "Vista 2");
+  assert.equal(pier.image.candidates.length, 2);
+  assert.ok(pier.image.candidates[1].refs.includes(pier.image.candidates[0].file), "ridisegnata dalla foto caricata");
+  assert.equal(pier.image.approvedId, pier.image.candidates[1].id, "l'ultima disegnata è quella in uso");
+
+  // si torna alla foto, si rinomina e si mette per prima
+  await api("POST", `${base}/${viewId}/select`, { imageId: pier.image.candidates[0].id });
+  await api("POST", base, { id: viewId, name: "Dal molo" });
+  await api("POST", `${base}/order`, { ids: [viewId] });
+  faro = await faroOf();
+  assert.deepEqual(
+    faro.views.map((v: { id: string }) => v.id),
+    [viewId, above.id],
+  );
+  pier = faro.views[0];
+  assert.equal(pier.name, "Dal molo");
+  assert.equal(pier.image.approvedId, pier.image.candidates[0].id);
+
+  // nella libreria la vista viaggia con il luogo, con la sua immagine in uso
+  const t = await api("POST", "/library/publish", { storyId, kind: "location", entityId: "scogliera" });
+  // in un altro progetto, per non cambiare le copertine di questo
+  const elsewhere = (await api("POST", "/projects", { name: "Altrove" })).id;
+  const other = (await api("POST", `/projects/${elsewhere}/stories`, { request: "un'altra storia" })).id;
+  await api("POST", `/library/${t.id}/use`, { storyId: other });
+  const copy = await faroOf(other);
+  assert.deepEqual(
+    copy.views.map((v: { name: string }) => v.name),
+    ["Dal molo", "Dall'alto"],
+  );
+  assert.equal(copy.views[0].image.status, "approved");
+  assert.ok(copy.views[0].image.candidates[0].file.startsWith("locations/scogliera/views/"));
+
+  // togliere una vista: le vignette che la usavano tornano all'immagine principale
+  await core.updateStory(storyId, (s) => {
+    s.panels.push(core.Panel.parse({ id: "pnl_vista", page: 9, index: 1, description: "the pier at dawn", locationId: "scogliera", locationViewId: viewId }));
+  });
+  await api("DELETE", `${base}/${viewId}`);
+  const { story } = await api("GET", `/stories/${storyId}`);
+  assert.equal(story.locations.find((l: { id: string }) => l.id === "scogliera").views.length, 1);
+  assert.equal(story.panels.find((p: { id: string }) => p.id === "pnl_vista").locationViewId, undefined);
+  await core.updateStory(storyId, (s) => {
+    s.panels = s.panels.filter((p) => p.id !== "pnl_vista");
+  });
+});
+
 test("guardaroba: eliminare un vestito", async () => {
   const { id } = await api("POST", `/stories/${storyId}/cast/character/lia/outfits`, { name: "Da buttare", visual: "old coat" });
   await api("DELETE", `/stories/${storyId}/cast/character/lia/outfits/${id}`);

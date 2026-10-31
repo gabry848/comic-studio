@@ -115,3 +115,48 @@ test("lettering del modello: blocco nel prompt con testo esatto e tipi di nuvole
   assert.match(noText, /Draw NO text/);
   assert.doesNotMatch(noText, /LETTERING/);
 });
+
+test("viste del luogo: la vista scelta guida la vignetta, le altre danno contesto", async () => {
+  const { locationViewPackage, panelPackage } = await import("../src/prompts.js");
+  const img = (id: string, engine = "mock") => ({ id, file: `locations/porto/${id}.png`, width: 1, height: 1, engine, model: "", quality: "", costUsd: 0, prompt: "", createdAt: "" });
+  const view = (id: string, name: string, file?: ReturnType<typeof img>) => ({
+    id,
+    name,
+    visual: `${name} viewpoint`,
+    image: file ? { status: "approved", candidates: [file], approvedId: file.id } : undefined,
+  });
+  const story = Story.parse({
+    id: "x_aaaaaa",
+    title: "t",
+    request: "r",
+    createdAt: "",
+    updatedAt: "",
+    locations: [
+      {
+        id: "porto",
+        name: "Il porto",
+        visual: "small harbour",
+        image: { status: "approved", candidates: [img("main")], approvedId: "main" },
+        views: [view("alto", "Dall'alto", img("alto")), view("vuota", "Senza immagine"), view("molo", "Dal molo", img("molo")), view("faro", "Il faro", img("faro"))],
+      },
+    ],
+  });
+  const panel = {
+    id: "p1", page: 1, index: 1, size: "normal" as const, shot: "", description: "boats", characters: [], lighting: "", mood: "",
+    continuity: false, extraPrompt: "", status: "draft" as const, versions: [], balloons: [], locationId: "porto",
+  };
+  const opts = { withRefs: true, width: 1024, height: 1024 };
+  const chosen = panelPackage(story, { ...panel, locationViewId: "molo" }, opts);
+  assert.deepEqual(chosen.refs.map((r) => r.file.split("/").at(-1)), ["molo.png", "main.png", "alto.png", "faro.png"]);
+  assert.match(chosen.prompt, /viewpoint "Dal molo", the closest to this panel/);
+  // senza vista scelta: prima l'immagine principale, poi le prime viste nell'ordine dell'autore
+  const plain = panelPackage(story, panel, opts);
+  assert.deepEqual(plain.refs.map((r) => r.file.split("/").at(-1)), ["main.png", "alto.png", "molo.png"]);
+
+  const l = story.locations[0]!;
+  const photo = img("foto", "upload");
+  const pkg = locationViewPackage(story, l, { ...l.views[1]!, image: { status: "approved", candidates: [photo], approvedId: "foto" } });
+  assert.deepEqual(pkg.refs.map((r) => r.file.split("/").at(-1)), ["main.png", "foto.png"]);
+  assert.match(pkg.prompt, /Only the camera position changes/);
+  assert.match(pkg.prompt, /VIEWPOINT: Senza immagine viewpoint/);
+});

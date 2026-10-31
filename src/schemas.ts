@@ -149,6 +149,19 @@ export const Character = z.object({
 });
 export type Character = z.infer<typeof Character>;
 
+/**
+ * Un'altra inquadratura dello stesso luogo (dall'alto, dal lato del porto,
+ * l'interno...), con le sue versioni: dà alle vignette più contesto dello spazio.
+ */
+export const LocationView = z.object({
+  id: z.string(),
+  name: z.string().describe("Nome breve dell'inquadratura, es. 'Dall'alto'"),
+  description: z.string().default("").describe("Per l'autore, in italiano"),
+  visual: z.string().default("").describe("Punto di vista per il modello d'immagine (meglio in inglese), es. 'bird's-eye view from above the square'"),
+  image: VisualAsset.default({ status: "none", candidates: [] }),
+});
+export type LocationView = z.infer<typeof LocationView>;
+
 export const Location = z.object({
   id: z.string(),
   name: z.string(),
@@ -156,6 +169,7 @@ export const Location = z.object({
   visual: z.string(),
   image: VisualAsset.default({ status: "none", candidates: [] }),
   uploads: z.array(ImageVersion).default([]),
+  views: z.array(LocationView).default([]).describe("Altre inquadrature dello stesso luogo, nell'ordine scelto dall'autore"),
   templateRef: TemplateRef.optional(),
 });
 export type Location = z.infer<typeof Location>;
@@ -296,6 +310,7 @@ export const Panel = z.object({
   sceneId: z.string().optional().describe("Scena a cui appartiene (giorno, ora, vestiti)"),
   characters: z.array(PanelCharacter).default([]),
   locationId: z.string().optional(),
+  locationViewId: z.string().optional().describe("Vista del luogo più vicina all'inquadratura della vignetta (es. quella dall'alto): diventa il riferimento principale del luogo"),
   lighting: z.string().default(""),
   mood: z.string().default(""),
   freeSpace: Anchor.optional().describe("Zona da lasciare libera per le nuvolette"),
@@ -412,6 +427,7 @@ export const ScriptPanelInput = Panel.pick({
   sceneId: true,
   characters: true,
   locationId: true,
+  locationViewId: true,
   lighting: true,
   mood: true,
   freeSpace: true,
@@ -473,6 +489,14 @@ export const LocationInput = z.object({
 });
 export type LocationInput = z.infer<typeof LocationInput>;
 
+export const LocationViewInput = z.object({
+  id: z.string().optional().describe("Ometti per una vista nuova; passa l'id per modificarla"),
+  name: z.string().describe("Nome breve, es. 'Dall'alto', 'Dal molo', 'Interno'"),
+  description: z.string().optional().describe("Per l'autore, in italiano naturale"),
+  visual: z.string().optional().describe("Punto di vista per il modello d'immagine, preciso (meglio in inglese)"),
+});
+export type LocationViewInput = z.infer<typeof LocationViewInput>;
+
 export const PitchInput = Pitch.omit({ id: true, review: true });
 export type PitchInput = z.infer<typeof PitchInput>;
 
@@ -503,6 +527,7 @@ export const PanelPatch = z.object({
   sceneId: z.string().optional(),
   characters: z.array(PanelCharacter).optional(),
   locationId: z.string().optional(),
+  locationViewId: z.string().optional().describe("Vista del luogo da usare come riferimento; stringa vuota per tornare all'immagine principale"),
   lighting: z.string().optional(),
   mood: z.string().optional(),
   freeSpace: Anchor.optional(),

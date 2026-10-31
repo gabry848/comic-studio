@@ -84,6 +84,19 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
         error: l.image.error,
       },
       uploads: l.uploads.length ? l.uploads.map((u) => u.id) : undefined,
+      views: l.views.length
+        ? l.views.map((v) => ({
+            id: v.id,
+            name: v.name,
+            description: v.description || undefined,
+            visual: v.visual || undefined,
+            image: v.image.status,
+            approvedId: v.image.approvedId,
+            versions: v.image.candidates.length,
+            uploaded: v.image.candidates.some((c) => c.engine === "upload") || undefined,
+            error: v.image.error,
+          }))
+        : undefined,
       templateRef: l.templateRef,
     }));
   }
@@ -103,6 +116,7 @@ export function storyForModel(story: Story, sections: Section[]): Record<string,
         sceneId: p.sceneId,
         characters: p.characters,
         locationId: p.locationId,
+        locationViewId: p.locationViewId,
         lighting: p.lighting,
         mood: p.mood,
         freeSpace: p.freeSpace,

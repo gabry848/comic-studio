@@ -27,15 +27,19 @@ export const SECTION_LABEL: Record<ChatSection, string> = {
 const READ = ["story_get", "story_list", "image_view", "budget_status", "guide_read"];
 const REFS = ["reference_add"];
 const WARDROBE = ["outfit_upsert", "outfit_remove", "outfit_generate", "outfit_make_default"];
+const VIEWS = ["location_view_upsert", "location_view_remove", "location_view_generate"];
 const LIBRARY = ["library_list", "library_publish", "library_use", "library_update"];
 const COVER = ["cover_generate", "cover_approve", "cover_set_image", "cover_view"];
 const BIBLE = ["project_bible", "project_use", "project_promote", "project_keep_local", "project_attach_story", "project_import"];
+
+const LOCATION_VIEW_RULE =
+  "- Se il luogo di una vignetta ha delle viste (story_get cast → locations[].views: dall'alto, interno...), scegli con panel_update(locationViewId) quella più vicina all'inquadratura: diventa il riferimento principale del luogo per quella vignetta (locationViewId = \"\" torna all'immagine principale).";
 
 /** Tool disponibili in ogni sezione: meno tool = richieste più leggere e meno errori. */
 export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   general: [], // tutti, vedi toolsFor
   characters: [...READ, ...REFS, ...WARDROBE, "story_update", "style_preset_apply", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", "delegate", ...LIBRARY, ...BIBLE],
-  locations: [...READ, ...REFS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY, ...BIBLE],
+  locations: [...READ, ...REFS, ...VIEWS, "story_update", "cast_upsert", "cast_remove", "design_generate", "design_approve", "upload_use", ...LIBRARY, ...BIBLE],
   style: [...READ, ...COVER, "story_update", "style_preset_apply", "design_generate", "style_samples_generate", "style_sample_approve", ...LIBRARY, "project_bible", "style_inherit"],
   narrative: [...READ, "narrative_style_set", "narrative_test_save", "narrative_test_analysis", ...LIBRARY, "project_bible", "style_inherit"],
   plot: [...READ, ...COVER, "story_create", "story_update", "pitches_add", "pitches_review", "pitch_update", "pitch_select", "cast_upsert", "script_save", "scenes_save", "layout_templates", "delegate", "gate"],
@@ -94,6 +98,7 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "Sei nella sezione Ambienti. L'utente ti dice cosa vuole e tu lo fai subito.",
     "- Luogo nuovo o modificato: cast_upsert(locations) con description (italiano, per l'autore) e visual (prompt preciso in inglese), poi design_generate(locationIds=[id], variants=1, autoApprove=true).",
     "- Immagini allegate (blocco <allegati>): salvale come riferimento del luogo con reference_add, adegua la descrizione e ridisegna: il modello d'immagine le riceve.",
+    "- Viste: un luogo può avere altre inquadrature dello stesso posto (dall'alto, di lato, dall'interno, un dettaglio) che danno più contesto alle vignette. Per aggiungerne una basta location_view_upsert (name breve in italiano, visual = punto di vista in inglese): la disegna subito partendo dall'immagine principale. Se l'utente allega la foto di un punto di vista preciso, passala come attachmentId. location_view_generate ridisegna viste esistenti.",
     "Rispondi in una o due frasi.",
   ].join("\n"),
   style: [
@@ -113,8 +118,14 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
     "- Se la trama modificata è quella scelta e c'è già una sceneggiatura, avvisa che la sceneggiatura non è cambiata e chiedi se riscriverla.",
     "Rispondi in una o due frasi.",
   ].join("\n"),
-  storyboard: "Sei nella sezione Bozze e storyboard: inquadrature, ritmo, pesi delle vignette, impaginazione e thumbnail.",
-  production: "Sei nella sezione Produzione: vignette definitive, controllo qualità (delega panel-qa), rigenerazioni e tavole intere.",
+  storyboard: [
+    "Sei nella sezione Bozze e storyboard: inquadrature, ritmo, pesi delle vignette, impaginazione e thumbnail.",
+    LOCATION_VIEW_RULE,
+  ].join("\n"),
+  production: [
+    "Sei nella sezione Produzione: vignette definitive, controllo qualità (delega panel-qa), rigenerazioni e tavole intere.",
+    LOCATION_VIEW_RULE,
+  ].join("\n"),
   reader: "Sei nella sezione Lettura ed export: composizione delle tavole ed export PDF/CBZ.",
   library: "Sei nella Libreria: template di personaggi, luoghi e stili comuni a tutti i progetti.",
 };

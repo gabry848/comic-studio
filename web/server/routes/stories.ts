@@ -17,6 +17,13 @@ import {
   exportStory,
   generateDesign,
   generateOutfitImages,
+  generateLocationViews,
+  addLocationViewImage,
+  LocationViewInput,
+  orderLocationViews,
+  removeLocationView,
+  selectLocationViewImage,
+  upsertLocationView,
   OutfitInput,
   removeOutfit,
   setDefaultOutfit,
@@ -237,6 +244,59 @@ stories.post("/:sid/cast/character/:id/outfits/:oid/default", async (c) => {
   const r = await setDefaultOutfit(c.req.param("sid"), c.req.param("id"), c.req.param("oid"), opts);
   changed(c.req.param("sid"));
   return c.json(r);
+});
+
+// --- viste dei luoghi
+
+stories.post("/:sid/cast/location/:id/views", async (c) => {
+  const { draw, ...input } = await body(c, LocationViewInput.extend({ draw: z.boolean().default(false) }));
+  const id = await upsertLocationView(c.req.param("sid"), c.req.param("id"), input);
+  if (draw) await generateLocationViews(c.req.param("sid"), c.req.param("id"), { viewIds: [id] });
+  changed(c.req.param("sid"));
+  return c.json({ id });
+});
+
+/** Immagine dell'autore: in una vista esistente (viewId) o in una vista nuova. */
+stories.post("/:sid/cast/location/:id/views/upload", async (c) => {
+  const form = await c.req.parseBody();
+  const file = form.file;
+  if (!(file instanceof File)) throw new HttpError(400, "Manca il file (campo 'file')");
+  if (!file.type.startsWith("image/")) throw new HttpError(400, "Il file deve essere un'immagine");
+  const text = (k: string) => (typeof form[k] === "string" && form[k] ? (form[k] as string) : undefined);
+  const r = await addLocationViewImage(c.req.param("sid"), c.req.param("id"), Buffer.from(await file.arrayBuffer()), {
+    viewId: text("viewId"),
+    name: text("name"),
+    label: file.name || undefined,
+  });
+  changed(c.req.param("sid"));
+  return c.json(r);
+});
+
+stories.post("/:sid/cast/location/:id/views/generate", async (c) => {
+  const opts = await body(c, z.object({ viewIds: z.array(z.string()).optional(), engine: EngineEnum.optional(), quality: QualityEnum.optional() }));
+  const r = await generateLocationViews(c.req.param("sid"), c.req.param("id"), opts);
+  changed(c.req.param("sid"));
+  return c.json(r);
+});
+
+stories.post("/:sid/cast/location/:id/views/order", async (c) => {
+  const { ids } = await body(c, z.object({ ids: z.array(z.string()) }));
+  await orderLocationViews(c.req.param("sid"), c.req.param("id"), ids);
+  changed(c.req.param("sid"));
+  return c.json({ ok: true });
+});
+
+stories.post("/:sid/cast/location/:id/views/:vid/select", async (c) => {
+  const { imageId } = await body(c, z.object({ imageId: z.string() }));
+  await selectLocationViewImage(c.req.param("sid"), c.req.param("id"), c.req.param("vid"), imageId);
+  changed(c.req.param("sid"));
+  return c.json({ ok: true });
+});
+
+stories.delete("/:sid/cast/location/:id/views/:vid", async (c) => {
+  await removeLocationView(c.req.param("sid"), c.req.param("id"), c.req.param("vid"));
+  changed(c.req.param("sid"));
+  return c.json({ ok: true });
 });
 
 // --- stile grafico e narrativo

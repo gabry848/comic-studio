@@ -7,6 +7,7 @@ import {
   characterSheetPackage,
   coverPackage,
   locationPackage,
+  locationViewPackage,
   outfitPackage,
   pageSheetPackage,
   panelPackage,
@@ -25,7 +26,7 @@ import { outfitsToDraw } from "./wardrobe.js";
  * il server riprende i lavori rimasti in sospeso.
  */
 
-export type JobKind = "panel" | "thumb" | "character" | "location" | "page" | "style" | "outfit" | "cover";
+export type JobKind = "panel" | "thumb" | "character" | "location" | "view" | "page" | "style" | "outfit" | "cover";
 
 export interface Job {
   id: string;
@@ -143,13 +144,17 @@ export async function cancelStoryJobs(storyId: string, kinds?: JobKind[]): Promi
   return n;
 }
 
-/** L'immagine (VisualAsset) che un job aggiorna; per vignette e tavole non c'è. targetId di outfit = "<personaggio>/<vestito>". */
+/** L'immagine (VisualAsset) che un job aggiorna; per vignette e tavole non c'è. targetId di outfit = "<personaggio>/<vestito>", di view = "<luogo>/<vista>". */
 function assetOf(s: Story, kind: JobKind, targetId: string): VisualAsset | undefined {
   switch (kind) {
     case "character":
       return s.characters.find((c) => c.id === targetId)?.sheet;
     case "location":
       return s.locations.find((l) => l.id === targetId)?.image;
+    case "view": {
+      const [lid, vid] = targetId.split("/");
+      return s.locations.find((l) => l.id === lid)?.views.find((v) => v.id === vid)?.image;
+    }
     case "style":
       return s.styleSamples;
     case "cover":
@@ -366,6 +371,26 @@ async function runJob(job: Job, engine: ImageEngine): Promise<number> {
       });
       return res.costUsd;
     }
+    case "view": {
+      const [lid, vid] = job.targetId.split("/");
+      const l = story.locations.find((x) => x.id === lid);
+      const v = l?.views.find((x) => x.id === vid);
+      if (!l || !v) throw new Error(`Vista ${job.targetId} non trovata`);
+      const pkg = locationViewPackage(story, l, v);
+      const res = await generate(job, engine, story, pkg, { width: 1536, height: 1024 }, 1, "location");
+      const version = await saveImageVersion(story.id, `locations/${l.id}/views/${v.id}`, res.images[0]!, meta(pkg.prompt, pkg.refs.map((r) => r.file), res.model, res.costUsd));
+      // come per i vestiti, l'ultima disegnata è quella in uso: le precedenti restano tra le versioni
+      await updateStory(story.id, (s) => {
+        const a = assetOf(s, "view", job.targetId);
+        if (!a) return;
+        a.candidates.push(version);
+        a.approvedId = version.id;
+        a.status = "approved";
+        a.error = undefined;
+        addLog(s, "studio", `Vista «${v.name}» di ${l.name} disegnata ($${res.costUsd.toFixed(3)})`);
+      });
+      return res.costUsd;
+    }
     case "page": {
       const pageNumber = Number(job.targetId);
       const size = generationSize(pageAspect(story), Number(process.env.COMIC_PAGE_LONG_SIDE ?? 2048));
@@ -522,6 +547,10 @@ export async function resumePending(): Promise<number> {
     for (const l of story.locations) {
       if (l.image.status === "queued" || l.image.status === "generating") {
         enqueue({ storyId: story.id, kind: "location", targetId: l.id, ...params(l.image.queuedWith) });
+        n++;
+      }
+      for (const v of l.views.filter((v) => pending(v.image))) {
+        enqueue({ storyId: story.id, kind: "view", targetId: `${l.id}/${v.id}`, ...params(v.image.queuedWith, 1) });
         n++;
       }
     }

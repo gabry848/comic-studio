@@ -2,7 +2,7 @@ import { getConfig, type EngineId, type Quality } from "../config.js";
 import { saveImageVersion } from "../images.js";
 import { enqueue, syncWardrobe } from "../jobs.js";
 import { outfitImageFor, usableImage } from "../prompts.js";
-import type { CharacterInput, ImageVersion, LocationInput, OutfitInput, Story } from "../schemas.js";
+import type { CharacterInput, ImageVersion, LocationInput, LocationViewInput, OutfitInput, Story } from "../schemas.js";
 import { addLog, loadStory, slugify, updateStory } from "../store.js";
 import { storiesUsingBibleItem } from "./bible.js";
 import { outfitVisibleFor } from "../wardrobe.js";
@@ -60,7 +60,7 @@ export async function upsertCast(
       } else {
         let id = slugify(l.name);
         while (s.locations.some((x) => x.id === id)) id += "-2";
-        s.locations.push({ id, name: l.name, description: l.description ?? "", visual: l.visual ?? "", image: { status: "none", candidates: [] }, uploads: [] });
+        s.locations.push({ id, name: l.name, description: l.description ?? "", visual: l.visual ?? "", image: { status: "none", candidates: [] }, uploads: [], views: [] });
         ids.locations[l.name] = id;
       }
     }
@@ -356,4 +356,130 @@ export async function setDefaultOutfit(storyId: string, characterId: string, out
   });
   if (draw) await generateOutfitImages(storyId, characterId, { outfitIds: [outfitId], engine: opts.engine, quality: opts.quality });
   return { name, drawing: draw };
+}
+
+// --- viste dei luoghi
+
+function location(s: Story, id: string) {
+  const l = s.locations.find((x) => x.id === id);
+  if (!l) throw new Error(`Luogo ${id} non trovato`);
+  return l;
+}
+
+function locationView(s: Story, locationId: string, viewId: string) {
+  const l = location(s, locationId);
+  const v = l.views.find((x) => x.id === viewId);
+  if (!v) throw new Error(`Vista ${viewId} non trovata in ${l.name}`);
+  return { l, v };
+}
+
+/** Crea o modifica una vista del luogo (riconosciuta per id o nome). Restituisce l'id. */
+export async function upsertLocationView(storyId: string, locationId: string, input: LocationViewInput): Promise<string> {
+  const { result } = await updateStory(storyId, (s) => {
+    const l = location(s, locationId);
+    const existing = l.views.find((v) => (input.id ? v.id === input.id : v.name.toLowerCase() === input.name.toLowerCase()));
+    if (existing) {
+      if (input.name.trim()) existing.name = input.name.trim();
+      if (input.description !== undefined) existing.description = input.description;
+      if (input.visual !== undefined) existing.visual = input.visual;
+      addLog(s, "director", `Vista «${existing.name}» di ${l.name} aggiornata`);
+      return existing.id;
+    }
+    let id = slugify(input.name) || "vista";
+    while (l.views.some((v) => v.id === id)) id += "-2";
+    l.views.push({ id, name: input.name.trim(), description: input.description ?? "", visual: input.visual ?? "", image: { status: "none", candidates: [] } });
+    addLog(s, "director", `Nuova vista di ${l.name}: «${input.name}»`);
+    return id;
+  });
+  return result;
+}
+
+/** Toglie una vista (le immagini restano su disco); le vignette che la usavano tornano all'immagine principale. */
+export async function removeLocationView(storyId: string, locationId: string, viewId: string): Promise<void> {
+  await updateStory(storyId, (s) => {
+    const { l, v } = locationView(s, locationId, viewId);
+    l.views = l.views.filter((x) => x !== v);
+    for (const p of s.panels) if (p.locationId === locationId && p.locationViewId === viewId) p.locationViewId = undefined;
+    addLog(s, "user", `Tolta la vista «${v.name}» di ${l.name}`);
+  });
+}
+
+/**
+ * Disegna le viste partendo dall'immagine principale del luogo: stesso posto,
+ * cambia solo il punto di vista. Senza id: quelle che non hanno ancora un'immagine.
+ */
+export async function generateLocationViews(storyId: string, locationId: string, opts: { viewIds?: string[]; engine?: EngineId; quality?: Quality } = {}) {
+  const cfg = getConfig();
+  const engine = opts.engine ?? cfg.engine;
+  const quality = opts.quality ?? cfg.defaultQuality;
+  const targets: { id: string; name: string }[] = [];
+  await updateStory(storyId, (s) => {
+    if (!s.style) throw new Error("Prima definisci lo stile grafico");
+    const l = location(s, locationId);
+    const list = opts.viewIds ? l.views.filter((v) => opts.viewIds!.includes(v.id)) : l.views.filter((v) => !v.image.candidates.length);
+    const missing = opts.viewIds?.find((id) => !l.views.some((v) => v.id === id));
+    if (missing) throw new Error(`Vista ${missing} non trovata in ${l.name}`);
+    for (const v of list) {
+      v.image.status = "queued";
+      v.image.queuedWith = { engine, quality, n: 1 };
+      targets.push({ id: v.id, name: v.name });
+    }
+    if (targets.length) addLog(s, "character-designer", `Viste di ${l.name} in coda: ${targets.map((t) => t.name).join(", ")}`);
+  });
+  for (const t of targets) enqueue({ storyId, kind: "view", targetId: `${locationId}/${t.id}`, engine, quality, n: 1 });
+  return { queued: targets.map((t) => t.name), engine, quality };
+}
+
+/**
+ * Immagine dell'autore per una vista: diventa la versione in uso. Senza viewId
+ * crea una vista nuova (nome dato o "Vista N"). Ridisegnandola, la chat la
+ * riporta nello stile della storia.
+ */
+export async function addLocationViewImage(
+  storyId: string,
+  locationId: string,
+  data: Buffer,
+  opts: { viewId?: string; name?: string; label?: string } = {},
+): Promise<{ viewId: string; version: ImageVersion }> {
+  const before = await loadStory(storyId);
+  const l = location(before, locationId);
+  let viewId = opts.viewId;
+  if (viewId) locationView(before, locationId, viewId);
+  else viewId = await upsertLocationView(storyId, locationId, { name: opts.name?.trim() || `Vista ${l.views.length + 1}` });
+  const version = await saveImageVersion(storyId, `locations/${locationId}/views/${viewId}`, data, {
+    engine: "upload",
+    model: "",
+    quality: "",
+    costUsd: 0,
+    prompt: opts.label ?? "author upload",
+    refs: [],
+  });
+  await updateStory(storyId, (s) => {
+    const { l, v } = locationView(s, locationId, viewId!);
+    v.image.candidates.push(version);
+    v.image.approvedId = version.id;
+    v.image.status = "approved";
+    v.image.error = undefined;
+    addLog(s, "user", `Immagine caricata per la vista «${v.name}» di ${l.name}`);
+  });
+  return { viewId, version };
+}
+
+/** Sceglie quale versione di una vista usare come riferimento. */
+export async function selectLocationViewImage(storyId: string, locationId: string, viewId: string, imageId: string): Promise<void> {
+  await updateStory(storyId, (s) => {
+    const { v } = locationView(s, locationId, viewId);
+    if (!v.image.candidates.some((c) => c.id === imageId)) throw new Error(`Immagine ${imageId} non tra le versioni di «${v.name}»`);
+    v.image.approvedId = imageId;
+    if (v.image.status !== "queued" && v.image.status !== "generating") v.image.status = "approved";
+  });
+}
+
+/** Riordina le viste: gli id passati per primi, nell'ordine dato, poi le altre come erano. */
+export async function orderLocationViews(storyId: string, locationId: string, ids: string[]): Promise<void> {
+  await updateStory(storyId, (s) => {
+    const l = location(s, locationId);
+    const rank = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length + l.views.findIndex((v) => v.id === id));
+    l.views = [...l.views].sort((a, b) => rank(a.id) - rank(b.id));
+  });
 }

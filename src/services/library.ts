@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { getConfig } from "../config.js";
 import { approvedImage, usableImage } from "../prompts.js";
-import { Character, ImageVersion, NarrativeStyle, Style, type Story, type VisualAsset } from "../schemas.js";
+import { Character, ImageVersion, NarrativeStyle, Style, type LocationView, type Story, type VisualAsset } from "../schemas.js";
 import { addLog, loadStory, newId, slugify, storyFile, updateStory, withLock, writeAtomic } from "../store.js";
 
 /**
@@ -19,7 +19,7 @@ import { addLog, loadStory, newId, slugify, storyFile, updateStory, withLock, wr
 export const TemplateKind = z.enum(["character", "location", "style", "narrative"]);
 export type TemplateKind = z.infer<typeof TemplateKind>;
 
-const ImageRole = z.enum(["sheet", "upload", "sample", "outfit"]);
+const ImageRole = z.enum(["sheet", "upload", "sample", "outfit", "view"]);
 type ImageRole = z.infer<typeof ImageRole>;
 const TemplateImage = ImageVersion.extend({ role: ImageRole });
 
@@ -139,10 +139,21 @@ function snapshotOf(s: Story, kind: TemplateKind, entityId?: string): Snapshot {
     const l = s.locations.find((l) => l.id === entityId);
     if (!l) throw new Error(`Luogo ${entityId} non trovato`);
     const img = usableImage(l.image);
+    // di ogni vista va nella libreria la versione in uso
+    const views = l.views.map((v) => ({ v, img: usableImage(v.image) }));
     return {
       name: l.name,
-      data: { name: l.name, description: l.description, visual: l.visual },
-      images: [...(img ? [{ version: img, role: "sheet" as const }] : []), ...l.uploads.map((u) => ({ version: u, role: "upload" as const }))],
+      data: {
+        name: l.name,
+        description: l.description,
+        visual: l.visual,
+        views: views.map(({ v, img }) => ({ id: v.id, name: v.name, description: v.description, visual: v.visual, imageId: img?.id })),
+      },
+      images: [
+        ...(img ? [{ version: img, role: "sheet" as const }] : []),
+        ...l.uploads.map((u) => ({ version: u, role: "upload" as const })),
+        ...views.flatMap(({ img }) => (img ? [{ version: img, role: "view" as const }] : [])),
+      ],
       ref: l.templateRef,
     };
   }
@@ -215,13 +226,29 @@ async function copyImagesIn(t: LibraryTemplate, storyId: string, dir: string) {
   for (const img of t.images) {
     const { role, ...meta } = img;
     const id = newId("img");
-    const rel = `${dir}/${role === "upload" ? "uploads/" : ""}${id}${path.extname(img.file) || ".png"}`;
+    const rel = `${dir}/${role === "upload" ? "uploads/" : role === "view" ? "views/" : ""}${id}${path.extname(img.file) || ".png"}`;
     const dest = storyFile(storyId, rel);
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.copyFile(templateFile(t.id, img.file), dest);
     out.push({ version: { ...meta, id, file: rel, createdAt: new Date().toISOString() }, role });
   }
   return out;
+}
+
+/** Viste del luogo dal template, ognuna con la sua immagine copiata nella storia (copyImagesIn, stesso ordine delle immagini). */
+function viewsFromTemplate(t: LibraryTemplate, imgs: { version: ImageVersion; role: string }[]): LocationView[] {
+  const copied = new Map(t.images.map((img, i) => [img.id, imgs[i]?.version]));
+  const list = Array.isArray(t.data.views) ? (t.data.views as { id: string; name: string; description?: string; visual?: string; imageId?: string }[]) : [];
+  return list.map((v) => {
+    const img = v.imageId ? copied.get(v.imageId) : undefined;
+    return {
+      id: v.id,
+      name: v.name,
+      description: v.description ?? "",
+      visual: v.visual ?? "",
+      image: img ? { status: "approved", candidates: [img], approvedId: img.id } : { status: "none", candidates: [] },
+    };
+  });
 }
 
 /**
@@ -284,7 +311,7 @@ export async function useTemplate(storyId: string, templateId: string): Promise<
         });
       } else {
         const d = t.data as Record<string, string>;
-        s.locations.push({ id, name: d.name ?? t.name, description: d.description ?? "", visual: d.visual ?? "", image: asset, uploads, templateRef: ref });
+        s.locations.push({ id, name: d.name ?? t.name, description: d.description ?? "", visual: d.visual ?? "", image: asset, uploads, views: viewsFromTemplate(t, imgs), templateRef: ref });
       }
       addLog(s, "user", `Dalla libreria: ${t.name} (v${t.version})`);
     });
@@ -341,6 +368,7 @@ export async function updateFromTemplate(storyId: string, kind: TemplateKind, en
         asset.status = "approved";
       }
       member.uploads = imgs.filter((i) => i.role === "upload").map((i) => i.version);
+      if ("views" in member) member.views = viewsFromTemplate(t, imgs);
       member.templateRef = ref;
       addLog(s, "user", `${member.name} aggiornato dal template (v${from} → v${t.version})`);
     });

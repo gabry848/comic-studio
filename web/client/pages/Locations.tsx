@@ -9,10 +9,15 @@ import {
   AskChat,
   backLinkClass,
   busy,
+  cardClass,
   ChatChips,
   DrawingEffect,
   headerButtonClass,
+  Icon,
+  ICON,
   MenuItem,
+  OverlayActions,
+  OverlayButton,
   SectionHeading,
   SectionLoading,
   useStory,
@@ -22,21 +27,25 @@ import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
 import { askConfirm } from "../components/ConfirmDialog";
 import { cx, ErrorNote } from "../components/ui";
+import { prefillChat } from "../events";
 
 /**
  * Sezione Ambienti: come i Personaggi, le immagini dei luoghi in primo piano e
  * niente moduli. Si cambia tutto con la chat; qui si sceglie la versione, si
- * caricano riferimenti e si vede dove compare il luogo nella storia.
+ * caricano riferimenti, si organizzano le viste (altre inquadrature dello
+ * stesso luogo) e si vede dove compare il luogo nella storia.
  */
 
 type Panel = Story["panels"][number];
+type View = Location["views"][number];
 
 const drawing = (l: Location) => busy(l.image.status);
+const drawingAny = (l: Location) => drawing(l) || l.views.some((v) => busy(v.image.status));
 
 export function Locations() {
   const { pid, sid, lid } = useParams() as { pid: string; sid: string; lid?: string };
   const qc = useQueryClient();
-  const story = useStory(sid, (v) => v.story.locations.some(drawing));
+  const story = useStory(sid, (v) => v.story.locations.some(drawingAny));
   const s = story.data?.story;
   const selected = s?.locations.find((l) => l.id === lid);
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
@@ -83,7 +92,10 @@ export function Locations() {
           <Link key={l.id} to={`${list}/${l.id}`} className="group block">
             <Scene storyId={sid} l={l} max={800} className="aspect-[3/2] rounded-2xl ring-1 ring-zinc-200 transition group-hover:ring-2 group-hover:ring-accent dark:ring-zinc-800" />
             <p className="mt-2 font-medium">{l.name}</p>
-            <p className="line-clamp-1 text-xs text-zinc-500">{scenesLabel(usedIn(s, l.id).length)}</p>
+            <p className="line-clamp-1 text-xs text-zinc-500">
+              {scenesLabel(usedIn(s, l.id).length)}
+              {l.views.length > 0 && ` · ${viewsLabel(l.views.length)}`}
+            </p>
           </Link>
         ))}
         <ProjectAddCard
@@ -100,6 +112,7 @@ export function Locations() {
 
 const usedIn = (s: Story, id: string) => s.panels.filter((p) => p.locationId === id).sort((a, b) => a.page - b.page || a.index - b.index);
 const scenesLabel = (n: number) => (n === 0 ? "non ancora usato nelle vignette" : n === 1 ? "in 1 vignetta" : `in ${n} vignette`);
+const viewsLabel = (n: number) => (n === 1 ? "1 vista" : `${n} viste`);
 
 /** Immagine del luogo: quella scelta, o l'ultima caricata dall'autore. */
 function Scene({ storyId, l, max = 900, className }: { storyId: string; l: Location; max?: number; className?: string }) {
@@ -215,9 +228,11 @@ function LocationView({ storyId, story, l, onChanged }: { storyId: string; story
         </aside>
       </div>
 
+      <Views storyId={storyId} l={l} onChanged={onChanged} onZoom={(file, label) => setZoom({ src: storyImage(storyId, file, 2048), label })} />
+
       {versions.length > 1 && (
         <section>
-          <SectionHeading title="Versioni" hint="tocca una versione per usarla nelle vignette" />
+          <SectionHeading title="Versioni" hint="dell'immagine principale · tocca una versione per usarla nelle vignette" />
           <div className="-m-1 flex gap-3 overflow-x-auto p-1">
             {[...versions].reverse().map((v) => (
               <button
@@ -236,11 +251,17 @@ function LocationView({ storyId, story, l, onChanged }: { storyId: string; story
       )}
 
       <section>
-        <SectionHeading title="Nella storia" hint="le vignette ambientate qui" />
+        <SectionHeading title="Nella storia" />
         {scenes.length ? (
           <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {scenes.map((p) => (
-              <SceneThumb key={p.id} storyId={storyId} p={p} onZoom={(file) => setZoom({ src: storyImage(storyId, file, 2048), label: `Tavola ${p.page} · vignetta ${p.index}` })} />
+              <SceneThumb
+                key={p.id}
+                storyId={storyId}
+                p={p}
+                view={l.views.find((v) => v.id === p.locationViewId)}
+                onZoom={(file) => setZoom({ src: storyImage(storyId, file, 2048), label: `Tavola ${p.page} · vignetta ${p.index}` })}
+              />
             ))}
           </div>
         ) : (
@@ -253,8 +274,282 @@ function LocationView({ storyId, story, l, onChanged }: { storyId: string; story
   );
 }
 
+/**
+ * Viste del luogo: altre inquadrature dello stesso posto, ognuna con le sue
+ * versioni. Si trascinano per riordinarle: le prime fanno da riferimento alle
+ * vignette che non ne scelgono una.
+ */
+function Views({ storyId, l, onChanged, onZoom }: { storyId: string; l: Location; onChanged: () => void; onZoom: (file: string, label: string) => void }) {
+  const base = `/stories/${storyId}/cast/location/${l.id}/views`;
+  // ordine mostrato mentre il server salva quello nuovo, così le card non tornano indietro
+  const [order, setOrder] = useState<string[]>();
+  const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: onChanged });
+  const reorder = useMutation({
+    mutationFn: (ids: string[]) => api("POST", `${base}/order`, { ids }),
+    onMutate: (ids) => setOrder(ids),
+    onSuccess: onChanged,
+    onSettled: () => setOrder(undefined),
+  });
+  const [dragId, setDragId] = useState<string>();
+  const [overId, setOverId] = useState<string>();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const uploadTo = useRef<string | undefined>(undefined);
+  const views = order ? order.map((id) => l.views.find((v) => v.id === id)).filter((v): v is View => Boolean(v)) : l.views;
+  const pending = run.isPending || reorder.isPending;
+
+  const pick = (viewId?: string) => {
+    uploadTo.current = viewId;
+    fileRef.current?.click();
+  };
+  const upload = (files: FileList | null) => {
+    const viewId = uploadTo.current;
+    run.mutate(async () => {
+      for (const f of Array.from(files ?? [])) {
+        const fd = new FormData();
+        fd.append("file", f);
+        if (viewId) fd.append("viewId", viewId);
+        await api("POST", `${base}/upload`, fd);
+      }
+    });
+    if (fileRef.current) fileRef.current.value = "";
+  };
+  const drop = (targetId: string) => {
+    const from = views.findIndex((v) => v.id === dragId);
+    const to = views.findIndex((v) => v.id === targetId);
+    setDragId(undefined);
+    setOverId(undefined);
+    if (from < 0 || to < 0 || from === to) return;
+    const ids = views.map((v) => v.id);
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    reorder.mutate(ids);
+  };
+
+  return (
+    <section>
+      <SectionHeading
+        title="Viste"
+        hint={views.length > 1 ? "trascinale per riordinarle: le prime guidano le vignette" : undefined}
+      />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {views.map((v) => (
+          <ViewCard
+            key={v.id}
+            storyId={storyId}
+            l={l}
+            v={v}
+            base={base}
+            busy={pending}
+            dragging={dragId === v.id}
+            over={overId === v.id && dragId !== v.id}
+            onDragStart={() => setDragId(v.id)}
+            onDragOver={() => dragId && setOverId(v.id)}
+            onDragEnd={() => (setDragId(undefined), setOverId(undefined))}
+            onDrop={() => drop(v.id)}
+            onUpload={() => pick(v.id)}
+            onZoom={(file) => onZoom(file, `${l.name} · ${v.name}`)}
+            onAction={(fn) => run.mutate(fn)}
+          />
+        ))}
+        <AddViewCard name={l.name} disabled={pending} onUpload={() => pick()} />
+      </div>
+      <div className="mt-3">
+        <ChatChips items={["Aggiungi la vista dall'alto", "Aggiungi una vista di lato", "Aggiungi una vista dall'interno", "Aggiungi un dettaglio: "]} />
+      </div>
+      <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
+      <div className="mt-2">
+        <ErrorNote error={run.error ?? reorder.error} />
+      </div>
+    </section>
+  );
+}
+
+function ViewCard({
+  storyId,
+  l,
+  v,
+  base,
+  busy: disabled,
+  dragging,
+  over,
+  onDragStart,
+  onDragOver,
+  onDragEnd,
+  onDrop,
+  onUpload,
+  onZoom,
+  onAction,
+}: {
+  storyId: string;
+  l: Location;
+  v: View;
+  base: string;
+  busy: boolean;
+  dragging: boolean;
+  over: boolean;
+  onDragStart: () => void;
+  onDragOver: () => void;
+  onDragEnd: () => void;
+  onDrop: () => void;
+  onUpload: () => void;
+  onZoom: (file: string) => void;
+  onAction: (fn: () => Promise<unknown>) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const img = coverOf(v.image);
+  const versions = v.image.candidates;
+  const generating = busy(v.image.status);
+  const photo = img?.engine === "upload";
+  const draw = () => onAction(() => api("POST", `${base}/generate`, { viewIds: [v.id] }));
+  const rename = (name: string) => {
+    setEditing(false);
+    if (name.trim() && name.trim() !== v.name) onAction(() => api("POST", base, { id: v.id, name: name.trim() }));
+  };
+  return (
+    <div
+      draggable={!editing}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", v.id);
+        onDragStart();
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        onDragOver();
+      }}
+      onDragEnd={onDragEnd}
+      onDrop={(e) => {
+        e.preventDefault();
+        onDrop();
+      }}
+      className={cx("group", cardClass, "transition", !editing && "cursor-grab active:cursor-grabbing", dragging && "opacity-40", over && "ring-2 ring-accent")}
+    >
+      <div className="relative aspect-[3/2] bg-zinc-50 dark:bg-zinc-950">
+        <button type="button" disabled={!img} onClick={() => img && onZoom(img.file)} aria-label={`Ingrandisci ${v.name}`} className="block size-full">
+          {img && <StoryImage storyId={storyId} file={img.file} max={900} alt={`${l.name}: ${v.name}`} className={cx("size-full object-cover", generating && "opacity-40")} />}
+        </button>
+        {generating && <DrawingEffect hasImage={Boolean(img)} />}
+
+        {photo && !generating && (
+          <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-zinc-600 shadow-sm dark:bg-zinc-900/90 dark:text-zinc-300">
+            <Icon d={ICON.camera} className="size-3" /> la tua immagine
+          </span>
+        )}
+
+        <OverlayActions>
+          {img && !generating && (
+            <OverlayButton label={photo ? "Ridisegna nello stile della storia" : "Ridisegna"} disabled={disabled} onClick={draw}>
+              <Icon d={ICON.redraw} />
+            </OverlayButton>
+          )}
+          <OverlayButton label="Carica un'immagine per questa vista" disabled={disabled || generating} onClick={onUpload}>
+            <Icon d={ICON.camera} />
+          </OverlayButton>
+          <OverlayButton
+            label="Elimina"
+            danger
+            disabled={disabled}
+            onClick={() =>
+              void askConfirm({
+                title: `Eliminare la vista «${v.name}»?`,
+                message: "Le vignette che la usano torneranno all'immagine principale del luogo. Le immagini restano salvate su disco.",
+                confirmLabel: "Elimina",
+                danger: true,
+              }).then((ok) => ok && onAction(() => api("DELETE", `${base}/${v.id}`)))
+            }
+          >
+            <Icon d={ICON.trash} />
+          </OverlayButton>
+        </OverlayActions>
+
+        {!img && !generating && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={draw}
+            className="absolute inset-0 m-auto h-fit w-fit rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium shadow ring-1 ring-zinc-200 transition hover:text-accent disabled:opacity-50 dark:bg-zinc-900/95 dark:ring-zinc-700"
+          >
+            Disegna
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-2 p-3">
+        <div className="flex items-center gap-2">
+          {editing ? (
+            <input
+              autoFocus
+              defaultValue={v.name}
+              onFocus={(e) => e.currentTarget.select()}
+              aria-label="Nome della vista"
+              onBlur={(e) => rename(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape") setEditing(false);
+              }}
+              className="-mx-1 mr-auto min-w-0 flex-1 rounded-md bg-white px-1 font-medium outline-none ring-2 ring-accent dark:bg-zinc-900"
+            />
+          ) : (
+            <button type="button" onClick={() => setEditing(true)} title="Rinomina" className="-mx-1 mr-auto min-w-0 truncate rounded-md px-1 text-left font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800">
+              {v.name}
+            </button>
+          )}
+          {versions.length > 1 && <span className="shrink-0 text-[11px] text-zinc-400">{versions.length} versioni</span>}
+        </div>
+        {v.description && <p className="text-xs leading-relaxed text-zinc-500">{v.description}</p>}
+        {versions.length > 1 && (
+          <div className="-m-0.5 flex gap-1.5 overflow-x-auto p-0.5">
+            {[...versions].reverse().map((x) => (
+              <button
+                key={x.id}
+                type="button"
+                disabled={disabled}
+                title={x.id === img?.id ? "Versione in uso" : "Usa questa versione"}
+                onClick={() => x.id !== img?.id && onAction(() => api("POST", `${base}/${v.id}/select`, { imageId: x.id }))}
+                className={cx("h-9 w-14 shrink-0 overflow-hidden rounded-md ring-2 transition", x.id === img?.id ? "ring-accent" : "ring-transparent hover:ring-zinc-300 dark:hover:ring-zinc-600")}
+              >
+                <StoryImage storyId={storyId} file={x.file} max={160} alt="" className="size-full object-cover" />
+              </button>
+            ))}
+          </div>
+        )}
+        {v.image.status === "failed" && <p className="text-xs text-red-600">Non riuscita: {v.image.error}</p>}
+      </div>
+    </div>
+  );
+}
+
+/** "+" delle viste: al passaggio del mouse si divide in "carica un'immagine" e "aggiungi con l'agent". */
+function AddViewCard({ name, disabled, onUpload }: { name: string; disabled: boolean; onUpload: () => void }) {
+  const [split, setSplit] = useState(false);
+  const dashed = "min-h-40 rounded-2xl border-2 border-dashed text-sm text-zinc-500 transition";
+  const half = "flex flex-1 flex-col items-center justify-center gap-1 px-3 text-center transition hover:bg-accent-soft hover:text-accent disabled:opacity-50 dark:hover:bg-orange-950";
+  return split ? (
+    <div onMouseLeave={() => setSplit(false)} className={cx("flex flex-col overflow-hidden border-accent", dashed)}>
+      <button type="button" disabled={disabled} onClick={() => (setSplit(false), onUpload())} className={half}>
+        <span className="text-2xl leading-none">↑</span>
+        <span className="font-medium">Carica un'immagine</span>
+      </button>
+      <div className="mx-4 border-t-2 border-dashed border-accent/50" />
+      <button type="button" onClick={() => (setSplit(false), prefillChat(`Aggiungi una vista di ${name}: `))} className={half}>
+        <span className="text-2xl leading-none">✦</span>
+        <span className="font-medium">Aggiungi con l'agent</span>
+      </button>
+    </div>
+  ) : (
+    <button
+      type="button"
+      onMouseEnter={() => setSplit(true)}
+      onClick={() => setSplit(true)}
+      className={cx("flex flex-col items-center justify-center gap-1 border-zinc-300 hover:border-accent hover:text-accent dark:border-zinc-700", dashed)}
+    >
+      <span className="text-2xl leading-none">+</span>
+      Aggiungi una vista
+    </button>
+  );
+}
+
 /** Vignetta ambientata nel luogo: l'immagine definitiva, la bozza o la descrizione. */
-function SceneThumb({ storyId, p, onZoom }: { storyId: string; p: Panel; onZoom: (file: string) => void }) {
+function SceneThumb({ storyId, p, view, onZoom }: { storyId: string; p: Panel; view?: View; onZoom: (file: string) => void }) {
   const v = p.versions.find((x) => x.id === p.selectedVersionId) ?? p.versions.at(-1) ?? p.thumb;
   return (
     <button type="button" disabled={!v} onClick={() => v && onZoom(v.file)} title={p.description} className="group text-left">
@@ -265,8 +560,9 @@ function SceneThumb({ storyId, p, onZoom }: { storyId: string; p: Panel; onZoom:
           <p className="line-clamp-5 p-2 text-[11px] leading-snug text-zinc-500">{p.description}</p>
         )}
       </div>
-      <p className="mt-1 text-xs text-zinc-500">
+      <p className="mt-1 truncate text-xs text-zinc-500" title={view ? `Disegnata dalla vista «${view.name}»` : undefined}>
         Tavola {p.page} · {p.index}
+        {view && <span className="text-zinc-400"> · {view.name}</span>}
       </p>
     </button>
   );

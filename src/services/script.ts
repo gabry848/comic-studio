@@ -12,6 +12,9 @@ export function validateRefs(s: Story): string[] {
   for (const p of s.panels) {
     for (const c of p.characters) if (!charIds.has(c.characterId)) warnings.push(`p${p.page}.${p.index}: personaggio sconosciuto '${c.characterId}'`);
     if (p.locationId && !locIds.has(p.locationId)) warnings.push(`p${p.page}.${p.index}: luogo sconosciuto '${p.locationId}'`);
+    if (p.locationViewId && !s.locations.find((l) => l.id === p.locationId)?.views.some((v) => v.id === p.locationViewId)) {
+      warnings.push(`p${p.page}.${p.index}: vista '${p.locationViewId}' non trovata nel luogo '${p.locationId ?? "nessuno"}'`);
+    }
     for (const b of p.balloons) {
       if (b.speakerId && !charIds.has(b.speakerId)) warnings.push(`p${p.page}.${p.index}: parlante sconosciuto '${b.speakerId}'`);
       if (b.text.length > 160) warnings.push(`p${p.page}.${p.index}: nuvoletta lunga (${b.text.length} caratteri), meglio dividerla`);
@@ -175,6 +178,7 @@ export async function saveScript(storyId: string, { pages, scenes, mode = "repla
           sceneId: p.sceneId,
           characters: (p.characters ?? []).map((c) => PanelCharacter.parse(c)),
           locationId: p.locationId,
+          locationViewId: p.locationViewId,
           lighting: p.lighting ?? "",
           mood: p.mood ?? "",
           freeSpace: p.freeSpace,
@@ -212,6 +216,13 @@ export async function updatePanel(storyId: string, panelId: string, patch: Panel
     }
     const resize = patch.size && patch.size !== p.size;
     for (const [k, v] of Object.entries(patch)) if (v !== undefined) (p as Record<string, unknown>)[k] = v;
+    // la vista appartiene al luogo: "" la toglie, e cambiando luogo non vale più
+    if (patch.locationViewId) {
+      const l = s.locations.find((x) => x.id === p.locationId);
+      if (!l?.views.some((v) => v.id === patch.locationViewId)) throw new Error(`Vista ${patch.locationViewId} non trovata nel luogo della vignetta`);
+    } else if (patch.locationViewId === "" || (patch.locationId !== undefined && !s.locations.find((x) => x.id === p.locationId)?.views.some((v) => v.id === p.locationViewId))) {
+      p.locationViewId = undefined;
+    }
     if (resize) {
       const page = s.pages.find((pg) => pg.number === p.page);
       if (page) page.templateId = undefined;

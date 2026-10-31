@@ -32,7 +32,7 @@ interface LibraryTemplate {
   name: string;
   version: number;
   data: Record<string, unknown>;
-  images: (ImageVersion & { role: "sheet" | "upload" | "sample" | "outfit" })[];
+  images: (ImageVersion & { role: "sheet" | "upload" | "sample" | "outfit" | "view" })[];
   sourceStoryId?: string;
   publishedAt: string;
   updatedAt: string;
@@ -48,7 +48,7 @@ const DATA_FIELDS: [key: string, label: string][] = [
   ["notes", "Note"],
 ];
 
-const IMAGE_ROLE: Record<string, string> = { sheet: "model sheet", upload: "immagine caricata", sample: "prova di stile", outfit: "guardaroba" };
+const IMAGE_ROLE: Record<string, string> = { sheet: "model sheet", upload: "immagine caricata", sample: "prova di stile", outfit: "guardaroba", view: "vista del luogo" };
 
 /** "3 versioni · 7 vestiti" per un personaggio pubblicato intero. */
 function characterContents(data: Record<string, unknown>): string | undefined {
