@@ -12,6 +12,6 @@ export default defineConfig({
     host: "127.0.0.1",
     port: Number(process.env.WEB_CLIENT_PORT ?? 5180),
     strictPort: true,
-    proxy: { "/api": { target: api, changeOrigin: false } },
+    proxy: { "/api/": { target: api, changeOrigin: false } },
   },
 });

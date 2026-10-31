@@ -15,14 +15,36 @@ export const CHAT_PROVIDERS = ["anthropic", "openai", "xai", "openrouter"] as co
 /** Modelli proposti per primi quando non c'è una scelta salvata, per provider. */
 const PREFERRED: Record<string, string[]> = {
   anthropic: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-4-6"],
-  openai: ["gpt-5.6", "gpt-5.5", "gpt-5"],
+  openai: ["gpt-6.1-terra", "gpt-6.1-sol", "gpt-5.5"],
   xai: ["grok-4.7", "grok-4"],
   openrouter: ["anthropic/claude-sonnet-5-5", "openai/gpt-5.6"],
 };
 
+/**
+ * Modelli che l'API del provider offre già ma che il catalogo di pi-ai non ha
+ * ancora: i metadati (limiti, prezzi, livelli di ragionamento) sono copiati dal
+ * modello indicato in `like`, quindi sono una stima finché pi-ai non li aggiunge.
+ */
+const EXTRA_MODELS: { provider: string; id: string; name: string; like: string }[] = [
+  { provider: "openai", id: "gpt-6.1-terra", name: "GPT-6.1 Terra", like: "gpt-5.6-terra" },
+];
+
+function withExtraModels<T extends Provider<any>>(base: T): T {
+  const catalog = base.getModels();
+  const extra = EXTRA_MODELS.filter((e) => e.provider === base.id && !catalog.some((m) => m.id === e.id)).flatMap((e) => {
+    const like = catalog.find((m) => m.id === e.like);
+    return like ? [{ ...like, id: e.id, name: e.name }] : [];
+  });
+  if (!extra.length) return base;
+  const p = Object.create(base) as T & { getAllModels?: () => readonly unknown[] };
+  p.getModels = () => [...base.getModels(), ...extra];
+  if (base.getAllModels) p.getAllModels = () => [...base.getAllModels!(), ...extra];
+  return p;
+}
+
 export const models = createModels();
 models.setProvider(anthropicProvider());
-models.setProvider(openaiProvider());
+models.setProvider(withExtraModels(openaiProvider()));
 models.setProvider(xaiProvider());
 models.setProvider(openrouterProvider());
 
