@@ -499,6 +499,36 @@ test("progetti: copertine dai personaggi e nome dato dalla chat", async () => {
   assert.equal(project.brief, "Un ragazzo eredita un faro.");
 });
 
+test("chat dei progetti: crea un progetto dall'idea e cambia un altro progetto", async () => {
+  const other = await api("POST", "/projects", { name: "Racconti di mare" });
+  const chat = await api("POST", "/chats", { section: "projects", model: MODEL });
+  assert.equal(chat.meta.projectId, undefined, "la chat della schermata principale non ha un progetto");
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("project_list", {})], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("project_create", { name: "Il faro", brief: "Un faro che si riaccende." })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("project_update", { projectId: other.id, brief: "Storie brevi ambientate sulla costa." })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Fatto.")]),
+  ]);
+  const done = idle(chat.meta.id);
+  await api("POST", `/chats/${chat.meta.id}/messages`, { text: "nuovo progetto: un faro che si riaccende", view: { section: "projects" } });
+  await done;
+
+  const v = await api("GET", `/chats/${chat.meta.id}`);
+  const tools = v.transcript.flatMap((m: { tools: { name: string; isError?: boolean; text?: string }[] }) => m.tools);
+  assert.deepEqual(tools.filter((t: { isError?: boolean }) => t.isError), [], "nessun tool fallito");
+  assert.match(tools.find((t: { name: string }) => t.name === "project_list").text, /^Progetti \(\d+\)/);
+  const created = (await api("GET", "/projects")).find((p: { name: string }) => p.name === "Il faro");
+  assert.equal(created?.brief, "Un faro che si riaccende.");
+  assert.equal((await api("GET", `/projects/${other.id}`)).project.brief, "Storie brevi ambientate sulla costa.");
+
+  // il contesto del messaggio porta l'elenco dei progetti con gli id
+  const saved = JSON.parse(await fs.readFile(path.join(dataDir, "chats", `${chat.meta.id}.json`), "utf8"));
+  assert.match(JSON.stringify(saved.messages.find((m: { role: string }) => m.role === "user").content), new RegExp(`Racconti di mare \\(id ${other.id}`));
+
+  const again = await api("POST", "/chats", { section: "projects", reuse: true, model: MODEL });
+  assert.equal(again.meta.id, chat.meta.id, "tornando alla schermata principale si riprende la stessa chat");
+});
+
 test("stile grafico: preset da REST e dalla chat", async () => {
   const presets = await api("GET", "/style-presets");
   assert.deepEqual(presets.map((p: { id: string }) => p.id), ["comic", "realistic", "cartoon", "pixel", "manga", "noir", "watercolor", "ligne-claire", "vintage"]);

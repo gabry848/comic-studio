@@ -1,13 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
 import { api, get, type ProjectSummary } from "../api";
+import { ChatPanel } from "../components/ChatPanel";
 import { ComicCover } from "../components/ComicCover";
 import { askConfirm } from "../components/ConfirmDialog";
-import { Icon, ICON, OverlayActions, OverlayButton } from "../components/section";
+import { ChatChips, Icon, ICON, OverlayActions, OverlayButton } from "../components/section";
 import { SectionLayout } from "../components/Shell";
 import { AddCard, ErrorNote } from "../components/ui";
 
-/** Elenco dei progetti come copertine; il "+" crea un progetto e apre la sua chat. */
+/**
+ * Elenco dei progetti come copertine; il "+" crea un progetto e apre la sua chat.
+ * La chat in basso crea progetti dall'idea e tiene in ordine gli altri.
+ */
 export function Projects() {
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -30,7 +34,7 @@ export function Projects() {
   });
 
   return (
-    <SectionLayout title="Progetti" chat={null}>
+    <SectionLayout title="Progetti" chat={<ChatPanel ctx={{ projectId: "", section: "projects" }} variant="float" />}>
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
         {projects.data?.map((p) => (
           <div key={p.id} className="group relative">
@@ -57,6 +61,10 @@ export function Projects() {
       </div>
       <div className="mt-4">
         <ErrorNote error={create.error ?? trash.error ?? projects.error} />
+      </div>
+
+      <div className="mt-8">
+        <ChatChips items={["Nuovo progetto: ", "A che punto sono i miei progetti?", "Rinomina il progetto ", "Cosa c'è nel cestino?"]} />
       </div>
     </SectionLayout>
   );

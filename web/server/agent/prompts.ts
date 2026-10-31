@@ -1,4 +1,4 @@
-import { loadProject, loadStory, readRoleBrief, type Role } from "../core.js";
+import { listProjects, loadProject, loadStory, readRoleBrief, type Role } from "../core.js";
 import { presetLabels } from "../presets.js";
 import { bibleContext } from "./bibleTools.js";
 import type { DelegateRole } from "./tools.js";
@@ -8,10 +8,11 @@ import type { DelegateRole } from "./tools.js";
  * regole della web app, e il blocco di contesto aggiunto a ogni messaggio.
  */
 
-export const SECTIONS = ["general", "characters", "locations", "style", "narrative", "plot", "storyboard", "production", "reader", "library"] as const;
+export const SECTIONS = ["general", "characters", "locations", "style", "narrative", "plot", "storyboard", "production", "reader", "library", "projects"] as const;
 export type ChatSection = (typeof SECTIONS)[number];
 
 export const SECTION_LABEL: Record<ChatSection, string> = {
+  projects: "Progetti (schermata principale)",
   general: "chat generale del progetto",
   characters: "Personaggi",
   locations: "Ambienti",
@@ -48,6 +49,7 @@ export const SECTION_TOOLS: Record<ChatSection, string[]> = {
   production: [...READ, ...OUTDATED, "production_start", "production_status", "production_cancel", "panel_regenerate", "panel_review", "panel_update", "scenes_save", "page_sheet_generate", "page_sheet_use", "delegate", "gate"],
   reader: [...READ, ...COVER, "pages_render", "story_export"],
   library: [...READ, ...LIBRARY],
+  projects: ["project_list", "project_create", "project_update", "story_create", "story_get", "project_trash", "trash_list", "trash_restore", "budget_status", "library_list"],
 };
 
 export const ROLE_TOOLS: Record<DelegateRole, string[]> = {
@@ -130,6 +132,14 @@ const SECTION_FOCUS: Partial<Record<ChatSection, string>> = {
   ].join("\n"),
   reader: "Sei nella sezione Lettura ed export: composizione delle tavole ed export PDF/CBZ.",
   library: "Sei nella Libreria: template di personaggi, luoghi e stili comuni a tutti i progetti.",
+  projects: [
+    "Sei nella schermata principale, l'elenco dei progetti: qui si creano progetti nuovi e si tengono in ordine tutti gli altri. Il lavoro dentro un progetto (soggetti, personaggi, tavole) lo fa il regista nella chat del progetto.",
+    "- Progetto nuovo: dall'idea dell'utente ricava un nome breve e l'idea in una o due frasi (brief) e crealo subito con project_create, senza chiedere conferma. Se l'idea è troppo vaga anche per un nome, fai una sola domanda. Crea anche la prima storia (story_create con projectId) solo se l'utente lo chiede.",
+    "- Stato dei progetti, storie e fasi: project_list; per i dettagli di una storia story_get. Rinominare o cambiare l'idea: project_update con projectId.",
+    "- Cestino: project_trash sposta un progetto con tutte le sue storie (solo se l'utente lo chiede), trash_list e trash_restore lo rimettono a posto.",
+    "- Quando nomini un progetto mettilo come link, così l'utente lo apre con un clic: [Nome](/p/<projectId>); una storia: [Titolo](/p/<projectId>/s/<storyId>/overview). Quello che è nel cestino non si apre: niente link, solo il nome. Dopo aver creato un progetto chiudi con il suo link e dì che lì il regista continua dall'idea.",
+    "Rispondi in una o due frasi; per gli elenchi una riga per progetto.",
+  ].join("\n"),
 };
 
 export async function sectionPrompt(section: ChatSection): Promise<string> {
@@ -181,6 +191,10 @@ export async function contextBlock(projectId: string | undefined, view: ChatView
         lines.push(`Selezionato: ${view.entityKind} ${name ? `«${name}» ` : ""}(id ${view.entityId})`);
       }
     }
+  }
+  if (view.section === "projects") {
+    const list = await listProjects().catch(() => []);
+    lines.push(list.length ? `Progetti (${list.length}):\n${list.slice(0, 30).map((p) => `- ${p.name} (id ${p.id}, ${p.stories} ${p.stories === 1 ? "storia" : "storie"})`).join("\n")}` : "Ancora nessun progetto.");
   }
   if (view.section) lines.push(`Sezione aperta: ${SECTION_LABEL[view.section]}`);
   return `<contesto>\n${lines.join("\n")}\n</contesto>`;

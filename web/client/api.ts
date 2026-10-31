@@ -123,7 +123,7 @@ export interface ModelsResponse {
   effort: string;
 }
 
-export type ChatSection = "general" | "characters" | "locations" | "style" | "narrative" | "plot" | "storyboard" | "production" | "reader" | "library";
+export type ChatSection = "general" | "characters" | "locations" | "style" | "narrative" | "plot" | "storyboard" | "production" | "reader" | "library" | "projects";
 
 export interface ChatMeta {
   id: string;

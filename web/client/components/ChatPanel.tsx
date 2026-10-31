@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
+import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { api, get, type ChatMeta, type ChatSection, type ChatView, type ModelsResponse, type UiMessage, type UiToolCall } from "../api";
 import { onChatEvent } from "../events";
@@ -43,6 +44,7 @@ interface Pending {
 }
 
 const PLACEHOLDER: Partial<Record<ChatSection, string>> = {
+  projects: "Es. «nuovo progetto: un faro che si riaccende» o «a che punto sono i miei progetti?»",
   general: "Dimmi cosa vuoi fare: «un fumetto di 4 tavole su un faro che si riaccende»",
   characters: "Es. «crea i personaggi della storia» o «Lia ha i capelli lunghi»",
   locations: "Es. «aggiungi il porto al tramonto»",
@@ -56,6 +58,12 @@ const ACTIVITY: Record<string, string> = {
   story_list: "Guardo le storie",
   story_update: "Aggiorno la storia",
   story_create: "Creo la storia",
+  project_list: "Guardo i progetti",
+  project_create: "Creo il progetto",
+  project_update: "Aggiorno il progetto",
+  project_trash: "Sposto nel cestino",
+  trash_list: "Guardo il cestino",
+  trash_restore: "Ripristino dal cestino",
   cast_upsert: "Aggiorno i personaggi",
   cast_remove: "Tolgo dal cast",
   design_generate: "Preparo le immagini",
@@ -727,10 +735,17 @@ function Message({ m, live, chatId }: { m: UiMessage; live: Record<string, UiToo
   );
 }
 
+/** I link dell'agent a progetti e storie (/p/...) si aprono dentro l'app, senza ricaricare la pagina. */
+const PROSE_COMPONENTS: Components = {
+  a: ({ node: _node, href, ...rest }) => (href?.startsWith("/") ? <Link to={href} {...rest} /> : <a href={href} {...rest} />),
+};
+
 function Prose({ text }: { text: string }) {
   return (
     <div className="space-y-2 text-sm leading-relaxed [&_a]:underline [&_code]:rounded [&_code]:bg-zinc-100 [&_code]:px-1 dark:[&_code]:bg-zinc-800 [&_li]:ml-4 [&_ol]:list-decimal [&_strong]:font-semibold [&_ul]:list-disc">
-      <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+      <Markdown remarkPlugins={[remarkGfm]} components={PROSE_COMPONENTS}>
+        {text}
+      </Markdown>
     </div>
   );
 }

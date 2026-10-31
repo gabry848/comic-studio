@@ -18,6 +18,7 @@ import {
   budgetStatus,
   cancelProduction,
   CharacterInput,
+  createProject,
   createProjectStory,
   createStory,
   EngineEnum,
@@ -43,6 +44,7 @@ import {
   imageForModel,
   LetteringEnum,
   listLibrary,
+  listProjects,
   listStories,
   listTemplates,
   loadStory,
@@ -181,27 +183,60 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "story_create",
     label: "Nuova storia",
-    description: "Crea una nuova storia nel progetto corrente (Bibbia vuota in fase 'pitching'). Restituisce lo storyId.",
+    description: "Crea una nuova storia nel progetto corrente o in quello indicato (Bibbia vuota in fase 'pitching'). Restituisce lo storyId.",
     schema: z.object({
+      projectId: z.string().optional().describe("progetto in cui crearla; di default quello aperto"),
       request: z.string().describe("Richiesta dell'utente, parola per parola"),
       title: z.string().optional(),
       language: z.string().default("it"),
       preferences: Preferences.optional(),
     }),
-    run: async (a, ctx) => {
-      const s = ctx.projectId ? await createProjectStory(ctx.projectId, a) : await createStory(a);
-      if (ctx.projectId) publish({ type: "project", projectId: ctx.projectId });
+    run: async ({ projectId, ...a }, ctx) => {
+      const pid = projectId ?? ctx.projectId;
+      const s = pid ? await createProjectStory(pid, a) : await createStory(a);
+      if (pid) publish({ type: "project", projectId: pid });
       return `Storia creata. storyId=${s.id} (fase: pitching).`;
+    },
+  }),
+  def({
+    name: "project_list",
+    label: "Elenco progetti",
+    description: "Elenca tutti i progetti con idea, data dell'ultima modifica e le loro storie (titolo, fase, tavole).",
+    schema: z.object({}),
+    run: async () => {
+      const list = await listProjects();
+      const out = await Promise.all(
+        list.map(async (p) => ({
+          id: p.id,
+          name: p.name,
+          brief: p.brief,
+          updatedAt: p.updatedAt,
+          stories: (await projectStories(p.id).catch(() => [])).map((s) => ({ id: s.id, title: s.title, phase: s.phase, pages: s.pages })),
+        })),
+      );
+      return json(`Progetti (${out.length})`, out);
+    },
+  }),
+  def({
+    name: "project_create",
+    label: "Nuovo progetto",
+    description: "Crea un progetto nuovo, vuoto, con nome breve e idea (brief, una o due frasi). Restituisce il projectId.",
+    schema: z.object({ name: z.string().min(1), brief: z.string().optional() }),
+    run: async (a) => {
+      const project = await createProject(a);
+      publish({ type: "project", projectId: project.id });
+      return `Progetto creato: «${project.name}» (projectId=${project.id}, link /p/${project.id}).`;
     },
   }),
   def({
     name: "project_update",
     label: "Aggiorno il progetto",
-    description: "Cambia nome o idea (brief, una o due frasi) del progetto corrente.",
-    schema: z.object({ name: z.string().min(1).optional(), brief: z.string().optional() }),
+    description: "Cambia nome o idea (brief, una o due frasi) di un progetto: di default quello aperto.",
+    schema: z.object({ projectId: z.string().optional(), name: z.string().min(1).optional(), brief: z.string().optional() }),
     run: async (a, ctx) => {
-      if (!ctx.projectId) throw new Error("Nessun progetto aperto");
-      const { project } = await updateProject(ctx.projectId, (p) => {
+      const pid = a.projectId ?? ctx.projectId;
+      if (!pid) throw new Error("Nessun progetto aperto: passa projectId");
+      const { project } = await updateProject(pid, (p) => {
         if (a.name) p.name = a.name;
         if (a.brief !== undefined) p.brief = a.brief;
       });
