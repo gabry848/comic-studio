@@ -59,7 +59,13 @@ export function Locations() {
     <ChatPanel
       ctx={{ projectId: pid, storyId: sid, section: "locations", entityKind: selected ? "location" : undefined, entityId: selected?.id }}
       variant="float"
-      suggestions={selected ? LOCATION_SUGGESTIONS : undefined}
+      suggestions={
+        selected
+          ? LOCATION_SUGGESTIONS
+          : s?.locations.length
+            ? ["Aggiungi un ambiente: ", "Disegna gli ambienti che mancano", "Usa dalla libreria l'ambiente "]
+            : ["Crea gli ambienti principali della storia", "Usa dalla libreria l'ambiente "]
+      }
     />
   );
 

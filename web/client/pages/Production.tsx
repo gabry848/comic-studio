@@ -63,7 +63,7 @@ export function ProductionPage() {
           ? ["Correggi questa vignetta: ", "Rifai con un'altra inquadratura: ", "Il personaggio non somiglia: "]
           : s?.panels.length
             ? ["Approva tutte le vignette da approvare", "Rifai le vignette con errore", "Controlla la coerenza dei personaggi"]
-            : undefined
+            : ["Scrivi la sceneggiatura", "A che punto è la storia?"]
       }
     />
   );

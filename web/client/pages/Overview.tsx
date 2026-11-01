@@ -111,8 +111,6 @@ export function OverviewPage() {
   const { pid, sid } = useParams() as { pid: string; sid: string };
   const story = useStory(sid, working);
   const [zoom, setZoom] = useState<{ src: string; label: string }>();
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "general" }} variant="float" />;
-
   const v = story.data;
   if (!v) return <SectionLoading title={TITLE} error={story.error} />;
   const s = v.story;
@@ -122,6 +120,9 @@ export function OverviewPage() {
   const cover = coverOf(s.cover);
   const steps = stepsOf(s, exports);
   const missing = missingOf(s, exports);
+  // i suggerimenti della chat: le prime cose che mancano, già scritte come richieste
+  const suggestions = ["A che punto è la storia?", ...(missing.length ? missing.slice(0, 3).map((m) => m.ask) : ["Rileggi la storia e dimmi cosa migliorare"])];
+  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "general" }} variant="float" suggestions={suggestions} />;
   const n = s.panels.length;
   const approved = s.panels.filter((p) => p.status === "approved").length;
   const pages = storyPages(s);

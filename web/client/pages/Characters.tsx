@@ -44,7 +44,19 @@ export function Characters() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
   const [libraryOpen, setLibraryOpen] = useState(false);
 
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "characters", entityKind: selected ? "character" : undefined, entityId: selected?.id }} variant="float" />;
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: pid, storyId: sid, section: "characters", entityKind: selected ? "character" : undefined, entityId: selected?.id }}
+      variant="float"
+      suggestions={
+        selected
+          ? ["Cambia l'aspetto: ", "Fammi altre 3 versioni", "Rendilo più espressivo", "Aggiungi un vestito: "]
+          : s?.characters.length
+            ? ["Aggiungi un personaggio: ", "Disegna i personaggi che mancano", "Usa dalla libreria il personaggio "]
+            : ["Crea i personaggi principali della storia", "Usa dalla libreria il personaggio "]
+      }
+    />
+  );
 
   if (story.error)
     return (
@@ -208,14 +220,6 @@ function CharacterView({ storyId, c, outdated, onChanged }: { storyId: string; c
         </div>
 
         {!drawing(c) && <OutdatedNote item={outdated} what="La model sheet" hint="Resta com'è finché non la ridisegni: chiedi alla chat una nuova versione e poi sceglila." accept={{ storyId, kind: "character", id: c.id }} />}
-
-        <div className="flex flex-wrap gap-2">
-          {["Cambia l'aspetto: ", "Fammi altre 3 versioni", "Rendilo più espressivo"].map((s) => (
-            <button key={s} type="button" onClick={() => prefillChat(s)} className="rounded-full bg-zinc-100 px-3 py-1 text-xs text-zinc-600 hover:bg-accent-soft hover:text-accent dark:bg-zinc-800 dark:text-zinc-300">
-              {s.replace(/: $/, "…")}
-            </button>
-          ))}
-        </div>
 
         <div>
           <p className="mb-2 text-xs text-zinc-500">Le tue immagini di riferimento</p>

@@ -54,7 +54,7 @@ export function StoryboardPage() {
           ? ["Cambia l'inquadratura: ", "Rifai la bozza", "Cambia i dialoghi: ", "Sposta la vignetta "]
           : s?.panels.length
             ? ["Rivedi il ritmo dello storyboard", "Cambia l'impaginazione della tavola ", "Aggiungi una vignetta alla tavola "]
-            : undefined
+            : ["Scrivi la sceneggiatura", "A che punto è la storia?"]
       }
     />
   );

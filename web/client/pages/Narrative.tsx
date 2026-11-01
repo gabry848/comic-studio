@@ -55,7 +55,11 @@ export function NarrativePage() {
     <ChatPanel
       ctx={{ projectId: pid, storyId: sid, section: "narrative" }}
       variant="float"
-      suggestions={n ? ["Rendilo più ", "Più ironico", "Dialoghi più asciutti", "Aggiungi una regola: "] : undefined}
+      suggestions={
+        n
+          ? ["Rendilo più ", "Più ironico", "Dialoghi più asciutti", "Aggiungi una regola: "]
+          : ["Consigliami lo stile narrativo più adatto a questa storia", "Voglio uno stile narrativo così: "]
+      }
     />
   );
   const name = n && (n.name || presets.data.find((p) => p.id === n.preset)?.label || "Il tuo stile");

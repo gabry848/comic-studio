@@ -57,7 +57,11 @@ export function StylePage() {
     <ChatPanel
       ctx={{ projectId: pid, storyId: sid, section: "style" }}
       variant="float"
-      suggestions={s?.style ? ["Rendilo più ", "Colori più caldi", "Più contrasto e ombre nette", "Prova con una scena: "] : undefined}
+      suggestions={
+        s?.style
+          ? ["Rendilo più ", "Colori più caldi", "Più contrasto e ombre nette", "Prova con una scena: "]
+          : ["Consigliami lo stile grafico più adatto a questa storia", "Voglio uno stile grafico così: "]
+      }
     />
   );
   if (!s) return <SectionLoading title="Stile grafico" error={story.error} />;

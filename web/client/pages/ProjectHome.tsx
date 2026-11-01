@@ -39,8 +39,6 @@ export function ProjectHome() {
       void qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
-  const chat = <ChatPanel ctx={{ projectId: pid, section: "general" }} variant="float" />;
-
   if (!data.data)
     return (
       <SectionLayout title="…" chat={null}>
@@ -52,6 +50,7 @@ export function ProjectHome() {
   const suggestions = stories.length
     ? ["A che punto siamo?", "Proponimi 3 soggetti per una nuova storia", "Crea una nuova storia: ", "Disegna la copertina del progetto: "]
     : ["Proponimi 3 soggetti", "Il fumetto parla di "];
+  const chat = <ChatPanel ctx={{ projectId: pid, section: "general" }} variant="float" suggestions={suggestions} />;
   const coverDrawing = project.cover.status === "queued" || project.cover.status === "generating";
 
   return (
@@ -85,13 +84,6 @@ export function ProjectHome() {
               Raccontami l'idea nella chat qui sotto: penso io a nome, storie e personaggi.
             </button>
           )}
-          <div className="flex flex-wrap gap-2">
-            {suggestions.map((s) => (
-              <button key={s} type="button" onClick={() => prefillChat(s)} className="rounded-full bg-zinc-100 px-3 py-1 text-xs text-zinc-600 hover:bg-accent-soft hover:text-accent dark:bg-zinc-800 dark:text-zinc-300">
-                {s.replace(/:? $/, "…")}
-              </button>
-            ))}
-          </div>
           <ErrorNote error={rename.error} />
           {project.cover.status === "failed" && project.cover.error && <p className="text-xs text-red-600">Copertina non riuscita: {project.cover.error}</p>}
         </div>
