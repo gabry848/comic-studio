@@ -6,7 +6,7 @@ import { ChatPanel } from "../components/ChatPanel";
 import { Lightbox } from "../components/Lightbox";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
-import { busy, cardClass, ChatChips, DrawingEffect, Icon, ICON, Notice, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
+import { busy, cardClass, DrawingEffect, Icon, ICON, Notice, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
 import { cx, ErrorNote } from "../components/ui";
 
 /**
@@ -52,7 +52,13 @@ export function ReaderPage() {
   const qc = useQueryClient();
   const story = useStory(sid, (v) => busy(v.story.cover.status));
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "reader" }} variant="float" />;
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: pid, storyId: sid, section: "reader" }}
+      variant="float"
+      suggestions={["Disegna la copertina con i protagonisti", "Copertina senza titolo: ", "Usa l'immagine che ti allego come copertina"]}
+    />
+  );
 
   const render = useMutation({ mutationFn: () => api<{ page: number; file: string }[]>("POST", `/stories/${sid}/render`, {}), onSuccess: refresh });
   const exporter = useMutation({
@@ -261,8 +267,6 @@ function CoverBlock({ storyId, story, onChanged }: { storyId: string; story: Sto
             È la prima pagina del PDF e l'immagine della storia nel progetto. Chiedila alla chat, oppure carica un'immagine tua.
           </p>
         </div>
-
-        <ChatChips items={["Disegna la copertina con i protagonisti", "Copertina senza titolo: ", "Usa l'immagine che ti allego come copertina"]} />
 
         <div className="flex flex-wrap items-center gap-2">
           <SmallButton disabled={run.isPending || drawing} onClick={() => fileRef.current?.click()}>

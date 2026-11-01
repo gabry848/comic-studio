@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { api, get, type ChatMeta, type ChatSection, type ChatView, type ModelsResponse, type UiMessage, type UiToolCall } from "../api";
 import { onChatEvent } from "../events";
 import { askConfirm } from "./ConfirmDialog";
+import { ChatChips } from "./section";
 import { cx } from "./ui";
 
 /** Domande sì/no dell'agent già mostrate: un dialogo solo per domanda, anche con più pannelli aperti. */
@@ -44,7 +45,7 @@ interface Pending {
 }
 
 const PLACEHOLDER: Partial<Record<ChatSection, string>> = {
-  projects: "Es. «nuovo progetto: un faro che si riaccende» o «a che punto sono i miei progetti?»",
+  projects: "Es. «nuovo progetto: un faro che si riaccende»",
   general: "Dimmi cosa vuoi fare: «un fumetto di 4 tavole su un faro che si riaccende»",
   characters: "Es. «crea i personaggi della storia» o «Lia ha i capelli lunghi»",
   locations: "Es. «aggiungi il porto al tramonto»",
@@ -126,14 +127,15 @@ const activity = (t: UiToolCall) => `${t.role ? `${ROLE[t.role] ?? t.role}: ` : 
  * Una chat per progetto, storia e sezione: cambiando pagina il pannello può
  * restare montato con un altro contesto, e senza la key si porterebbe dietro
  * testo, risposta a metà e stato "sta lavorando" della chat di prima.
+ * `suggestions` = suggerimenti sopra l'input, finché la conversazione è vuota.
  */
-export function ChatPanel(props: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string }) {
+export function ChatPanel(props: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string; suggestions?: string[] }) {
   const { ctx } = props;
   const key = [ctx.projectId, ctx.section === "general" ? "" : (ctx.storyId ?? ""), ctx.section].join("|");
   return <ChatPanelFor key={key} {...props} />;
 }
 
-function ChatPanelFor({ ctx, variant, initialPrompt }: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string }) {
+function ChatPanelFor({ ctx, variant, initialPrompt, suggestions }: { ctx: ChatContext; variant: "float" | "page"; initialPrompt?: string; suggestions?: string[] }) {
   const qc = useQueryClient();
   const key = ["chat", ctx.projectId, ctx.section === "general" ? "" : (ctx.storyId ?? ""), ctx.section];
   const chat = useQuery({
@@ -412,6 +414,7 @@ function ChatPanelFor({ ctx, variant, initialPrompt }: { ctx: ChatContext; varia
   }
 
   const showReply = !history && (running ? Boolean(live.stream) : Boolean(lastReply && lastReply.at > hiddenReplyAt));
+  const showSuggestions = Boolean(suggestions?.length && view && transcript.length === 0 && !running);
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-4 pb-4">
       <div className="pointer-events-auto w-full max-w-2xl space-y-2">
@@ -434,6 +437,7 @@ function ChatPanelFor({ ctx, variant, initialPrompt }: { ctx: ChatContext; varia
           </div>
         )}
         {notes}
+        {showSuggestions && <ChatChips items={suggestions!} />}
         {composer}
       </div>
     </div>

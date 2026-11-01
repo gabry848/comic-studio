@@ -6,7 +6,7 @@ import { ChatPanel } from "../components/ChatPanel";
 import { Lightbox } from "../components/Lightbox";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
-import { AskChat, cardClass, ChatAddCard, ChatChips, Icon, ICON, SectionHeading, SectionLoading, useStory } from "../components/section";
+import { AskChat, cardClass, ChatAddCard, Icon, ICON, SectionHeading, SectionLoading, useStory } from "../components/section";
 import { askConfirm } from "../components/ConfirmDialog";
 import { Badge, cx, ErrorNote } from "../components/ui";
 import { prefillChat, sendToChat } from "../events";
@@ -43,8 +43,21 @@ export function PlotPage() {
   if (!s) return <SectionLoading title={TITLE} error={story.error} />;
 
   const open = s.pitches.find((p) => p.id === pitchId);
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "plot", entityKind: open ? "pitch" : undefined, entityId: open?.id }} variant="float" />;
   const selected = s.pitches.find((p) => p.id === s.selectedPitchId);
+  const suggestions = open
+    ? ["Rendi il finale più forte", "Aggiungi un colpo di scena a metà", "Dai più spazio a ", "Cambia il tono: "]
+    : !selected
+      ? ["Proponimi 3 trame", "Voglio una storia su ", "Valuta le trame e dimmi la migliore"]
+      : s.panels.length
+        ? ["Rendi il finale più forte", "Riscrivi la sceneggiatura: ", "Cambia il titolo: ", "Aggiungi un colpo di scena"]
+        : ["Scrivi la sceneggiatura", "Scrivi la sceneggiatura in ", "Rendi il finale più forte", "Cambia il titolo: ", "Aggiungi un colpo di scena"];
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: pid, storyId: sid, section: "plot", entityKind: open ? "pitch" : undefined, entityId: open?.id }}
+      variant="float"
+      suggestions={suggestions}
+    />
+  );
   // con la revisione fatta, in ordine di classifica; il soggetto scelto sempre per primo
   const pitches = [...s.pitches].sort((a, b) => Number(b.id === s.selectedPitchId) - Number(a.id === s.selectedPitchId) || (a.review?.rank ?? 99) - (b.review?.rank ?? 99));
   const cover = coverOf(s.cover);
@@ -125,13 +138,6 @@ export function PlotPage() {
               </AskChat>
             )}
           </div>
-          <ChatChips
-            items={
-              selected
-                ? ["Rendi il finale più forte", s.panels.length ? "Riscrivi la sceneggiatura: " : "Scrivi la sceneggiatura", "Cambia il titolo: ", "Aggiungi un colpo di scena"]
-                : ["Proponimi 3 trame", "Voglio una storia su ", "Valuta le trame e dimmi la migliore"]
-            }
-          />
         </aside>
       </div>
 
@@ -150,10 +156,7 @@ export function PlotPage() {
         {s.panels.length ? (
           <Script story={s} />
         ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-zinc-400">{selected ? "Ancora nessuna sceneggiatura: la scrive la chat, tavola per tavola." : "La sceneggiatura arriva dopo la scelta della trama."}</p>
-            {selected && <ChatChips items={["Scrivi la sceneggiatura", "Scrivi la sceneggiatura in "]} />}
-          </div>
+          <p className="text-sm text-zinc-400">{selected ? "Ancora nessuna sceneggiatura: la scrive la chat, tavola per tavola." : "La sceneggiatura arriva dopo la scelta della trama."}</p>
         )}
       </section>
 
@@ -237,7 +240,6 @@ function PitchDetail({ p, chosen, disabled, onChoose }: { p: Pitch; chosen: bool
             </button>
           )}
         </div>
-        <ChatChips items={["Rendi il finale più forte", "Aggiungi un colpo di scena a metà", "Dai più spazio a ", "Cambia il tono: "]} />
       </header>
 
       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">

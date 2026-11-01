@@ -11,7 +11,6 @@ import {
   backLinkClass,
   busy,
   cardClass,
-  ChatChips,
   DrawingEffect,
   Icon,
   ICON,
@@ -55,7 +54,19 @@ export function ProductionPage() {
   const panelId = routePanel ?? search.get("panel") ?? undefined;
   const selected = s?.panels.find((p) => p.id === panelId);
   const open = (id?: string) => setSearch(id ? { panel: id } : {});
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "production", entityKind: selected ? "panel" : undefined, entityId: selected?.id }} variant="float" />;
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: pid, storyId: sid, section: "production", entityKind: selected ? "panel" : undefined, entityId: selected?.id }}
+      variant="float"
+      suggestions={
+        selected
+          ? ["Correggi questa vignetta: ", "Rifai con un'altra inquadratura: ", "Il personaggio non somiglia: "]
+          : s?.panels.length
+            ? ["Approva tutte le vignette da approvare", "Rifai le vignette con errore", "Controlla la coerenza dei personaggi"]
+            : undefined
+      }
+    />
+  );
 
   if (!s || !story.data) return <SectionLoading title={TITLE} error={story.error} />;
   const { productionJobs: jobs, productionSpentUsd } = story.data;
@@ -151,9 +162,6 @@ export function ProductionPage() {
       )}
       <Progress s={s} costUsd={productionSpentUsd} active={active} queued={jobs.queued + jobs.running} />
       <OutdatedPanel storyId={sid} className="mb-6" />
-      <div className="mb-6">
-        <ChatChips items={["Approva tutte le vignette da approvare", "Rifai le vignette con errore", "Controlla la coerenza dei personaggi"]} />
-      </div>
       <ErrorNote error={run.error} />
 
       <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 xl:grid-cols-3">
@@ -348,7 +356,6 @@ function PanelDetail({
         )}
         <ErrorNote error={error} />
 
-        <ChatChips items={["Correggi questa vignetta: ", "Rifai con un'altra inquadratura: ", "Il personaggio non somiglia: "]} />
         <PanelScript s={s} p={p} />
         {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}
       </aside>

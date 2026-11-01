@@ -11,7 +11,6 @@ import {
   AskImage,
   busy,
   cardClass,
-  ChatChips,
   DrawingEffect,
   headerButtonClass,
   Icon,
@@ -53,8 +52,14 @@ export function StylePage() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: refresh });
 
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "style" }} variant="float" />;
   const s = story.data?.story;
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: pid, storyId: sid, section: "style" }}
+      variant="float"
+      suggestions={s?.style ? ["Rendilo più ", "Colori più caldi", "Più contrasto e ombre nette", "Prova con una scena: "] : undefined}
+    />
+  );
   if (!s) return <SectionLoading title="Stile grafico" error={story.error} />;
 
   const style = s.style;
@@ -170,8 +175,6 @@ export function StylePage() {
               )}
               {style.palette && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">Colori: {style.palette}</p>}
             </div>
-
-            <ChatChips items={["Rendilo più ", "Colori più caldi", "Più contrasto e ombre nette", "Prova con una scena: "]} />
 
             <div>
               <p className="mb-2 text-xs text-zinc-500">Prove di stile</p>

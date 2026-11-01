@@ -10,7 +10,6 @@ import {
   backLinkClass,
   busy,
   cardClass,
-  ChatChips,
   DrawingEffect,
   headerButtonClass,
   Icon,
@@ -56,7 +55,13 @@ export function Locations() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const list = `/p/${pid}/s/${sid}/locations`;
 
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "locations", entityKind: selected ? "location" : undefined, entityId: selected?.id }} variant="float" />;
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: pid, storyId: sid, section: "locations", entityKind: selected ? "location" : undefined, entityId: selected?.id }}
+      variant="float"
+      suggestions={selected ? LOCATION_SUGGESTIONS : undefined}
+    />
+  );
 
   if (!s) return <SectionLoading title="Ambienti" error={story.error} />;
 
@@ -113,6 +118,18 @@ export function Locations() {
     </SectionLayout>
   );
 }
+
+/** Suggerimenti della chat nella scheda di un ambiente: l'immagine, poi le viste. */
+const LOCATION_SUGGESTIONS = [
+  "Cambia l'atmosfera: ",
+  "Fammi altre 2 versioni",
+  "Di notte, con la pioggia",
+  "Più dettagli nell'architettura",
+  "Aggiungi la vista dall'alto",
+  "Aggiungi una vista di lato",
+  "Aggiungi una vista dall'interno",
+  "Aggiungi un dettaglio: ",
+];
 
 const usedIn = (s: Story, id: string) => s.panels.filter((p) => p.locationId === id).sort((a, b) => a.page - b.page || a.index - b.index);
 const scenesLabel = (n: number) => (n === 0 ? "non ancora usato nelle vignette" : n === 1 ? "in 1 vignetta" : `in ${n} vignette`);
@@ -182,8 +199,6 @@ function LocationView({ storyId, story, l, outdated, onChanged }: { storyId: str
           </div>
 
           {!drawing(l) && <OutdatedNote item={outdated} what="L'immagine dell'ambiente" hint="Resta com'è finché non la ridisegni: chiedi alla chat una nuova versione e poi sceglila." accept={{ storyId, kind: "location", id: l.id }} />}
-
-          <ChatChips items={["Cambia l'atmosfera: ", "Fammi altre 2 versioni", "Di notte, con la pioggia", "Più dettagli nell'architettura"]} />
 
           <div>
             <p className="mb-2 text-xs text-zinc-500">Le tue immagini di riferimento</p>
@@ -366,9 +381,6 @@ function Views({ storyId, l, onChanged, onZoom }: { storyId: string; l: Location
           />
         ))}
         <AddViewCard name={l.name} disabled={pending} onUpload={() => pick()} />
-      </div>
-      <div className="mt-3">
-        <ChatChips items={["Aggiungi la vista dall'alto", "Aggiungi una vista di lato", "Aggiungi una vista dall'interno", "Aggiungi un dettaglio: "]} />
       </div>
       <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
       <div className="mt-2">

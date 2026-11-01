@@ -4,7 +4,7 @@ import { api, get, type ProjectSummary } from "../api";
 import { ChatPanel } from "../components/ChatPanel";
 import { ComicCover } from "../components/ComicCover";
 import { askConfirm } from "../components/ConfirmDialog";
-import { ChatChips, Icon, ICON, OverlayActions, OverlayButton } from "../components/section";
+import { Icon, ICON, OverlayActions, OverlayButton } from "../components/section";
 import { SectionLayout } from "../components/Shell";
 import { AddCard, ErrorNote } from "../components/ui";
 
@@ -34,7 +34,16 @@ export function Projects() {
   });
 
   return (
-    <SectionLayout title="Progetti" chat={<ChatPanel ctx={{ projectId: "", section: "projects" }} variant="float" />}>
+    <SectionLayout
+      title="Progetti"
+      chat={
+        <ChatPanel
+          ctx={{ projectId: "", section: "projects" }}
+          variant="float"
+          suggestions={["Nuovo progetto: ", "A che punto sono i miei progetti?", "Rinomina il progetto ", "Cosa c'è nel cestino?"]}
+        />
+      }
+    >
       <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4">
         {projects.data?.map((p) => (
           <div key={p.id} className="group relative">
@@ -61,10 +70,6 @@ export function Projects() {
       </div>
       <div className="mt-4">
         <ErrorNote error={create.error ?? trash.error ?? projects.error} />
-      </div>
-
-      <div className="mt-8">
-        <ChatChips items={["Nuovo progetto: ", "A che punto sono i miei progetti?", "Rinomina il progetto ", "Cosa c'è nel cestino?"]} />
       </div>
     </SectionLayout>
   );

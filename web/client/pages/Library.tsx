@@ -5,7 +5,7 @@ import { get, libraryImage, type ImageVersion, type LibraryItem, type StoryView 
 import { ChatPanel } from "../components/ChatPanel";
 import { Lightbox } from "../components/Lightbox";
 import { SectionLayout } from "../components/Shell";
-import { backLinkClass, cardClass, ChatChips, SectionHeading } from "../components/section";
+import { backLinkClass, cardClass, SectionHeading } from "../components/section";
 import { cx, Empty, ErrorNote } from "../components/ui";
 
 /**
@@ -74,7 +74,18 @@ export function LibraryPage() {
     queryFn: () => get<LibraryItem[]>(kind === "all" ? "/library" : `/library?kind=${kind}`),
   });
   // la libreria è comune a tutti i progetti: la chat non ha né progetto né storia
-  const chat = <ChatPanel ctx={{ projectId: "", section: "library" }} variant="float" />;
+  const selectedName = items.data?.find((t) => t.id === selected)?.name;
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: "", section: "library" }}
+      variant="float"
+      suggestions={
+        selected
+          ? selectedName ? [`Usa «${selectedName}» nella storia `, `Cosa contiene «${selectedName}»?`] : undefined
+          : ["Cosa c'è nella libreria?", "Pubblica nella libreria il personaggio ", "Usa dalla libreria nella storia "]
+      }
+    />
+  );
 
   if (selected)
     return (
@@ -128,10 +139,6 @@ export function LibraryPage() {
           ))}
         </div>
       )}
-
-      <div className="mt-8">
-        <ChatChips items={["Cosa c'è nella libreria?", "Pubblica nella libreria il personaggio ", "Usa dalla libreria nella storia "]} />
-      </div>
     </SectionLayout>
   );
 }
@@ -211,7 +218,6 @@ function TemplateView({ id }: { id: string }) {
             <dd>{t.sourceStoryId ? <SourceStory storyId={t.sourceStoryId} kind={t.kind} /> : <span className="text-zinc-400">storia sconosciuta</span>}</dd>
           </dl>
 
-          <ChatChips items={[`Usa «${t.name}» nella storia `, `Cosa contiene «${t.name}»?`]} />
           <p className="text-xs text-zinc-400">Usarlo in una storia ne copia i dati: le modifiche lì non toccano la libreria.</p>
         </aside>
       </div>

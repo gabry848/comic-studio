@@ -7,7 +7,7 @@ import { ChatPanel } from "../components/ChatPanel";
 import { LibraryPicker } from "../components/LibraryPicker";
 import { Lightbox } from "../components/Lightbox";
 import { SectionLayout } from "../components/Shell";
-import { AskChat, AskImage, busy, cardClass, ChatChips, DeleteButton, DrawingEffect, headerButtonClass, Icon, ICON, MenuItem, SectionLoading, useStory } from "../components/section";
+import { AskChat, AskImage, busy, cardClass, DeleteButton, DrawingEffect, headerButtonClass, Icon, ICON, MenuItem, SectionLoading, useStory } from "../components/section";
 import { ScopeSwitch } from "../components/ScopeSwitch";
 import { StoryImage } from "../components/StoryImage";
 import { NarrativeArt, useNarrativePresets, type NarrativePreset } from "../components/NarrativePresets";
@@ -47,11 +47,17 @@ export function NarrativePage() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["story", sid] });
   const run = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: refresh });
 
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "narrative" }} variant="float" />;
   const s = story.data?.story;
   if (!s || !presets.data) return <SectionLoading title={TITLE} error={story.error ?? presets.error} />;
 
   const n = hasContent(s.narrativeStyle) ? s.narrativeStyle : undefined;
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: pid, storyId: sid, section: "narrative" }}
+      variant="float"
+      suggestions={n ? ["Rendilo più ", "Più ironico", "Dialoghi più asciutti", "Aggiungi una regola: "] : undefined}
+    />
+  );
   const name = n && (n.name || presets.data.find((p) => p.id === n.preset)?.label || "Il tuo stile");
   const remove = () =>
     void askConfirm({
@@ -243,8 +249,6 @@ function InUse({ sid, story, n, name, presets, run }: { sid: string; story: Stor
             </div>
           </div>
         </div>
-
-        <ChatChips items={["Rendilo più ", "Più ironico", "Dialoghi più asciutti", "Aggiungi una regola: "]} />
 
         <div className="grid gap-4 sm:grid-cols-2">
           {FIELDS.map((f) => (

@@ -8,7 +8,7 @@ import { Lightbox } from "../components/Lightbox";
 import { PageSheet, PanelScript, PanelSketch, panelLabel, scenesLabel, storyPages, type Panel } from "../components/PageSheet";
 import { SectionLayout } from "../components/Shell";
 import { StoryImage } from "../components/StoryImage";
-import { backLinkClass, ChatChips, DrawingEffect, HelpTip, Icon, ICON, Notice, OutdatedMark, OutdatedNote, OverlayActions, OverlayButton, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
+import { backLinkClass, DrawingEffect, HelpTip, Icon, ICON, Notice, OutdatedMark, OutdatedNote, OverlayActions, OverlayButton, PrimaryButton, SectionHeading, SectionLoading, SmallButton, useStory } from "../components/section";
 import { cx, ErrorNote } from "../components/ui";
 
 /**
@@ -45,7 +45,19 @@ export function StoryboardPage() {
   const panelId = routePanel ?? search.get("panel") ?? undefined;
   const selected = s?.panels.find((p) => p.id === panelId);
   const open = (id?: string) => setSearch(id ? { panel: id } : {});
-  const chat = <ChatPanel ctx={{ projectId: pid, storyId: sid, section: "storyboard", entityKind: selected ? "panel" : undefined, entityId: selected?.id }} variant="float" />;
+  const chat = (
+    <ChatPanel
+      ctx={{ projectId: pid, storyId: sid, section: "storyboard", entityKind: selected ? "panel" : undefined, entityId: selected?.id }}
+      variant="float"
+      suggestions={
+        selected
+          ? ["Cambia l'inquadratura: ", "Rifai la bozza", "Cambia i dialoghi: ", "Sposta la vignetta "]
+          : s?.panels.length
+            ? ["Rivedi il ritmo dello storyboard", "Cambia l'impaginazione della tavola ", "Aggiungi una vignetta alla tavola "]
+            : undefined
+      }
+    />
+  );
 
   if (!s || !story.data) return <SectionLoading title={TITLE} error={story.error} />;
   const active = working(story.data);
@@ -115,9 +127,6 @@ export function StoryboardPage() {
         </Notice>
       ) : (
         <>
-          <div className="mb-6">
-            <ChatChips items={["Rivedi il ritmo dello storyboard", "Cambia l'impaginazione della tavola ", "Aggiungi una vignetta alla tavola "]} />
-          </div>
           <ErrorNote error={thumbs.error} />
           <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 xl:grid-cols-3">
             {pages.map((pg) => (
@@ -272,7 +281,6 @@ function PanelDetail({ s, p, drawing, outdated, pending, onRedraw, error }: { s:
           {(p.mood || p.lighting) && <p className="leading-relaxed text-zinc-600 italic dark:text-zinc-400">{[p.mood, p.lighting].filter(Boolean).join(" · ")}</p>}
         </div>
         {!drawing && <OutdatedNote item={outdated} what="La bozza" hint="Resta com'è finché non la rifai: usa «Rifai la bozza» sull'immagine." accept={{ storyId: s.id, kind: "thumb", id: p.id }} />}
-        <ChatChips items={["Cambia l'inquadratura: ", "Rifai la bozza", "Cambia i dialoghi: ", "Sposta la vignetta "]} />
         <PanelScript s={s} p={p} />
         {zoom && <Lightbox {...zoom} onClose={() => setZoom(undefined)} />}
       </aside>
