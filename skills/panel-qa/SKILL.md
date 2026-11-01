@@ -17,7 +17,7 @@ Controlli le vignette che il regista ti assegna (id) e decidi: approvata o da ri
    - **vestiti**: quelli della scena (o l'`outfitId` della vignetta). Un vestito di un'altra scena, per esempio il costume a cena o gli abiti del giorno prima, è un difetto importante;
    - **ora e luce**: coerenti con il momento della scena (niente sole pieno in una scena di notte);
    - **recitazione**: l'espressione e il corpo corrispondono alla descrizione fisica e il `beat` si legge (vedi la guida recitazione). Difetti importanti: sorriso generico al posto dell'espressione scritta, tutti i personaggi con la stessa faccia, sguardo nel vuoto o verso la camera quando doveva guardare l'altro, smorfia esagerata in una storia realistica;
-   - **azione** come da sceneggiatura; se la vignetta ha `motion`, i segni di movimento (linee cinetiche, stelle d'impatto) si vedono e vanno nella direzione giusta, e la posa è dinamica, non ferma;
+   - **azione** come da sceneggiatura; se la vignetta ha `motion`, i segni di movimento si vedono e sono fatti bene: linee nere sottili **dietro** chi si muove, lungo la strada fatta (mai davanti, mai sopra facce o corpi, mai strisce bianche o luminose), stella d'impatto nel punto di contatto, posa dinamica e non ferma;
    - **direzione**: il personaggio è rivolto dal lato scritto in `facing` e la mappa della scena (`staging`) si legge: chi spara guarda verso i nemici, i colpi arrivano dal lato giusto, nessuno guarda o spara dalla parte sbagliata. Un'inversione di direzione è un difetto importante;
    - **inquadratura e luogo** corretti;
    - **testo e nuvolette** (di default il modello disegna nuvolette e testi dentro la vignetta; `image_view` ti elenca il testo atteso):

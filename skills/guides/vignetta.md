@@ -19,7 +19,7 @@
 - `sceneId`: la scena (giorno, ora, vestiti). La luce viene da lì.
 - `lighting`: solo la sorgente particolare (lampada sul tavolo, riflessi dell'acqua), mai in contrasto con l'ora della scena.
 - `mood`: 1-3 parole al massimo.
-- `motion`: i segni di movimento da disegnare quando qualcosa si muove forte o colpisce (speed lines, impact burst, motion arcs), in inglese e con la direzione. Vuoto nelle vignette ferme. Vedi la guida azione.
+- `motion`: i segni di movimento da disegnare quando qualcosa si muove forte o colpisce, in inglese: chi si muove, da dove a dove e che segno (linee dietro chi si muove, stella d'impatto, tratti di vibrazione). Vuoto nelle vignette ferme. Vedi la guida azione, sezione 4.
 - `freeSpace`: dove lasciare spazio alle nuvolette (deve coincidere con l'anchor della prima nuvoletta).
 - `balloons`: testo definitivo prima della produzione; tipi, anchor e parlante giusti (vedi la guida dialogo per le parole).
 

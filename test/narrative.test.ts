@@ -124,7 +124,8 @@ test("azione: segni di movimento e recitazione dinamica, stile senza divieti di 
   s.panels = [still, action];
   const opts = { withRefs: false, width: 1024, height: 1024 };
   const a = panelPackage(s, action, opts).prompt;
-  assert.match(a, /MOTION \(classic comic-book ink devices.*speed lines trailing her dive/);
+  assert.match(a, /MOTION MARKS: speed lines trailing her dive.*BEHIND the moving body/);
+  assert.match(a, /never white, glowing/);
   assert.match(a, /ACTING: dynamic full-body action/);
   assert.doesNotMatch(a, /restrained acting/);
   const b = panelPackage(s, still, opts);
@@ -134,6 +135,7 @@ test("azione: segni di movimento e recitazione dinamica, stile senza divieti di 
   // il lettering del modello disegna nuvolette ed effetti sonori: niente "text" o "speech bubbles" tra le cose da evitare
   const lettered = panelPackage(s, { ...still, balloons: [{ type: "sfx", text: "BLAM!" }] }, { ...opts, lettering: "model" }).prompt;
   assert.match(lettered, /Avoid: anime style, garbled text, watermark\./);
+  assert.match(lettered, /Exactly 1 lettering element in the whole panel/);
   assert.match(b.prompt, /Avoid: anime style, text, speech bubbles, garbled text, watermark\./);
 });
 

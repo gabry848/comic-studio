@@ -26,14 +26,20 @@ Per una scena breve, come una rissa risolta da un colpo solo, bastano innesco, c
 - Verbi d'azione, non di stato: `dives`, `slams the cell door`, `kicks the table over`, non `is near`, `stands`.
 
 ## 4. Segni di movimento (`motion`)
-Ogni vignetta in cui qualcosa si muove forte o colpisce ha `motion`, in inglese, con la direzione:
-- **speed lines** dietro chi corre, cade o si tuffa, dal lato da cui arriva;
-- **motion arcs** per pugni, calci, braccia che lanciano, porte che si chiudono;
-- **impact burst** (stella d'impatto) dove arriva il colpo, il proiettile, la caduta;
-- **shake lines** attorno a ciò che vibra o sbatte (la porta della cella, il tavolo rovesciato);
-- **dust, debris**: polvere, schegge di roccia, vetri.
+Prima viene la **posa**: una linea d'azione chiara nel corpo, il peso, i vestiti che seguono il movimento. I segni aiutano la posa, non la sostituiscono. Poi, solo dove qualcosa si muove forte o colpisce, scrivi `motion` in inglese. Regole del mestiere:
+- **Linee di movimento dietro chi si muove**, mai davanti: partono dal bordo posteriore del corpo (o della parte che si muove: il braccio, la gamba, la canna del fucile) e tornano indietro lungo la strada fatta, parallele al percorso. Se il movimento è curvo (un pugno, un calcio, una porta che si chiude) le linee seguono la curva. Linee al contrario o davanti confondono il lettore.
+- **Poche e vicine**: 3-7 tratti sottili di lunghezze diverse, che si assottigliano alla fine, attaccati a chi si muove. Più sono fitti, più il movimento è veloce. Non attraversano facce né corpi e non riempiono la vignetta.
+- **Inchiostro nero, come i contorni**: niente strisce bianche o luminose, niente sfocatura fotografica. Chi si muove resta nitido.
+- **Impatto**: una piccola stella a punte proprio nel punto di contatto (il pugno sul mento, il proiettile sul masso), con pochi tratti corti che si irradiano.
+- **Vibrazione**: 2-3 tratti corti e curvi ai due lati di ciò che trema o sbatte (la porta della cella appena chiusa, il tavolo colpito).
+- **Linee di velocità sullo sfondo** (lo sfondo sostituito da linee parallele, come nei manga) e **linee di concentrazione** (raggi che convergono sul soggetto, per la sorpresa): solo per un momento eccezionale della storia, non in ogni vignetta.
 
-Con `motion` il sistema chiede pose piene e dinamiche invece della recitazione trattenuta delle scene di dialogo. Esempio: `speed lines trailing Monte's dive from left to right; a small impact burst where the bullet chips the boulder`. Nelle vignette ferme (dialogo, attesa, reazione) lascia `motion` vuoto.
+Scrivi `motion` nominando **chi o che cosa** si muove, **da dove a dove** e **che segno** serve:
+- SÌ: `five thin black motion lines trailing behind Monte's back and boots, on his left, along his leap from the saddle to the boulder; a small impact burst where the bullet hits the boulder beside his head`
+- SÌ: `three short curved shake lines on each side of the cell door just slammed shut by the sheriff`
+- NO: `bold speed lines streaking across the panel`, `dynamic motion effects`, `shake lines around everyone`: generici, finiscono come strisce di luce sopra i personaggi.
+
+Con `motion` il sistema chiede pose piene e dinamiche invece della recitazione trattenuta delle scene di dialogo. Nelle vignette ferme (dialogo, attesa, reazione) lascia `motion` vuoto.
 
 ## 5. Effetti sonori e didascalie
 - Ogni sparo, colpo o caduta importante ha il suo effetto sonoro (`sfx`): corto, grande, vicino alla fonte (BLAM!, CRASH!, THUD, KLANG!). Uno per vignetta, al massimo due.

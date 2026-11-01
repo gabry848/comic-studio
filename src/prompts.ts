@@ -30,6 +30,14 @@ const ACTING_RULE =
 const ACTION_ACTING_RULE =
   "ACTING: dynamic full-body action caught at its peak: committed poses with a clear line of action, weight and momentum, hair and clothes following the movement. Each face shows exactly the described expression; eyelines go where the scene says; nobody looks at the camera unless stated.";
 
+/**
+ * Come si disegnano i segni di movimento: dietro chi si muove, lungo la strada
+ * che ha fatto, in inchiostro nero. Il modello tende a strisce bianche luminose
+ * sopra le figure, che sembrano luce e non movimento.
+ */
+const MOTION_RULE =
+  "Draw them as a professional comic inker would, in black ink with the same pen as the outlines: never white, glowing, airbrushed or blurred streaks. Motion lines sit BEHIND the moving body or object: they start at its trailing edge and run back along the path it came from, parallel to that path (curved when the path curves), 3-7 thin tapered strokes of different lengths with small gaps, close to the mover. Never draw them in front of the mover, across faces, or across the whole panel; the moving figure itself stays sharp and clean. An impact is a small spiky burst exactly at the point of contact with a few short radiating strokes. Shake lines are 2-3 short curved strokes on each side of the trembling object. Freeze the peak instant of the movement.";
+
 /** Voci di "avoid" che vietano il testo: con il lettering del modello contraddicono nuvolette ed effetti sonori. */
 const TEXT_AVOID = /^(any )?(text|texts|lettering|letters|words|writing|speech bubbles?|speech balloons?|balloons?|captions?|sound effects?|onomatopoeias?)$/i;
 
@@ -282,7 +290,7 @@ export function panelPackage(
       : "No named characters in this panel.",
     `SCENE: ${panel.description}`,
     panel.motion
-      ? `MOTION (classic comic-book ink devices drawn as part of the artwork, not photographic blur): ${panel.motion}. Freeze the peak instant of the movement.`
+      ? `MOTION MARKS: ${panel.motion}. ${MOTION_RULE}`
       : "",
     castLines.length ? (panel.motion ? ACTION_ACTING_RULE : ACTING_RULE) : "",
     panel.extraPrompt ? `NOTES: ${panel.extraPrompt}` : "",
@@ -336,6 +344,7 @@ export function panelLetteringBlock(story: Story, panel: Panel): string {
     "- Balloons are crisp white shapes with a thin black outline, sized snugly around the text with comfortable padding.",
     "- Compose the picture WITH the lettering: place balloons in empty areas (sky, walls, background) and NEVER over faces, eyes, hands or the key action. Keep every balloon fully inside the frame.",
     "- Reading order left-to-right, top-to-bottom must follow the numbered order below; each tail must clearly point to the right speaker.",
+    `- Exactly ${items.length} lettering element${items.length === 1 ? "" : "s"} in the whole panel: never add other balloons, captions, words or sound effects.`,
     ...items,
   ].join("\n");
 }

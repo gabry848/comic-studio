@@ -337,7 +337,7 @@ export const Panel = z.object({
     .string()
     .optional()
     .describe(
-      "Segni di movimento da disegnare, in inglese, solo se qualcosa si muove forte o colpisce: speed lines, impact burst, motion arcs, dust trail, shake lines (es. 'speed lines trailing Monte's dive from left to right; small impact burst where the bullet hits the boulder'). Rende la vignetta una vignetta d'azione",
+      "Segni di movimento da disegnare, in inglese, solo se qualcosa si muove forte o colpisce: chi si muove, da dove a dove e che segno (linee dietro chi si muove, stella d'impatto nel punto di contatto, tratti di vibrazione). Es. 'five thin black motion lines trailing behind Monte's back and boots, along his leap from the saddle to the boulder; a small impact burst where the bullet hits the boulder'. Rende la vignetta una vignetta d'azione",
     ),
   freeSpace: Anchor.optional().describe("Zona da lasciare libera per le nuvolette"),
   balloons: z.array(Balloon).default([]),
