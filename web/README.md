@@ -26,7 +26,7 @@ Production-like: `npm run build && npm start` serves the built UI from the API s
 ## Agent
 
 - **General chat** (project dashboard): the director, with every tool. In guided mode it stops at the gates (pitch, cast, storyboard, costly production). In autonomous mode it decides on its own and is blocked before any paid generation that would exceed the per-run cap (Settings → Spesa).
-- **Projects chat** (home screen): creates a project from an idea (name and brief) and manages the others: status of projects and stories, rename, change the idea, trash and restore. Replies link to projects and stories, which open inside the app.
+- **Projects chat** (home screen): creates a project from an idea (name and brief), drawing its cover right away from the title and the idea, and manages the others: status of projects and stories, rename, change the idea, trash and restore. Replies link to projects and stories, which open inside the app.
 - **Section chats**: a smaller tool set focused on what is on screen. Every message carries a `<contesto>` block with the project, the story, the section and the selected item.
 - **Sub-agents**: the `delegate` tool runs the existing role skills (`../skills/*`).
 

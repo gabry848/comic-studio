@@ -223,12 +223,28 @@ export const TOOL_DEFS: ToolDef[] = [
   def({
     name: "project_create",
     label: "Nuovo progetto",
-    description: "Crea un progetto nuovo, vuoto, con nome breve e idea (brief, una o due frasi). Restituisce il projectId.",
-    schema: z.object({ name: z.string().min(1), brief: z.string().optional() }),
-    run: async (a) => {
+    description:
+      "Crea un progetto nuovo, vuoto, con nome breve e idea (brief, una o due frasi), e ne disegna subito la copertina in background (con il titolo). Restituisce il projectId.",
+    schema: z.object({
+      name: z.string().min(1),
+      brief: z.string().optional(),
+      coverBrief: z.string().optional().describe("Cosa mostra la copertina, ricavato dal nome e dall'idea: soggetto, scena, atmosfera, in inglese"),
+      cover: z.boolean().default(true).describe("false solo se l'utente non vuole la copertina"),
+    }),
+    estimate: async (a) => (a.cover && paid() ? imageCost(1024, 1536, getConfig().defaultQuality) : 0),
+    run: async ({ coverBrief, cover, ...a }) => {
       const project = await createProject(a);
       publish({ type: "project", projectId: project.id });
-      return `Progetto creato: «${project.name}» (projectId=${project.id}, link /p/${project.id}).`;
+      const done = `Progetto creato: «${project.name}» (projectId=${project.id}, link /p/${project.id}).`;
+      if (!cover) return done;
+      const pid = project.id;
+      try {
+        const r = await generateProjectCover(pid, { brief: coverBrief }, () => publish({ type: "project", projectId: pid }));
+        publish({ type: "project", projectId: pid });
+        return `${done} Copertina in disegno (${r.engine}, ${r.quality}).`;
+      } catch (e) {
+        return `${done} Copertina non avviata: ${(e as Error).message}`;
+      }
     },
   }),
   def({

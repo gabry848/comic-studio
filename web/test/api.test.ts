@@ -504,7 +504,7 @@ test("chat dei progetti: crea un progetto dall'idea e cambia un altro progetto",
   assert.equal(chat.meta.projectId, undefined, "la chat della schermata principale non ha un progetto");
   faux.setResponses([
     fauxAssistantMessage([fauxToolCall("project_list", {})], { stopReason: "toolUse" }),
-    fauxAssistantMessage([fauxToolCall("project_create", { name: "Il faro", brief: "Un faro che si riaccende." })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("project_create", { name: "Il faro", brief: "Un faro che si riaccende.", coverBrief: "an old lighthouse lighting up again at dusk" })], { stopReason: "toolUse" }),
     fauxAssistantMessage([fauxToolCall("project_update", { projectId: other.id, brief: "Storie brevi ambientate sulla costa." })], { stopReason: "toolUse" }),
     fauxAssistantMessage([fauxText("Fatto.")]),
   ]);
@@ -518,6 +518,13 @@ test("chat dei progetti: crea un progetto dall'idea e cambia un altro progetto",
   assert.match(tools.find((t: { name: string }) => t.name === "project_list").text, /^Progetti \(\d+\)/);
   const created = (await api("GET", "/projects")).find((p: { name: string }) => p.name === "Il faro");
   assert.equal(created?.brief, "Un faro che si riaccende.");
+  // il progetto creato dalla chat nasce con la copertina, disegnata dal brief
+  assert.match(tools.find((t: { name: string }) => t.name === "project_create").text, /Copertina in disegno/);
+  for (let i = 0; i < 100 && (await core.loadProject(created.id)).cover.status !== "approved"; i++) await new Promise((r) => setTimeout(r, 20));
+  const drawn = await core.loadProject(created.id);
+  assert.equal(drawn.cover.status, "approved");
+  assert.equal(drawn.coverSpec?.brief, "an old lighthouse lighting up again at dusk");
+  assert.match(drawn.cover.candidates[0]!.prompt, /"Il faro"/);
   assert.equal((await api("GET", `/projects/${other.id}`)).project.brief, "Storie brevi ambientate sulla costa.");
 
   // il contesto del messaggio porta l'elenco dei progetti con gli id
