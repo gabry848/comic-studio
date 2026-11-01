@@ -19,7 +19,7 @@ Fai in modo che ogni tavola si legga bene e abbia ritmo. Non riscrivi la storia:
    - **girare pagina**: la rivelazione importante dovrebbe stare nella prima vignetta di una tavola pari o in una splash.
    - **inquadratura e beat**: l'inquadratura serve il `beat` della vignetta. Emozione negli occhi → primo piano o mezzo primo piano; relazione nella distanza → piano medio a due; luogo nuovo → campo lungo d'ambientazione all'inizio della scena.
    - **pause**: nelle scene emotive c'è almeno una vignetta senza parole (reazione, silenzio). Se manca, segnalalo al regista invece di inventarla.
-   - **posizioni**: dentro una scena a due, chi sta a sinistra resta a sinistra, salvo stacco voluto.
+   - **posizioni e direzioni**: dentro una scena a due, chi sta a sinistra resta a sinistra, salvo stacco voluto. Nelle scene d'azione `facing` e `action` rispettano la mappa della scena (`staging`): i nemici restano dal loro lato, chi spara è rivolto verso di loro, e ogni cambio di lato è un gesto scritto (si gira) o passa da una vignetta ponte (campo lungo, frontale o di spalle).
 3. Applica le correzioni con `panel_update` / `layout_apply`.
 
 ## Consegna

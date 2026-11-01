@@ -11,9 +11,10 @@
   - **niente dialoghi parafrasati** nella descrizione: finiscono come testo sbagliato nell'immagine;
   - niente scritte da disegnare, salvo indispensabili e brevissime.
 - `characters`: solo chi si vede, al massimo 2-3 descritti a fondo; le comparse diventano «a few passers-by in the background». Per ognuno:
-  - `action`: un verbo, un gesto;
+  - `action`: un verbo, un gesto, con la direzione quando conta (`firing up at the ledge on the right`, `turning around toward the shots behind him`);
   - `expression`: recitazione fisica (vedi la guida recitazione);
   - `position`: left, center, right, foreground, background. **Chi parla per primo sta a sinistra**: le nuvolette si leggono da sinistra a destra e le codine puntano giuste;
+  - `facing`: verso dove è rivolto sullo schermo, come lo vede il lettore: left, right, front (verso il lettore), back (di spalle). Segue la mappa della scena (guida continuità, sezione 5): chi guarda, spara o corre verso qualcuno è rivolto dal lato in cui sta quel qualcuno. Se cambia lato rispetto alla vignetta prima, scrivi nell'azione che si gira;
   - `outfitId`: solo se cambia rispetto alla scena.
 - `sceneId`: la scena (giorno, ora, vestiti). La luce viene da lì.
 - `lighting`: solo la sorgente particolare (lampada sul tavolo, riflessi dell'acqua), mai in contrasto con l'ora della scena.

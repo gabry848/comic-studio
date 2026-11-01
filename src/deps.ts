@@ -76,7 +76,7 @@ function reasonText(story: Story, key: string, change: Change): string {
   }
   if (what.startsWith("s:")) {
     const label = story.scenes.find((s) => s.id === id)?.label || id;
-    return change === "changed" ? `Scena «${label}»: ora, meteo o note sono cambiati` : "La vignetta è in un'altra scena";
+    return change === "changed" ? `Scena «${label}»: ora, meteo, note o mappa sono cambiati` : "La vignetta è in un'altra scena";
   }
   switch (key) {
     case "style":

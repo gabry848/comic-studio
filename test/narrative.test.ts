@@ -90,6 +90,32 @@ test("prompt della vignetta: vestito e luce dalla scena, beat, recitazione, nien
   assert.ok(panelPackage(s, cur, { withRefs: true, width: 1024, height: 1024 }).refs.some((r) => r.label === "previous panel"));
 });
 
+test("direzioni: mappa della scena e facing nel prompt, inversione di lato senza gesto segnalata", () => {
+  const s = makeStory();
+  s.scenes[0]!.staging = "The rail runs left to right; Gabriele stands at the bow on the right.";
+  const who = (facing: "left" | "right", action = "") => [{ characterId: "maria", action, expression: "", position: "left" as const, facing }];
+  s.panels = [
+    panel(1, 1, { sceneId: "g1-deck", characters: who("right") }),
+    panel(1, 2, { sceneId: "g1-deck", characters: who("left", "walks to the stern") }),
+    panel(1, 3, { sceneId: "g1-deck", characters: who("right", "turns around at a shout") }),
+    panel(2, 1, { sceneId: "g2-deck" }),
+    panel(2, 2, { sceneId: "g2-deck" }),
+    panel(2, 3, { sceneId: "g2-deck" }),
+  ];
+  const { prompt } = panelPackage(s, s.panels[0]!, { withRefs: false, width: 1024, height: 1024 });
+  assert.match(prompt, /STAGING .*Gabriele stands at the bow on the right\./);
+  assert.match(prompt, /facing: turned toward the right edge of the frame/);
+  const w = validateContinuity(s).join("\n");
+  assert.match(w, /p1\.2: Maria passa dal lato destro \(p1\.1\) a quello sinistro senza girarsi/);
+  assert.doesNotMatch(w, /p1\.3: Maria passa/, "si gira: nessun avviso");
+  assert.match(w, /scena g2-deck: manca la mappa/);
+  assert.doesNotMatch(w, /scena g1-deck: manca la mappa/);
+  // senza staging la scena non entra nel prompt né nell'impronta: le immagini di prima non invecchiano
+  const plain = panelPackage(s, s.panels[3]!, { withRefs: false, width: 1024, height: 1024 });
+  assert.doesNotMatch(plain.prompt, /STAGING/);
+  assert.deepEqual(plain.deps?.["s:g2-deck"], { time: "night", weather: "", notes: "" });
+});
+
 test("role_brief: le guide elencate nel frontmatter arrivano in coda alle istruzioni", async () => {
   const brief = await readRoleBrief("screenwriter");
   assert.doesNotMatch(brief, /^---/);

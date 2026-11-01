@@ -24,7 +24,7 @@ export const scriptSave = server.tool(
       "Salva la sceneggiatura vignetta per vignetta, tavola per tavola. mode='replace' sostituisce tutto; 'append' aggiunge tavole in coda; 'pages' sostituisce solo le tavole a partire da startPage. Calcola subito l'impaginazione (template e formato di ogni vignetta). Usa gli id di personaggi e luoghi creati con cast_upsert. Con scenes definisci giorno, ora e vestiti di ogni scena e collega le vignette con sceneId.",
     inputSchema: z.object({
       storyId: z.string(),
-      scenes: z.array(SceneInput).optional().describe("Scene (giorno, ora, luogo, vestiti per personaggio): aggiunte o sostituite per id"),
+      scenes: z.array(SceneInput).optional().describe("Scene (giorno, ora, luogo, vestiti per personaggio, mappa con lati e direzioni): aggiunte o sostituite per id"),
       pages: z.array(ScriptPageInput).min(1).max(40),
       mode: z.enum(["replace", "append", "pages"]).default("replace"),
       startPage: z.number().int().min(1).optional(),
@@ -44,7 +44,7 @@ export const scenesSave = server.tool(
     name: "scenes_save",
     title: "Salva le scene",
     description:
-      "Aggiunge o sostituisce scene per id (giorno della storia, momento della giornata, luogo, vestito di ogni personaggio, note di continuità) senza toccare la sceneggiatura. remove toglie scene. Collega le vignette alle scene con panel_update (sceneId). Restituisce i problemi di continuità trovati.",
+      "Aggiunge o sostituisce scene per id (giorno della storia, momento della giornata, luogo, vestito di ogni personaggio, note di continuità, mappa con lati e direzioni) senza toccare la sceneggiatura. remove toglie scene. Collega le vignette alle scene con panel_update (sceneId). Restituisce i problemi di continuità trovati.",
     inputSchema: z.object({ storyId: z.string(), scenes: z.array(SceneInput).optional(), remove: z.array(z.string()).optional() }),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },

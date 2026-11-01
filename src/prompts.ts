@@ -1,5 +1,5 @@
 import { panelsOfPage, slotOf } from "./layout.js";
-import type { Character, CoverSpec, ImageVersion, Location, LocationView, Outfit, Panel, Rect, Scene, Story, TimeOfDay } from "./schemas.js";
+import type { Character, CoverSpec, ImageVersion, Location, LocationView, Outfit, Panel, Rect, Scene, ScreenFacing, Story, TimeOfDay } from "./schemas.js";
 
 /**
  * Costruzione dei "pacchetti" di generazione: prompt dettagliato in inglese
@@ -28,6 +28,21 @@ const ACTING_RULE =
 
 /** Viste del luogo in più passate a una vignetta, oltre a quella scelta e all'immagine principale. */
 const MAX_EXTRA_VIEWS = 2;
+
+/** Direzione sullo schermo: il modello tende a mettere tutti di fronte al lettore. */
+const FACING_WORDS: Record<ScreenFacing, string> = {
+  left: "turned toward the left edge of the frame (profile or three-quarter view)",
+  right: "turned toward the right edge of the frame (profile or three-quarter view)",
+  front: "facing the viewer",
+  back: "seen from behind, facing into the picture",
+};
+
+/** Mappa della scena: stessa geografia in ogni vignetta, sguardi e colpi verso il bersaglio. */
+function stagingLine(scene: Scene | undefined): string {
+  return scene?.staging
+    ? `STAGING (the screen geography of this scene, identical in every panel; left and right as the reader sees the page): ${scene.staging} Gazes, aimed weapons and movement point toward where this places their target; nobody faces or shoots the wrong way.`
+    : "";
+}
 
 const NO_TEXT_RULE =
   "Draw NO text of any kind: no letters, no speech balloons, no captions, no sound-effect lettering, no panel borders or frames, no signatures, no watermarks.";
@@ -148,7 +163,8 @@ export function panelPackage(
     },
     balloons: modelLettering ? panel.balloons : undefined,
   };
-  if (scene) deps[`s:${scene.id}`] = { time: scene.time, weather: scene.weather, notes: scene.notes };
+  // staging solo se c'è: le scene di prima non devono risultare cambiate
+  if (scene) deps[`s:${scene.id}`] = { time: scene.time, weather: scene.weather, notes: scene.notes, ...(scene.staging ? { staging: scene.staging } : {}) };
 
   // da sinistra a destra: chi parla per primo sta a sinistra, e le nuvolette seguono
   const rank = { left: 0, foreground: 1, center: 2, right: 3, background: 4 } as const;
@@ -179,6 +195,7 @@ export function panelPackage(
       pc.action && `action: ${pc.action}`,
       pc.expression && `face and body language: ${pc.expression}`,
       pc.position && `position in frame: ${pc.position}`,
+      pc.facing && `facing: ${FACING_WORDS[pc.facing]}`,
     ]
       .filter(Boolean)
       .join("; ");
@@ -243,6 +260,7 @@ export function panelPackage(
     scene ? `TIME: ${TIME_LIGHT[scene.time]}.${scene.weather ? ` Weather: ${scene.weather}.` : ""}` : "",
     [panel.lighting && `Lighting: ${panel.lighting}.`, panel.mood && `Mood: ${panel.mood}.`].filter(Boolean).join(" "),
     scene?.notes ? `CONTINUITY: ${scene.notes}` : "",
+    stagingLine(scene),
     castLines.length
       ? `CHARACTERS IN THIS PANEL, left to right (exactly these, nobody else in the foreground):\n${castLines.join("\n")}`
       : "No named characters in this panel.",
@@ -591,7 +609,7 @@ export function pageSheetPackage(
         if (!c) return "";
         const outfitId = pc.outfitId ?? scene?.outfits[c.id];
         const outfit = outfitId ? c.outfits.find((o) => o.id === outfitId) : undefined;
-        const bits = [pc.action, pc.expression, outfit && `wearing ${outfit.visual || outfit.name}`].filter(Boolean).join(", ");
+        const bits = [pc.action, pc.expression, pc.facing && FACING_WORDS[pc.facing], outfit && `wearing ${outfit.visual || outfit.name}`].filter(Boolean).join(", ");
         return `${c.name}${bits ? ` (${bits})` : ""}`;
       })
       .filter(Boolean)
@@ -608,6 +626,7 @@ export function pageSheetPackage(
         : "";
     return `PANEL ${i + 1} — ${slot ? slotWords(slot, story) : p.size}: ${p.shot ? `${p.shot}. ` : ""}${p.description}${cast ? ` Characters: ${cast}.` : ""}${loc ? ` Location: ${loc.name}.` : ""}${scene ? ` Time: ${TIME_LIGHT[scene.time]}.` : ""}${p.lighting ? ` Lighting: ${p.lighting}.` : ""}${dialogue}`;
   });
+  const pageScenes = [...new Set(panels.map((p) => sceneOf(story, p)).filter((sc): sc is Scene => !!sc?.staging))];
   const castDefs = story.characters
     .filter((c) => panels.some((p) => p.characters.some((pc) => pc.characterId === c.id)))
     .map((c) => `- ${charLine(c)}`);
@@ -617,6 +636,7 @@ export function pageSheetPackage(
     styleBlock(story),
     refNotes.length ? `REFERENCE IMAGES:\n${refNotes.join("\n")}` : "",
     castDefs.length ? `CHARACTERS (keep them identical in every panel):\n${castDefs.join("\n")}` : "",
+    ...pageScenes.map((sc) => stagingLine(sc).replace("STAGING", `STAGING of "${sc.label || sc.id}"`)),
     panelLines.join("\n"),
     opts.lettering === "model"
       ? `LETTERING: draw the speech balloons and captions with EXACTLY the given text, in ${story.language === "it" ? "Italian" : story.language}, clean comic lettering, correct spelling. No other text.`

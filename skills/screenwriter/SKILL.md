@@ -32,7 +32,7 @@ Trasformi il pitch scelto in una sceneggiatura pronta da disegnare. La qualità 
 Usa gli **id restituiti** nella sceneggiatura.
 
 ## 5. Scene
-Prima delle vignette, scomponi la storia in **scene** (vedi la guida continuità): `id`, `day`, `time`, `locationId`, `label`, `outfits` per ogni personaggio principale (id dei vestiti del guardaroba, letti da `story_get` cast), `weather` e `notes` se servono. Controlla che i "domani", "stasera", "dopodomani" detti dai personaggi tornino con i giorni delle scene. Ogni giorno nuovo: vestiti nuovi e una didascalia di tempo nella prima vignetta.
+Prima delle vignette, scomponi la storia in **scene** (vedi la guida continuità): `id`, `day`, `time`, `locationId`, `label`, `outfits` per ogni personaggio principale (id dei vestiti del guardaroba, letti da `story_get` cast), `weather` e `notes` se servono, e `staging`: la mappa con la linea d'azione, chi sta a sinistra e chi a destra, verso dove si muovono e da dove arriva il pericolo (guida continuità, sezione 5). È obbligatoria per ogni scena di 3 o più vignette e per tutte le scene d'azione. Controlla che i "domani", "stasera", "dopodomani" detti dai personaggi tornino con i giorni delle scene. Ogni giorno nuovo: vestiti nuovi e una didascalia di tempo nella prima vignetta.
 
 ## 6. Sceneggiatura (`script_save`)
 Passa `scenes` e `pages` insieme. Per ogni tavola un array `panels`. Regole:
@@ -41,9 +41,9 @@ Passa `scenes` e `pages` insieme. Per ogni tavola un array `panels`. Regole:
 - `sceneId`: **sempre**.
 - `beat`: in inglese, una frase: il senso della vignetta e il sottotesto («he asks about her exam to avoid asking if he can see her again»).
 - `size`: splash (rivelazione/climax), wide (establishing, panorami, azione orizzontale), tall (cadute, altezze, figura intera), normal, small (reazioni, dettagli).
-- `description`: in inglese, 1-3 frasi, **un solo istante**: chi fa cosa a chi, distanza e orientamento tra i personaggi, l'oggetto che conta, lo sfondo se serve. I personaggi per nome, senza ridescriverne aspetto o vestiti. Niente dialoghi parafrasati.
+- `description`: in inglese, 1-3 frasi, **un solo istante**: chi fa cosa a chi, distanza e orientamento tra i personaggi (chi è a sinistra e chi a destra, da che parte arrivano spari o minacce), l'oggetto che conta, lo sfondo se serve. I personaggi per nome, senza ridescriverne aspetto o vestiti. Niente dialoghi parafrasati.
 - `shot`: inquadratura e angolazione scelte per il beat ("medium close-up, eye level", "over-the-shoulder", "wide establishing shot").
-- `characters`: [{characterId, action, expression, position, outfitId?}] solo per chi si vede. `expression` in inglese, **fisica** (sguardo e dove guarda, sopracciglia, bocca, testa, mani), 8-20 parole, mai un aggettivo solo: è la regola più importante per avere facce vere. Chi ascolta ha un'espressione specifica quanto chi parla. `outfitId` solo se cambia rispetto alla scena. Chi parla per primo sta a sinistra.
+- `characters`: [{characterId, action, expression, position, facing, outfitId?}] solo per chi si vede. `facing` (left, right, front, back) segue la mappa della scena: chi guarda o spara verso qualcuno è rivolto dal suo lato; se cambia lato, l'azione dice che si gira. `expression` in inglese, **fisica** (sguardo e dove guarda, sopracciglia, bocca, testa, mani), 8-20 parole, mai un aggettivo solo: è la regola più importante per avere facce vere. Chi ascolta ha un'espressione specifica quanto chi parla. `outfitId` solo se cambia rispetto alla scena. Chi parla per primo sta a sinistra.
 - `locationId`, `lighting` (solo una sorgente particolare, mai in contrasto con l'ora della scena), `mood` (1-3 parole).
 - `locationViewId` se il luogo ha delle viste (`story_get` cast → `locations[].views`, es. «Dall'alto», «Interno»): quella più vicina all'inquadratura della vignetta. Ometti per l'immagine principale del luogo.
 - `freeSpace`: dove l'immagine lascia spazio alle nuvolette (di solito in alto). Deve coincidere con l'`anchor` della prima nuvoletta.

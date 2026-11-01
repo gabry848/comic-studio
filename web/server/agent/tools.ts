@@ -589,7 +589,7 @@ export const TOOL_DEFS: ToolDef[] = [
       "Salva la sceneggiatura vignetta per vignetta. mode='replace' sostituisce tutto, 'append' aggiunge tavole, 'pages' sostituisce da startPage. Calcola subito l'impaginazione. Usa gli id di cast_upsert. Con scenes definisci giorno, ora e vestiti di ogni scena e collega le vignette con sceneId.",
     schema: z.object({
       storyId,
-      scenes: z.array(SceneInput).optional().describe("Scene (giorno, ora, luogo, vestiti per personaggio): aggiunte o sostituite per id"),
+      scenes: z.array(SceneInput).optional().describe("Scene (giorno, ora, luogo, vestiti per personaggio, mappa con lati e direzioni): aggiunte o sostituite per id"),
       pages: z.array(ScriptPageInput).min(1).max(40),
       mode: z.enum(["replace", "append", "pages"]).default("replace"),
       startPage: z.number().int().min(1).optional(),
@@ -661,7 +661,7 @@ export const TOOL_DEFS: ToolDef[] = [
     name: "guide_read",
     label: "Guida di mestiere",
     description:
-      "Legge una guida della redazione: dialogo (battute credibili, sottotesto, voci), recitazione (espressioni e linguaggio del corpo), continuita (giorni, ore, vestiti, didascalie di tempo), vignetta (come descrivere una vignetta per il modello d'immagine). Leggila prima di scrivere o correggere quella parte.",
+      "Legge una guida della redazione: dialogo (battute credibili, sottotesto, voci), recitazione (espressioni e linguaggio del corpo), continuita (giorni, ore, vestiti, didascalie di tempo, lati e direzioni), vignetta (come descrivere una vignetta per il modello d'immagine). Leggila prima di scrivere o correggere quella parte.",
     schema: z.object({ guide: z.enum(GUIDES) }),
     run: async (a) => readGuide(a.guide),
   }),
@@ -669,7 +669,7 @@ export const TOOL_DEFS: ToolDef[] = [
     name: "scenes_save",
     label: "Salva le scene",
     description:
-      "Aggiunge o sostituisce scene per id (giorno, momento della giornata, luogo, vestito di ogni personaggio, note di continuità) senza toccare la sceneggiatura. remove toglie scene. Collega le vignette con panel_update (sceneId). Restituisce i problemi di continuità.",
+      "Aggiunge o sostituisce scene per id (giorno, momento della giornata, luogo, vestito di ogni personaggio, note di continuità, mappa con lati e direzioni) senza toccare la sceneggiatura. remove toglie scene. Collega le vignette con panel_update (sceneId). Restituisce i problemi di continuità.",
     schema: z.object({ storyId, scenes: z.array(SceneInput).optional(), remove: z.array(z.string()).optional() }),
     run: async ({ storyId: sid, ...a }) => {
       const { warnings } = await saveScenes(sid, a);

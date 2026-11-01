@@ -280,8 +280,18 @@ export const Scene = z.object({
   weather: z.string().default("").describe("Tempo atmosferico, se conta (in inglese per il prompt)"),
   outfits: z.record(z.string(), z.string()).default({}).describe("characterId -> outfitId indossato in tutta la scena (ometti per il vestito principale)"),
   notes: z.string().default("").describe("Continuità: oggetti in mano, capelli bagnati, trucco, ferite... (in inglese per il prompt)"),
+  staging: z
+    .string()
+    .default("")
+    .describe(
+      "Mappa della scena, in inglese: dove stanno sullo schermo luoghi e gruppi, verso dove si muovono, da dove arriva il pericolo (es. 'The trail runs left to right; Monte and Doc ride in from the left; the gunmen fire from the ledges at the upper right, ahead of them'). Vale per tutte le vignette della scena; sinistra e destra sono quelle del lettore",
+    ),
 });
 export type Scene = z.infer<typeof Scene>;
+
+/** Verso dove è rivolto un personaggio sullo schermo, come lo vede il lettore. */
+export const ScreenFacing = z.enum(["left", "right", "front", "back"]);
+export type ScreenFacing = z.infer<typeof ScreenFacing>;
 
 export const PanelCharacter = z.object({
   characterId: z.string(),
@@ -293,6 +303,9 @@ export const PanelCharacter = z.object({
   position: z
     .enum(["left", "center", "right", "foreground", "background"])
     .default("center"),
+  facing: ScreenFacing.optional().describe(
+    "Verso dove è rivolto sullo schermo: left/right (di profilo o di tre quarti verso quel bordo), front (verso il lettore), back (di spalle, guarda dentro l'immagine). Coerente con la mappa della scena: se cambia lato rispetto alla vignetta prima, l'azione deve dire che si gira",
+  ),
   outfitId: z.string().optional().describe("Vestito del guardaroba in questa vignetta, solo se diverso da quello della scena (es. si cambia in scena)"),
 });
 
@@ -456,7 +469,7 @@ export const ScriptPanelInput = Panel.pick({
 });
 
 /** Scena scritta dallo sceneggiatore (stessa forma, campi facoltativi riempiti dai default). */
-export const SceneInput = Scene.partial({ label: true, weather: true, outfits: true, notes: true });
+export const SceneInput = Scene.partial({ label: true, weather: true, outfits: true, notes: true, staging: true });
 export type SceneInput = z.infer<typeof SceneInput>;
 
 export const ScriptPageInput = z.object({

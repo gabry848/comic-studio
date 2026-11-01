@@ -31,6 +31,9 @@ export function validateRefs(s: Story): string[] {
 
 const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 
+/** Parole che dicono che un personaggio si gira (in inglese, come le azioni, o in italiano). */
+const TURN_WORDS = /\b(turn(s|ed|ing)?|whirl\w*|spin(s|ning)?|spun|wheel(s|ed|ing)? (a)?round|pivot\w*|about-face|look\w* back|glanc\w* back|over (his|her|their|its) shoulder|si (volta|gira)|voltandosi|girandosi)\b/i;
+
 /** Vignette in ordine di lettura. */
 const ordered = (s: Story) => [...s.panels].sort((a, b) => a.page - b.page || a.index - b.index);
 
@@ -54,6 +57,12 @@ export function validateContinuity(s: Story): string[] {
   // ultimo vestito (scena, outfitId) di ogni personaggio principale, per "nuovo giorno = nuovo vestito"
   const lastOutfit = new Map<string, { day: number; outfit: string; scene: string }>();
   const repeated = new Set<string>();
+  // ultimo lato (left/right) di ogni personaggio nella scena, per le inversioni di direzione
+  const lastSide = new Map<string, { side: "left" | "right"; where: string }>();
+  for (const sc of s.scenes) {
+    const n = s.panels.filter((p) => p.sceneId === sc.id).length;
+    if (n >= 3 && !sc.staging) warnings.push(`scena ${sc.id}: manca la mappa (staging) con chi sta a sinistra e a destra e da dove arriva l'azione: con ${n} vignette le direzioni si perdono`);
+  }
   for (const p of ordered(s)) {
     const where = `p${p.page}.${p.index}`;
     if (!p.sceneId) {
@@ -95,6 +104,15 @@ export function validateContinuity(s: Story): string[] {
         warnings.push(`scena ${sc.id}: ${ch.name} indossa lo stesso vestito (${outfit}) del giorno ${last.day}: un giorno nuovo di solito vuole un cambio d'abito`);
       }
       lastOutfit.set(ch.id, { day: sc.day, outfit, scene: sc.id });
+      if (c.facing !== "left" && c.facing !== "right") continue;
+      const key = `${sc.id}/${ch.id}`;
+      const side = lastSide.get(key);
+      if (side && side.side !== c.facing && !TURN_WORDS.test(`${c.action} ${p.description} ${p.beat}`)) {
+        warnings.push(
+          `${where}: ${ch.name} passa dal lato ${side.side === "left" ? "sinistro" : "destro"} (${side.where}) a quello ${c.facing === "left" ? "sinistro" : "destro"} senza girarsi: se si gira, scrivilo nell'azione ("turns around"), altrimenti tieni lo stesso lato`,
+        );
+      }
+      lastSide.set(key, { side: c.facing, where });
     }
     prev = sc;
   }
