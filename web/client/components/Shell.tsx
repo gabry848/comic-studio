@@ -25,6 +25,10 @@ export const STORY_SECTIONS: { group: string; items: { id: string; label: string
   ] },
 ];
 
+const NAV_KEY = "comic-studio:sidebar";
+
+const logoClass = "px-2 font-display text-2xl tracking-wide whitespace-nowrap text-accent";
+
 const navClass = ({ isActive }: { isActive: boolean }) =>
   cx(
     "block rounded-md px-2.5 py-1.5 text-sm",
@@ -36,6 +40,13 @@ export function Shell() {
   const { pid, sid } = useParams();
   const project = useQuery({ queryKey: ["project", pid], queryFn: () => get<{ project: Project; stories: StorySummary[] }>(`/projects/${pid}`), enabled: Boolean(pid) });
   const bible = useProjectBible(pid);
+  const [navOpen, setNavOpen] = useState(() => {
+    try {
+      return localStorage.getItem(NAV_KEY) !== "closed";
+    } catch {
+      return true;
+    }
+  });
   const [bibleOpen, setBibleOpen] = useState(true);
   const [openStories, setOpenStories] = useState<Set<string>>(() => new Set(sid ? [sid] : []));
   const toggleStory = (id: string) =>
@@ -45,105 +56,152 @@ export function Shell() {
       return next;
     });
 
+  // chiudendo sfuma tutto tranne la C del logo, riaprendo ricompare a barra già larga
+  const fade = cx("transition-opacity duration-200 motion-reduce:transition-none", navOpen ? "opacity-100 delay-100" : "opacity-0");
+  const logo = (
+    <>
+      C<span className={fade}>omic Studio</span>
+    </>
+  );
+
+  // la barra resta come la si è lasciata, anche ricaricando
+  useEffect(() => {
+    try {
+      localStorage.setItem(NAV_KEY, navOpen ? "open" : "closed");
+    } catch {
+      // senza storage si riapre aperta: va bene così
+    }
+  }, [navOpen]);
+
   // entrando in una storia si aprono le sue sezioni
   useEffect(() => {
     if (sid) setOpenStories((prev) => (prev.has(sid) ? prev : new Set(prev).add(sid)));
   }, [sid]);
 
   return (
-    <div className="grid h-full grid-cols-[15rem_1fr]">
-      <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-zinc-200 bg-white px-3 py-4 dark:border-zinc-800 dark:bg-zinc-900">
-        <Link to="/" className="px-2 font-display text-2xl tracking-wide text-accent">
-          Comic Studio
-        </Link>
-        {pid && project.data && (
-          <div className="space-y-3">
-            <NavLink
-              to={`/p/${pid}`}
-              end
-              className={({ isActive }) =>
-                cx(
-                  "block truncate rounded-md px-2.5 py-1.5 text-base font-bold text-zinc-900 dark:text-white",
-                  isActive ? "bg-accent-soft dark:bg-orange-950" : "hover:bg-zinc-100 dark:hover:bg-zinc-800",
-                )
-              }
-            >
-              {project.data.project.name}
-            </NavLink>
-            {bible.data && (
-              <Collapsible
-                open={bibleOpen}
-                onToggle={() => setBibleOpen((o) => !o)}
-                label={bibleOpen ? "Chiudi la Bibbia del progetto" : "Apri la Bibbia del progetto"}
-                head={
-                  <button
-                    type="button"
-                    onClick={() => setBibleOpen((o) => !o)}
-                    className={cx(navClass({ isActive: false }), "min-w-0 flex-1 truncate text-left", sid === bible.data.bibleId && "font-medium text-zinc-900 dark:text-zinc-100")}
-                  >
-                    Bibbia del progetto
-                  </button>
-                }
-              >
-                <div className="mt-1 mb-2 ml-3 border-l border-zinc-200 pl-2 dark:border-zinc-800">
-                  {BIBLE_SECTIONS.map((it) => (
-                    <NavLink key={it.id} to={`/p/${pid}/s/${bible.data.bibleId}/${it.id}`} className={navClass}>
-                      {it.label}
-                    </NavLink>
-                  ))}
-                </div>
-              </Collapsible>
+    <div className="grid h-full grid-cols-[auto_1fr]">
+      {/* chiusa resta solo la C del logo, che la riapre; il contenuto ha larghezza fissa, così scorre via senza andare a capo */}
+      <aside
+        className={cx(
+          "min-h-0 overflow-hidden border-r border-zinc-200 bg-white transition-[width] duration-300 ease-in-out motion-reduce:transition-none dark:border-zinc-800 dark:bg-zinc-900",
+          navOpen ? "w-60" : "w-[3.125rem]",
+        )}
+      >
+        <div className="flex h-full w-60 flex-col gap-4 py-4">
+          <div className="flex items-center justify-between px-3">
+            {navOpen ? (
+              <Link to="/" className={logoClass}>
+                {logo}
+              </Link>
+            ) : (
+              <button type="button" onClick={() => setNavOpen(true)} aria-label="Apri la barra laterale" title="Apri la barra laterale" className={logoClass}>
+                {logo}
+              </button>
             )}
-            <div>
-              <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Storie</p>
-              {project.data.stories.length === 0 && <p className="px-2.5 py-1 text-xs text-zinc-400">Nessuna storia</p>}
-              {project.data.stories.map((s) => (
-                <Collapsible
-                  key={s.id}
-                  open={openStories.has(s.id)}
-                  onToggle={() => toggleStory(s.id)}
-                  label={openStories.has(s.id) ? "Chiudi la storia" : "Apri la storia"}
-                  head={
-                    <NavLink
-                      to={`/p/${pid}/s/${s.id}/overview`}
-                      title="Apri la panoramica della storia"
-                      className={(a) => cx(navClass(a), "min-w-0 flex-1 truncate", !a.isActive && s.id === sid && "font-medium text-zinc-900 dark:text-zinc-100")}
-                    >
-                      {s.title}
-                    </NavLink>
+            <button
+              type="button"
+              onClick={() => setNavOpen(false)}
+              aria-label="Chiudi la barra laterale"
+              title="Chiudi la barra laterale"
+              inert={!navOpen}
+              className={cx("flex size-7 items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200", fade)}
+            >
+              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M14.5 6.5L9 12l5.5 5.5" />
+              </svg>
+            </button>
+          </div>
+          <div className={cx("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3", fade)} inert={!navOpen}>
+            {pid && project.data && (
+              <div className="space-y-3">
+                <NavLink
+                  to={`/p/${pid}`}
+                  end
+                  className={({ isActive }) =>
+                    cx(
+                      "block truncate rounded-md px-2.5 py-1.5 text-base font-bold text-zinc-900 dark:text-white",
+                      isActive ? "bg-accent-soft dark:bg-orange-950" : "hover:bg-zinc-100 dark:hover:bg-zinc-800",
+                    )
                   }
                 >
-                  <div className="mt-1 mb-2 ml-3 space-y-2 border-l border-zinc-200 pl-2 dark:border-zinc-800">
-                    {STORY_SECTIONS.filter((g) => g.group).map((g) => (
-                      <div key={g.group}>
-                        <p className="px-2.5 pt-1 text-[10px] text-zinc-400">{g.group}</p>
-                        {g.items.map((it) => (
-                          <NavLink key={it.id} to={`/p/${pid}/s/${s.id}/${it.id}`} className={navClass}>
-                            {it.label}
-                          </NavLink>
+                  {project.data.project.name}
+                </NavLink>
+                {bible.data && (
+                  <Collapsible
+                    open={bibleOpen}
+                    onToggle={() => setBibleOpen((o) => !o)}
+                    label={bibleOpen ? "Chiudi la Bibbia del progetto" : "Apri la Bibbia del progetto"}
+                    head={
+                      <button
+                        type="button"
+                        onClick={() => setBibleOpen((o) => !o)}
+                        className={cx(navClass({ isActive: false }), "min-w-0 flex-1 truncate text-left", sid === bible.data.bibleId && "font-medium text-zinc-900 dark:text-zinc-100")}
+                      >
+                        Bibbia del progetto
+                      </button>
+                    }
+                  >
+                    <div className="mt-1 mb-2 ml-3 border-l border-zinc-200 pl-2 dark:border-zinc-800">
+                      {BIBLE_SECTIONS.map((it) => (
+                        <NavLink key={it.id} to={`/p/${pid}/s/${bible.data.bibleId}/${it.id}`} className={navClass}>
+                          {it.label}
+                        </NavLink>
+                      ))}
+                    </div>
+                  </Collapsible>
+                )}
+                <div>
+                  <p className="px-2.5 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Storie</p>
+                  {project.data.stories.length === 0 && <p className="px-2.5 py-1 text-xs text-zinc-400">Nessuna storia</p>}
+                  {project.data.stories.map((s) => (
+                    <Collapsible
+                      key={s.id}
+                      open={openStories.has(s.id)}
+                      onToggle={() => toggleStory(s.id)}
+                      label={openStories.has(s.id) ? "Chiudi la storia" : "Apri la storia"}
+                      head={
+                        <NavLink
+                          to={`/p/${pid}/s/${s.id}/overview`}
+                          title="Apri la panoramica della storia"
+                          className={(a) => cx(navClass(a), "min-w-0 flex-1 truncate", !a.isActive && s.id === sid && "font-medium text-zinc-900 dark:text-zinc-100")}
+                        >
+                          {s.title}
+                        </NavLink>
+                      }
+                    >
+                      <div className="mt-1 mb-2 ml-3 space-y-2 border-l border-zinc-200 pl-2 dark:border-zinc-800">
+                        {STORY_SECTIONS.filter((g) => g.group).map((g) => (
+                          <div key={g.group}>
+                            <p className="px-2.5 pt-1 text-[10px] text-zinc-400">{g.group}</p>
+                            {g.items.map((it) => (
+                              <NavLink key={it.id} to={`/p/${pid}/s/${s.id}/${it.id}`} className={navClass}>
+                                {it.label}
+                              </NavLink>
+                            ))}
+                          </div>
                         ))}
                       </div>
-                    ))}
-                  </div>
-                </Collapsible>
-              ))}
-            </div>
+                    </Collapsible>
+                  ))}
+                </div>
+              </div>
+            )}
+            <nav className="mt-auto space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+              <NavLink to="/library" className={navClass}>
+                Libreria
+              </NavLink>
+              <NavLink to="/import" className={navClass}>
+                Importa dall'MCP
+              </NavLink>
+              <NavLink to="/trash" className={navClass}>
+                Cestino
+              </NavLink>
+              <NavLink to="/settings" className={navClass}>
+                Impostazioni
+              </NavLink>
+            </nav>
           </div>
-        )}
-        <nav className="mt-auto space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-          <NavLink to="/library" className={navClass}>
-            Libreria
-          </NavLink>
-          <NavLink to="/import" className={navClass}>
-            Importa dall'MCP
-          </NavLink>
-          <NavLink to="/trash" className={navClass}>
-            Cestino
-          </NavLink>
-          <NavLink to="/settings" className={navClass}>
-            Impostazioni
-          </NavLink>
-        </nav>
+        </div>
       </aside>
       <main className="min-h-0 min-w-0">
         <Outlet />
@@ -183,7 +241,7 @@ function Collapsible({ open, onToggle, label, head, children }: { open: boolean;
  * Pagina di sezione: contenuto che scorre, chat fluttuante sopra in fondo.
  * Le immagini trascinate o incollate nella sezione finiscono allegate alla chat.
  */
-export function SectionLayout({ title, actions, children, chat }: { title: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; chat: React.ReactNode }) {
+export function SectionLayout({ title, actions, children, chat }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; chat: React.ReactNode }) {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
@@ -228,10 +286,12 @@ export function SectionLayout({ title, actions, children, chat }: { title: React
     >
       <div className="h-full overflow-y-auto">
         <div className="mx-auto max-w-6xl px-6 pt-6 pb-48">
-          <div className="mb-6 flex flex-wrap items-center gap-3">
-            <h1 className="mr-auto text-2xl font-semibold tracking-tight">{title}</h1>
-            {actions}
-          </div>
+          {(title || actions) && (
+            <div className="mb-6 flex flex-wrap items-center gap-3">
+              {title && <h1 className="mr-auto text-2xl font-semibold tracking-tight">{title}</h1>}
+              {actions}
+            </div>
+          )}
           {children}
         </div>
       </div>

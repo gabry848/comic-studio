@@ -35,7 +35,6 @@ export function Projects() {
 
   return (
     <SectionLayout
-      title="Progetti"
       chat={
         <ChatPanel
           ctx={{ projectId: "", section: "projects" }}
