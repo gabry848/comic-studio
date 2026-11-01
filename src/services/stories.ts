@@ -45,8 +45,8 @@ export async function studioStatus(checkEngines = true) {
 }
 
 /** Istruzioni operative di un ruolo, dalle skill in skills/<ruolo>/SKILL.md (senza frontmatter). */
-/** Guide di mestiere condivise dai ruoli (skills/guides/*.md): dialogo, recitazione, continuità, vignetta. */
-export const GUIDES = ["dialogo", "recitazione", "continuita", "vignetta"] as const;
+/** Guide di mestiere condivise dai ruoli (skills/guides/*.md): dialogo, recitazione, continuità, vignetta, azione. */
+export const GUIDES = ["dialogo", "recitazione", "continuita", "vignetta", "azione"] as const;
 export type Guide = (typeof GUIDES)[number];
 
 export async function readGuide(name: Guide): Promise<string> {

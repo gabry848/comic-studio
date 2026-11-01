@@ -50,7 +50,8 @@ Il modello d'immagine disegna ogni vignetta da sola: se la sceneggiatura non fis
 3. **Sguardi e armi puntano dove la mappa mette il bersaglio.** Chi spara verso i banditi a destra è rivolto a destra; chi viene colpito alle spalle è rivolto dall'altra parte e nella vignetta dopo **si gira**.
 4. Per ogni personaggio scrivi `facing` (left, right, front, back): è come il lettore lo vede sullo schermo. Se nella stessa scena passa da left a right o viceversa, l'azione lo deve dire (`turns around to face the ledge`): altrimenti il lettore pensa che sia cambiato il mondo, non lui. `script_save` lo segnala.
 5. **Per scavalcare la linea** (cambiare lato della camera) serve una vignetta ponte: un campo lungo dall'alto, una vignetta frontale o di spalle (`front`/`back`), oppure il personaggio che si gira davanti al lettore.
-6. **Luoghi collegati**: se l'azione passa da un luogo all'altro (dal passo alla cengia sopra il passo, dalla strada al saloon), la mappa dice come sono collegati («the ledge is directly above the pass, on its right wall») e la prima vignetta del luogo nuovo lo mostra.
+6. **Dialoghi e mappa**: le nuvolette si leggono da sinistra a destra, quindi chi parla per primo sta a sinistra. Se la mappa mette a destra chi apre lo scambio, fai parlare prima l'altro oppure dividi lo scambio su due vignette; `script_save` lo segnala.
+7. **Luoghi collegati**: se l'azione passa da un luogo all'altro (dal passo alla cengia sopra il passo, dalla strada al saloon), la mappa dice come sono collegati («the ledge is directly above the pass, on its right wall») e la prima vignetta del luogo nuovo lo mostra.
 
 ## 6. Controllo di continuità
 Prima della produzione:

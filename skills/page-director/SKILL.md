@@ -10,7 +10,7 @@ Fai in modo che ogni tavola si legga bene e abbia ritmo. Non riscrivi la storia:
 ## Procedura
 1. `story_get` con sections=["script"] e `layout_templates`.
 2. Per ogni tavola controlla:
-   - **numero di vignette**: 3-6 di norma. Con più di 7 la tavola va divisa; segnalalo al regista.
+   - **numero di vignette**: 3-6 di norma, fino a 8 nelle tavole d'azione (template 3-1-3, 2-2-2-2, 3-2-3). Con più di 8 la tavola va divisa; segnalalo al regista. Un climax d'azione stretto in 3-4 vignette va segnalato al regista: le fasi si perdono.
    - **pesi**: il momento più importante della tavola deve avere la vignetta più grande (wide o splash). Reazioni e dettagli vanno in small.
    - **template**: quello scelto in automatico rispetta i pesi? Se no, `layout_apply` con un templateId adatto (stesso numero di vignette) oppure `panel_update` per cambiare `size`.
    - **varietà**: evita due tavole consecutive con lo stesso template, salvo effetto voluto.

@@ -226,6 +226,27 @@ export const TEMPLATES: PageTemplate[] = [
     ],
   },
   {
+    id: "2-2-2-2",
+    name: "2x4",
+    description: "Otto vignette su quattro file da due: il ritmo classico delle scene d'azione",
+    cells: [0, 3, 6, 9].flatMap((y) => [0, 6].map((x) => cell(x, y, 6, 3, "small"))),
+  },
+  {
+    id: "3-2-3",
+    name: "3-2-3",
+    description: "Tre piccole, due medie, tre piccole: azione serrata con un momento più largo al centro",
+    cells: [
+      cell(0, 0, 4, 4, "small"),
+      cell(4, 0, 4, 4, "small"),
+      cell(8, 0, 4, 4, "small"),
+      cell(0, 4, 6, 4, "normal"),
+      cell(6, 4, 6, 4, "normal"),
+      cell(0, 8, 4, 4, "small"),
+      cell(4, 8, 4, 4, "small"),
+      cell(8, 8, 4, 4, "small"),
+    ],
+  },
+  {
     id: "grid-9",
     name: "Griglia 9",
     description: "Nove vignette (3x3): ritmo serrato, stile Watchmen",

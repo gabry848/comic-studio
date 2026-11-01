@@ -333,6 +333,12 @@ export const Panel = z.object({
   locationViewId: z.string().optional().describe("Vista del luogo più vicina all'inquadratura della vignetta (es. quella dall'alto): diventa il riferimento principale del luogo"),
   lighting: z.string().default(""),
   mood: z.string().default(""),
+  motion: z
+    .string()
+    .optional()
+    .describe(
+      "Segni di movimento da disegnare, in inglese, solo se qualcosa si muove forte o colpisce: speed lines, impact burst, motion arcs, dust trail, shake lines (es. 'speed lines trailing Monte's dive from left to right; small impact burst where the bullet hits the boulder'). Rende la vignetta una vignetta d'azione",
+    ),
   freeSpace: Anchor.optional().describe("Zona da lasciare libera per le nuvolette"),
   balloons: z.array(Balloon).default([]),
   continuity: z
@@ -452,6 +458,7 @@ export const ScriptPanelInput = Panel.pick({
   locationViewId: true,
   lighting: true,
   mood: true,
+  motion: true,
   freeSpace: true,
   balloons: true,
   continuity: true,
@@ -552,6 +559,7 @@ export const PanelPatch = z.object({
   locationViewId: z.string().optional().describe("Vista del luogo da usare come riferimento; stringa vuota per tornare all'immagine principale"),
   lighting: z.string().optional(),
   mood: z.string().optional(),
+  motion: z.string().optional().describe("Segni di movimento (speed lines, impact burst...); stringa vuota per toglierli"),
   freeSpace: Anchor.optional(),
   balloons: z.array(Balloon).optional(),
   extraPrompt: z.string().optional(),

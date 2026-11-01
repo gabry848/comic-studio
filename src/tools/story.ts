@@ -35,7 +35,7 @@ export const guideRead = server.tool(
     name: "guide_read",
     title: "Guida di mestiere",
     description:
-      "Legge una guida della redazione: dialogo (battute credibili, sottotesto, voci), recitazione (espressioni e linguaggio del corpo per le vignette), continuita (giorni, ore, vestiti, didascalie di tempo), vignetta (come descrivere una vignetta per il modello d'immagine). Leggila prima di scrivere o correggere quella parte.",
+      "Legge una guida della redazione: dialogo (battute credibili, sottotesto, voci), recitazione (espressioni e linguaggio del corpo per le vignette), continuita (giorni, ore, vestiti, didascalie di tempo, lati e direzioni), vignetta (come descrivere una vignetta per il modello d'immagine), azione (scene d'azione per fasi, segni di movimento, effetti sonori). Leggila prima di scrivere o correggere quella parte.",
     inputSchema: z.object({ guide: z.enum(GUIDES) }),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },

@@ -22,6 +22,17 @@ export function validateRefs(s: Story): string[] {
     if (p.balloons.length > 4) warnings.push(`p${p.page}.${p.index}: ${p.balloons.length} nuvolette sono troppe per una vignetta`);
     const words = p.balloons.reduce((n, b) => n + wordCount(b.text), 0);
     if (words > 40) warnings.push(`p${p.page}.${p.index}: ${words} parole in una vignetta, il disegno non respira (meglio sotto le 35)`);
+    // chi parla per primo a destra e chi risponde a sinistra: le nuvolette si leggono al contrario
+    const speakers = [...new Set(p.balloons.filter((b) => b.type !== "caption" && b.type !== "sfx" && b.speakerId).map((b) => b.speakerId!))];
+    const side = (id: string) => p.characters.find((c) => c.characterId === id)?.position;
+    const first = speakers[0];
+    const later = speakers.slice(1).find((id) => side(id) === "left");
+    if (first && later && side(first) === "right") {
+      const name = (id: string) => s.characters.find((c) => c.id === id)?.name ?? id;
+      warnings.push(
+        `p${p.page}.${p.index}: parla prima ${name(first)} (a destra) e poi ${name(later)} (a sinistra): le nuvolette si leggerebbero al contrario. Cambia chi apre lo scambio o le posizioni; se la mappa della scena lo vieta, dividi lo scambio su due vignette`,
+      );
+    }
     for (const c of p.characters) {
       if (c.expression && !/\s/.test(c.expression.trim())) warnings.push(`p${p.page}.${p.index}: espressione di '${c.characterId}' in una parola ('${c.expression}'): descrivila con sguardo, bocca, postura`);
     }
@@ -199,6 +210,7 @@ export async function saveScript(storyId: string, { pages, scenes, mode = "repla
           locationViewId: p.locationViewId,
           lighting: p.lighting ?? "",
           mood: p.mood ?? "",
+          motion: p.motion || undefined,
           freeSpace: p.freeSpace,
           balloons: (p.balloons ?? []).map((b) => Balloon.parse(b)),
           continuity: p.continuity ?? true,

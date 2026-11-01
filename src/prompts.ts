@@ -26,6 +26,13 @@ export interface GenPackage {
 const ACTING_RULE =
   "ACTING: natural, believable, restrained acting as in a grounded film. Each face shows exactly the described expression, with matching eyes, brows, mouth and posture; no default smiles, no exaggerated mugging, no identical expressions on different characters. Eyelines go where the scene says; nobody looks at the camera unless stated.";
 
+/** Recitazione delle vignette d'azione (con segni di movimento): pose piene, non trattenute. */
+const ACTION_ACTING_RULE =
+  "ACTING: dynamic full-body action caught at its peak: committed poses with a clear line of action, weight and momentum, hair and clothes following the movement. Each face shows exactly the described expression; eyelines go where the scene says; nobody looks at the camera unless stated.";
+
+/** Voci di "avoid" che vietano il testo: con il lettering del modello contraddicono nuvolette ed effetti sonori. */
+const TEXT_AVOID = /^(any )?(text|texts|lettering|letters|words|writing|speech bubbles?|speech balloons?|balloons?|captions?|sound effects?|onomatopoeias?)$/i;
+
 /** Viste del luogo in più passate a una vignetta, oltre a quella scelta e all'immagine principale. */
 const MAX_EXTRA_VIEWS = 2;
 
@@ -83,13 +90,20 @@ function styleDep(story: Story) {
   return s ? { basePrompt: s.basePrompt, palette: s.palette, avoid: s.avoid } : undefined;
 }
 
-function styleBlock(story: Story): string {
+function styleBlock(story: Story, lettered = false): string {
   const s = story.style;
   if (!s) return "STYLE: expressive modern comic book art, clean inks, flat colors.";
+  const avoid = lettered
+    ? s.avoid
+        .split(",")
+        .map((x) => x.trim())
+        .filter((x) => x && !TEXT_AVOID.test(x))
+        .join(", ")
+    : s.avoid;
   return [
     `STYLE: ${s.basePrompt}`,
     s.palette ? `Palette: ${s.palette}.` : "",
-    s.avoid ? `Avoid: ${s.avoid}.` : "",
+    avoid ? `Avoid: ${avoid}.` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -158,6 +172,8 @@ export function panelPackage(
       characters: panel.characters,
       lighting: panel.lighting,
       mood: panel.mood,
+      // solo se c'è: le vignette di prima non devono risultare cambiate
+      ...(panel.motion ? { motion: panel.motion } : {}),
       extraPrompt: panel.extraPrompt,
       freeSpace: modelLettering ? undefined : panel.freeSpace,
     },
@@ -252,7 +268,7 @@ export function panelPackage(
 
   const lines = [
     "Create ONE single comic book panel illustration (not a page, not multiple panels).",
-    styleBlock(story),
+    styleBlock(story, modelLettering),
     `FORMAT: ${aspectWord(opts.width, opts.height)} frame, ${opts.width}x${opts.height}. Camera / shot: ${panel.shot || "medium shot"}.`,
     panel.beat ? `STORY BEAT (the one moment of this panel and what the reader must feel or notice): ${panel.beat}` : "",
     refNotes.length ? `REFERENCE IMAGES:\n${refNotes.join("\n")}` : "",
@@ -265,7 +281,10 @@ export function panelPackage(
       ? `CHARACTERS IN THIS PANEL, left to right (exactly these, nobody else in the foreground):\n${castLines.join("\n")}`
       : "No named characters in this panel.",
     `SCENE: ${panel.description}`,
-    castLines.length ? ACTING_RULE : "",
+    panel.motion
+      ? `MOTION (classic comic-book ink devices drawn as part of the artwork, not photographic blur): ${panel.motion}. Freeze the peak instant of the movement.`
+      : "",
+    castLines.length ? (panel.motion ? ACTION_ACTING_RULE : ACTING_RULE) : "",
     panel.extraPrompt ? `NOTES: ${panel.extraPrompt}` : "",
     modelLettering
       ? panelLetteringBlock(story, panel)
@@ -624,7 +643,7 @@ export function pageSheetPackage(
             })
             .join("; ")}.`
         : "";
-    return `PANEL ${i + 1} — ${slot ? slotWords(slot, story) : p.size}: ${p.shot ? `${p.shot}. ` : ""}${p.description}${cast ? ` Characters: ${cast}.` : ""}${loc ? ` Location: ${loc.name}.` : ""}${scene ? ` Time: ${TIME_LIGHT[scene.time]}.` : ""}${p.lighting ? ` Lighting: ${p.lighting}.` : ""}${dialogue}`;
+    return `PANEL ${i + 1} — ${slot ? slotWords(slot, story) : p.size}: ${p.shot ? `${p.shot}. ` : ""}${p.description}${cast ? ` Characters: ${cast}.` : ""}${loc ? ` Location: ${loc.name}.` : ""}${scene ? ` Time: ${TIME_LIGHT[scene.time]}.` : ""}${p.lighting ? ` Lighting: ${p.lighting}.` : ""}${p.motion ? ` Motion marks: ${p.motion}.` : ""}${dialogue}`;
   });
   const pageScenes = [...new Set(panels.map((p) => sceneOf(story, p)).filter((sc): sc is Scene => !!sc?.staging))];
   const castDefs = story.characters
@@ -633,7 +652,7 @@ export function pageSheetPackage(
   const lines = [
     `Create ONE complete comic book page (portrait ${opts.width}x${opts.height}) containing exactly ${panels.length} panels with clean black borders and white gutters, read ${story.readingDirection === "rtl" ? "right-to-left (manga)" : "left-to-right, top-to-bottom"}.`,
     "Use the panel arrangement exactly as listed. Use the relationship between panels for dynamic effects: characters or effects may break panel borders when it serves the action.",
-    styleBlock(story),
+    styleBlock(story, opts.lettering === "model"),
     refNotes.length ? `REFERENCE IMAGES:\n${refNotes.join("\n")}` : "",
     castDefs.length ? `CHARACTERS (keep them identical in every panel):\n${castDefs.join("\n")}` : "",
     ...pageScenes.map((sc) => stagingLine(sc).replace("STAGING", `STAGING of "${sc.label || sc.id}"`)),

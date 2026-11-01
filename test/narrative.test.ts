@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { panelPackage } from "../src/prompts.js";
 import { Panel, Story } from "../src/schemas.js";
 import { readRoleBrief } from "../src/services/stories.js";
-import { mergeScenes, validateContinuity } from "../src/services/script.js";
+import { mergeScenes, validateContinuity, validateRefs } from "../src/services/script.js";
 
 const outfit = (id: string, visual: string) => ({ id, name: id, visual });
 
@@ -116,6 +116,47 @@ test("direzioni: mappa della scena e facing nel prompt, inversione di lato senza
   assert.deepEqual(plain.deps?.["s:g2-deck"], { time: "night", weather: "", notes: "" });
 });
 
+test("azione: segni di movimento e recitazione dinamica, stile senza divieti di testo col lettering, impronta stabile", () => {
+  const s = makeStory();
+  s.style = { name: "w", kind: "comic", basePrompt: "western comic art", palette: "", avoid: "anime style, text, speech bubbles, garbled text, watermark" } as Story["style"];
+  const still = panel(1, 1, { sceneId: "g1-deck", characters: [{ characterId: "maria", action: "waits", expression: "eyes on the sea", position: "left" }] });
+  const action = panel(1, 2, { ...still, id: "p12", index: 2, motion: "speed lines trailing her dive from left to right" });
+  s.panels = [still, action];
+  const opts = { withRefs: false, width: 1024, height: 1024 };
+  const a = panelPackage(s, action, opts).prompt;
+  assert.match(a, /MOTION \(classic comic-book ink devices.*speed lines trailing her dive/);
+  assert.match(a, /ACTING: dynamic full-body action/);
+  assert.doesNotMatch(a, /restrained acting/);
+  const b = panelPackage(s, still, opts);
+  assert.match(b.prompt, /ACTING: natural, believable, restrained/);
+  assert.doesNotMatch(b.prompt, /MOTION/);
+  assert.ok(!("motion" in (b.deps!.panel as object)), "senza motion l'impronta resta quella di prima");
+  // il lettering del modello disegna nuvolette ed effetti sonori: niente "text" o "speech bubbles" tra le cose da evitare
+  const lettered = panelPackage(s, { ...still, balloons: [{ type: "sfx", text: "BLAM!" }] }, { ...opts, lettering: "model" }).prompt;
+  assert.match(lettered, /Avoid: anime style, garbled text, watermark\./);
+  assert.match(b.prompt, /Avoid: anime style, text, speech bubbles, garbled text, watermark\./);
+});
+
+test("nuvolette: chi parla per primo a destra e chi risponde a sinistra viene segnalato", () => {
+  const s = makeStory();
+  const talk = (first: "left" | "right") =>
+    panel(1, 1, {
+      sceneId: "g1-deck",
+      characters: [
+        { characterId: "maria", action: "", expression: "", position: first },
+        { characterId: "gab", action: "", expression: "", position: first === "left" ? "right" : "left" },
+      ],
+      balloons: [
+        { type: "speech", speakerId: "maria", text: "Allora?" },
+        { type: "speech", speakerId: "gab", text: "Allora niente." },
+      ],
+    });
+  s.panels = [talk("right")];
+  assert.match(validateRefs(s).join("\n"), /p1\.1: parla prima Maria \(a destra\) e poi Gabriele \(a sinistra\)/);
+  s.panels = [talk("left")];
+  assert.doesNotMatch(validateRefs(s).join("\n"), /parla prima/);
+});
+
 test("role_brief: le guide elencate nel frontmatter arrivano in coda alle istruzioni", async () => {
   const brief = await readRoleBrief("screenwriter");
   assert.doesNotMatch(brief, /^---/);
@@ -124,6 +165,7 @@ test("role_brief: le guide elencate nel frontmatter arrivano in coda alle istruz
   assert.match(brief, /# Guida: recitazione dei personaggi/);
   assert.match(brief, /# Guida: continuità/);
   assert.match(brief, /# Guida: descrivere una vignetta/);
+  assert.match(brief, /# Guida: scene d'azione/);
   const editor = await readRoleBrief("dialogue-editor");
   assert.match(editor, /# Guida: dialoghi credibili/);
   assert.doesNotMatch(editor, /# Guida: continuità/);

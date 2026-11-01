@@ -52,6 +52,9 @@ test("chooseTemplate rispetta i pesi delle vignette", () => {
   assert.equal(chooseTemplate(["wide", "normal", "normal", "wide"]).id, "1-2-1");
   assert.equal(chooseTemplate(["tall", "normal", "normal"]).id, "tall-left-2");
   assert.equal(chooseTemplate(["wide", "small", "small", "small"]).id, "wide-top-3");
+  // tavole d'azione da 8
+  assert.equal(chooseTemplate(new Array(8).fill("small")).id, "2-2-2-2");
+  assert.equal(chooseTemplate(["small", "small", "small", "normal", "normal", "small", "small", "small"]).id, "3-2-3");
   assert.throws(() => chooseTemplate(new Array(12).fill("small")));
 });
 

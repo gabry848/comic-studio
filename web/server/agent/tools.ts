@@ -661,7 +661,7 @@ export const TOOL_DEFS: ToolDef[] = [
     name: "guide_read",
     label: "Guida di mestiere",
     description:
-      "Legge una guida della redazione: dialogo (battute credibili, sottotesto, voci), recitazione (espressioni e linguaggio del corpo), continuita (giorni, ore, vestiti, didascalie di tempo, lati e direzioni), vignetta (come descrivere una vignetta per il modello d'immagine). Leggila prima di scrivere o correggere quella parte.",
+      "Legge una guida della redazione: dialogo (battute credibili, sottotesto, voci), recitazione (espressioni e linguaggio del corpo), continuita (giorni, ore, vestiti, didascalie di tempo, lati e direzioni), vignetta (come descrivere una vignetta per il modello d'immagine), azione (scene d'azione per fasi, segni di movimento, effetti sonori). Leggila prima di scrivere o correggere quella parte.",
     schema: z.object({ guide: z.enum(GUIDES) }),
     run: async (a) => readGuide(a.guide),
   }),
