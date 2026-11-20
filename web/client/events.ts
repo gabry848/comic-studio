@@ -16,6 +16,15 @@ export function onChatEvent(chatId: string, fn: ChatListener): () => void {
   return () => set.delete(fn);
 }
 
+/** Sessioni di lavoro degli agent (aperte, allargate, chiuse, revocate, scadute). */
+export type WorkEvent = { action: string; lease: { id: string; kind: string; agent: string; intent: string; labels: string[]; summary?: string } };
+const workListeners = new Set<(e: WorkEvent) => void>();
+
+export function onWorkEvent(fn: (e: WorkEvent) => void): () => void {
+  workListeners.add(fn);
+  return () => workListeners.delete(fn);
+}
+
 /**
  * Tiene aperto il flusso SSE. EventSource non si ricollega da solo se il server
  * risponde con un errore (per esempio mentre si riavvia): qui lo si riapre con
@@ -62,7 +71,12 @@ export function useLiveEvents(): void {
     const connect = () => {
       lastSeen = Date.now();
       es = new EventSource("/api/events");
-      for (const type of ["hello", "ping", "queue", "story", "project", "chat"]) es.addEventListener(type, () => (lastSeen = Date.now()));
+      for (const type of ["hello", "ping", "queue", "story", "project", "chat", "work"]) es.addEventListener(type, () => (lastSeen = Date.now()));
+      es.addEventListener("work", (e) => {
+        void qc.invalidateQueries({ queryKey: ["work"] });
+        const data = JSON.parse((e as MessageEvent).data) as WorkEvent;
+        for (const fn of workListeners) fn(data);
+      });
       es.addEventListener("hello", () => {
         attempts = 0;
         if (connectedOnce) void qc.invalidateQueries();

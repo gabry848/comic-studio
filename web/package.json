@@ -14,7 +14,11 @@
     "build": "vite build",
     "start": "NODE_ENV=production tsx server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test test/*.test.ts"
+    "test": "tsx --test test/*.test.ts",
+    "studio:install": "node scripts/studio.mjs install",
+    "studio:restart": "node scripts/studio.mjs restart",
+    "studio:status": "node scripts/studio.mjs status",
+    "studio:uninstall": "node scripts/studio.mjs uninstall"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.4.0",

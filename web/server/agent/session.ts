@@ -9,9 +9,11 @@ import { publish } from "../bus.js";
 import { budgetStatus, getConfig, loadProject, newId, withLock, writeAtomic, z } from "../core.js";
 import { getSettings } from "../settings.js";
 import { recordChatUsage, usageOf } from "../usage.js";
+import { chatClaim, chatRelease, WorkConflict } from "../work.js";
 import { clampEffort, defaultModelRef, models, resolveModel } from "./models.js";
 import { contextBlock, ROLE_TOOLS, rolePrompt, SECTION_TOOLS, SECTIONS, sectionPrompt, stripContext, type ChatView } from "./prompts.js";
 import { buildTools, GATE_TYPES, TOOL_DEFS, toolDef, type DelegateRole, type GateType, type ToolContext } from "./tools.js";
+import { writesOf } from "./writes.js";
 
 /**
  * Sessioni di chat con l'agent Pi. Una sessione = un Agent con la sua
@@ -228,9 +230,36 @@ export class ChatSession {
       },
       streamFn: models.streamSimple.bind(models),
       sessionId: this.meta.id,
-      beforeToolCall: async ({ toolCall, args }) => this.checkBudget(toolCall.name, args),
+      beforeToolCall: async ({ toolCall, args }) => (await this.checkBudget(toolCall.name, args)) ?? (await this.checkWork(toolCall.name, args)),
     });
     this.agent.subscribe((e) => this.onEvent(e));
+  }
+
+  /**
+   * Prima di un tool che scrive: prende le sezioni per questa risposta (le lascia
+   * alla fine, in run) o si ferma se le sta usando qualcun altro, per esempio
+   * Claude Desktop attraverso la porta MCP.
+   */
+  private async checkWork(name: string, args: unknown) {
+    let targets: ReturnType<typeof writesOf>;
+    try {
+      targets = writesOf(name, args, { projectId: this.meta.projectId });
+    } catch (e) {
+      // tool nuovo non ancora classificato in writes.ts: lo segnala il test, intanto niente lock
+      console.warn(`[work] ${(e as Error).message}`);
+      return undefined;
+    }
+    if (!targets?.length) return undefined;
+    try {
+      await chatClaim({ id: this.meta.id, title: this.meta.title, projectId: this.meta.projectId, storyId: this.meta.storyId }, targets);
+      return undefined;
+    } catch (e) {
+      if (!(e instanceof WorkConflict)) throw e;
+      return {
+        block: true,
+        reason: `Bloccato: ${e.message} Non riprovare: dillo all'utente, che può aspettare che finisca o togliere quella sessione dalla web app.`,
+      };
+    }
   }
 
   /** A chi va il costo delle risposte del modello, nel registro della spesa. */
@@ -311,6 +340,7 @@ export class ChatSession {
     } catch (e) {
       this.emit({ kind: "error", message: (e as Error).message });
     } finally {
+      chatRelease(this.meta.id);
       this.busy = false;
       this.meta.runStartedAt = undefined;
       await this.save().catch(() => undefined);
@@ -336,6 +366,8 @@ export class ChatSession {
         tools: buildTools(ROLE_TOOLS[role], childCtx),
       },
       streamFn: models.streamSimple.bind(models),
+      // le scritture del sub-agent valgono come quelle della chat che l'ha lanciato
+      beforeToolCall: async ({ toolCall, args }) => this.checkWork(toolCall.name, args),
     });
     child.subscribe((e) => {
       if (e.type === "message_end") void recordChatUsage(usageOf(e.message, { ...this.usageScope(), role }));

@@ -4,10 +4,13 @@ import path from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
-import { listProjects, listStories, loadStory, migrateWardrobe, resumePending, resumeProjectCovers, updateStory } from "./core.js";
+import { claimDataDir, listProjects, listStories, loadStory, migrateWardrobe, resumePending, resumeProjectCovers, updateStory } from "./core.js";
 import { publish } from "./bus.js";
 import { errorStatus } from "./http.js";
 import { ChatSession } from "./agent/session.js";
+import { agent, agentToken } from "./routes/agent.js";
+import { work, workGuard } from "./routes/work.js";
+import { startSweeper } from "./work.js";
 import { bible } from "./routes/bible.js";
 import { chats } from "./routes/chats.js";
 import { library } from "./routes/library.js";
@@ -32,10 +35,14 @@ export function createApp() {
     return c.json({ error: err.message }, status);
   });
   const api = new Hono();
+  // le modifiche fatte a mano si fermano sulle sezioni che un agent sta usando
+  api.use("*", workGuard);
+  api.route("/work", work);
   api.route("/projects", projects);
   api.route("/stories", stories);
   api.route("/library", library);
   api.route("/chats", chats);
+  api.route("/agent", agent);
   api.route("/", bible);
   api.route("/", settings);
   api.route("/", misc);
@@ -62,6 +69,11 @@ async function migrateWardrobes(): Promise<void> {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
+  // un solo processo per cartella dati: un secondo studio sugli stessi dati rifiuta di partire
+  claimDataDir("studio web");
+  agentToken();
+  // le sessioni di lavoro degli agent esterni scadono dopo un quarto d'ora senza chiamate
+  startSweeper();
   // prima le chiavi salvate dalle Impostazioni, poi le impostazioni che ne dipendono
   await loadProviderKeys();
   await getSettings();

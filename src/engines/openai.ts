@@ -32,7 +32,7 @@ export class OpenAIEngine implements ImageEngine {
 
   async health() {
     const cfg = getConfig().openai;
-    if (!cfg.apiKey) return { ok: false, detail: "OPENAI_API_KEY mancante (.env)" };
+    if (!cfg.apiKey) return { ok: false, detail: "OPENAI_API_KEY mancante: aggiungila nelle Impostazioni → Provider" };
     try {
       const res = await fetch(`${cfg.baseUrl}/models/${encodeURIComponent(cfg.model)}`, {
         headers: { Authorization: `Bearer ${cfg.apiKey}` },
@@ -48,7 +48,7 @@ export class OpenAIEngine implements ImageEngine {
 
   async generate(req: GenRequest): Promise<GenResult> {
     const cfg = getConfig().openai;
-    if (!cfg.apiKey) throw new EngineError("OPENAI_API_KEY mancante: aggiungila nel file .env");
+    if (!cfg.apiKey) throw new EngineError("OPENAI_API_KEY mancante: aggiungila nelle Impostazioni → Provider");
     const model = req.model ?? this.defaultModel(req.purpose);
     const n = req.n ?? 1;
     const estimate = estimateImageCostUsd({

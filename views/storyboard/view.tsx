@@ -1,4 +1,4 @@
-import { ModelContext, ThemeProvider, useCallTool, useHostContext, useSendFollowUp, useToolContext } from "mcp-use/react";
+import { ModelContext, ThemeProvider, useHostContext, useSendFollowUp, useToolContext } from "mcp-use/react";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -8,6 +8,7 @@ import {
   Shell,
   StatusBadge,
   StoryImage,
+  useAction,
   useStory,
   type ViewPanel,
   type ViewStory,
@@ -95,9 +96,9 @@ function PanelDetail(props: {
   onZoom: (file: string) => void;
 }) {
   const { story, panel } = props;
-  const regenerate = useCallTool("panel_regenerate");
-  const review = useCallTool("panel_review");
-  const update = useCallTool("panel_update");
+  const regenerate = useAction("panel_regenerate");
+  const review = useAction("panel_review");
+  const update = useAction("panel_update");
   const [fix, setFix] = useState("");
   const [err, setErr] = useState<string | undefined>();
   const names = Object.fromEntries(story.characters.map((c) => [c.id, c.name]));
@@ -213,9 +214,9 @@ export default function Storyboard() {
   const storyId = ctx.status === "ready" ? ctx.toolOutput.storyId : ctx.toolInput?.storyId;
   const initialPage = ctx.status === "ready" ? ctx.toolOutput.page : undefined;
   const { story, error, refresh } = useStory(storyId, (s) => s.production.jobs.queued + s.production.jobs.running > 0 || s.production.queued + s.production.generating > 0);
-  const thumbs = useCallTool("thumbnails_generate");
-  const produce = useCallTool("production_start");
-  const cancel = useCallTool("production_cancel");
+  const thumbs = useAction("thumbnails_generate");
+  const produce = useAction("production_start");
+  const cancel = useAction("production_cancel");
   const followUp = useSendFollowUp();
   const { hostCapabilities } = useHostContext();
   const [pageNo, setPageNo] = useState<number | undefined>(initialPage);

@@ -1,6 +1,6 @@
-import { ModelContext, ThemeProvider, useCallTool, useHostContext, useSendFollowUp, useToolContext } from "mcp-use/react";
+import { ModelContext, ThemeProvider, useHostContext, useSendFollowUp, useToolContext } from "mcp-use/react";
 import { useState } from "react";
-import { Button, ErrorBox, Loading, Shell, useStory, type ViewStory } from "../../src/ui/common.js";
+import { Button, ErrorBox, Loading, Shell, useAction, useStory, type ViewStory } from "../../src/ui/common.js";
 import "../../src/ui/comic.css";
 
 type Pitch = ViewStory["pitches"][number];
@@ -97,7 +97,7 @@ export default function PitchBoard() {
   const ctx = useToolContext<"show_pitches">();
   const storyId = ctx.status === "ready" ? ctx.toolOutput.storyId : ctx.toolInput?.storyId;
   const { story, error, refresh } = useStory(storyId);
-  const select = useCallTool("pitch_select");
+  const select = useAction("pitch_select");
   const followUp = useSendFollowUp();
   const { hostCapabilities } = useHostContext();
   const [marked, setMarked] = useState<string[]>([]);

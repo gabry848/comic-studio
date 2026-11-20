@@ -55,6 +55,15 @@ export function useStory(storyId: string | undefined, poll: (s: ViewStory) => bo
   return { story, error, refresh };
 }
 
+/**
+ * Clic dell'utente in un widget: passa da ui_action, che lo studio tratta come
+ * una modifica fatta a mano (niente sessione di lavoro da aprire).
+ */
+export function useAction(tool: string) {
+  const action = useCallTool("ui_action");
+  return { isPending: action.isPending, callTool: (args: Record<string, unknown>) => action.callTool({ tool, args }) };
+}
+
 const imageCache = new Map<string, string>();
 
 /** Immagine della storia caricata tramite ui_image (data URL, con cache). */

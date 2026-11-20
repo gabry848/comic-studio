@@ -1,5 +1,6 @@
 import { isBuilding, MCPServer } from "mcp-use";
 import { resumePending } from "./jobs.js";
+import { claimDataDir } from "./owner.js";
 import "./services/bible.js"; // allinea le storie dei progetti anche quando le modifica l'MCP
 
 export const server = new MCPServer({
@@ -21,6 +22,9 @@ export const server = new MCPServer({
   basePath: process.env.COMIC_BASE_PATH || "/mcp",
   icons: [{ src: "icon.svg", mimeType: "image/svg+xml", sizes: ["512x512"] }],
 });
+
+// un solo processo per cartella dati (vedi owner.ts)
+if (!isBuilding()) claimDataDir("server MCP");
 
 if (!isBuilding() && process.env.COMIC_NO_RESUME !== "1") {
   void resumePending()

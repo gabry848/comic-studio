@@ -1,15 +1,17 @@
 import { loadStory, onBibleSync, onQueueChange, type QueueEvent } from "./core.js";
+import type { Lease, WorkAction } from "./work.js";
 
 /**
  * Eventi verso il browser (via SSE): cambi della coda di generazione, storie
- * modificate e flusso delle chat con l'agent.
+ * modificate, flusso delle chat con l'agent e sessioni di lavoro.
  */
 
 export type AppEvent =
   | ({ type: "queue" } & QueueEvent)
   | { type: "story"; storyId: string }
   | { type: "project"; projectId: string }
-  | { type: "chat"; chatId: string; event: unknown };
+  | { type: "chat"; chatId: string; event: unknown }
+  | { type: "work"; action: WorkAction; lease: Lease };
 
 type Listener = (e: AppEvent) => void;
 const listeners = new Set<Listener>();

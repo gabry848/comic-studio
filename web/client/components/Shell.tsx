@@ -5,6 +5,7 @@ import { get, type Project, type StorySummary } from "../api";
 import { attachToChat, useLiveEvents } from "../events";
 import { BIBLE_SECTIONS, useProjectBible } from "./BibleBar";
 import { ConfirmHost } from "./ConfirmDialog";
+import { WorkHost } from "./WorkHost";
 import { cx } from "./ui";
 
 /** Layout: barra laterale (progetto → storie → sezioni, apribili) e area principale. */
@@ -207,6 +208,7 @@ export function Shell() {
         <Outlet />
       </main>
       <ConfirmHost />
+      <WorkHost />
     </div>
   );
 }

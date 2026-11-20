@@ -1,6 +1,6 @@
-import { ModelContext, ThemeProvider, useCallTool, useDisplayMode, useToolContext } from "mcp-use/react";
+import { ModelContext, ThemeProvider, useDisplayMode, useToolContext } from "mcp-use/react";
 import { useEffect, useState } from "react";
-import { Button, ErrorBox, Loading, Shell, StoryImage, useStory } from "../../src/ui/common.js";
+import { Button, ErrorBox, Loading, Shell, StoryImage, useAction, useStory } from "../../src/ui/common.js";
 import "../../src/ui/comic.css";
 
 export default function Reader() {
@@ -8,8 +8,8 @@ export default function Reader() {
   const storyId = ctx.status === "ready" ? ctx.toolOutput.storyId : ctx.toolInput?.storyId;
   const startPage = ctx.status === "ready" ? ctx.toolOutput.page : undefined;
   const { story, error, refresh } = useStory(storyId);
-  const render = useCallTool("pages_render");
-  const exporter = useCallTool("story_export");
+  const render = useAction("pages_render");
+  const exporter = useAction("story_export");
   const { displayMode, availableDisplayModes, requestDisplayMode } = useDisplayMode();
   const [idx, setIdx] = useState(0);
   const [msg, setMsg] = useState<string | undefined>();
@@ -60,7 +60,7 @@ export default function Reader() {
         title={story.title}
         right={
           <div className="flex flex-wrap gap-2">
-            <Button small disabled={render.isPending} onClick={() => void run(() => render.callTool({ storyId: story.id, lettering: true }), "Tavole composte")}>
+            <Button small disabled={render.isPending} onClick={() => void run(() => render.callTool({ storyId: story.id }), "Tavole composte")}>
               {render.isPending ? "Compongo…" : notRendered ? "Componi tavole" : "Ricomponi"}
             </Button>
             <Button small variant="primary" disabled={exporter.isPending} onClick={() => void run(() => exporter.callTool({ storyId: story.id, format: "pdf", cover: true }), "PDF esportato")}>

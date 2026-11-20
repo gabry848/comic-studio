@@ -1,4 +1,4 @@
-import { ModelContext, ThemeProvider, useCallTool, useHostContext, useSendFollowUp, useToolContext } from "mcp-use/react";
+import { ModelContext, ThemeProvider, useHostContext, useSendFollowUp, useToolContext } from "mcp-use/react";
 import { useState } from "react";
 import {
   Button,
@@ -8,6 +8,7 @@ import {
   Shell,
   StatusBadge,
   StoryImage,
+  useAction,
   useStory,
   type ViewStory,
 } from "../../src/ui/common.js";
@@ -92,8 +93,8 @@ export default function CastBoard() {
   const { story, error, refresh } = useStory(storyId, (s) =>
     [...s.characters, ...s.locations].some((a) => BUSY.has(a.status)),
   );
-  const approve = useCallTool("design_approve");
-  const generate = useCallTool("design_generate");
+  const approve = useAction("design_approve");
+  const generate = useAction("design_generate");
   const followUp = useSendFollowUp();
   const { hostCapabilities } = useHostContext();
   const [zoom, setZoom] = useState<{ file: string; caption: string } | null>(null);

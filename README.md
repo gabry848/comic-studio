@@ -1,6 +1,6 @@
 # Comic Studio
 
-Una redazione di fumetti con AI dentro Claude. Claude fa il **regista**: parla con te e delega a sub-agent specializzati (soggettisti, critico, sceneggiatore, impaginatore, character designer, controllo qualità). Questo server MCP è lo **studio**: tiene la "Bibbia" di ogni storia, mette in coda le generazioni d'immagine, impagina, fa il lettering ed esporta in PDF/CBZ. Quattro **widget** (MCP Apps) ti mostrano tutto in chat mentre procede.
+Una redazione di fumetti con AI dentro Claude. Claude fa il **regista**: parla con te e delega a sub-agent specializzati (soggettisti, critico, sceneggiatore, impaginatore, character designer, controllo qualità). Lo **studio** (il server della web app in `web/`) tiene la "Bibbia" di ogni storia, mette in coda le generazioni d'immagine, impagina, fa il lettering ed esporta in PDF/CBZ. Questo server MCP è la **porta** che collega Claude allo studio, e quattro **widget** (MCP Apps) ti mostrano tutto in chat mentre procede.
 
 ```
 richiesta → 3 soggettisti → critico → [scegli tu] → sceneggiatura + impaginazione
@@ -26,6 +26,24 @@ npm run setup:claude -- --apply  # la scrive (con backup del file originale)
 ```
 
 Poi **chiudi e riapri Claude Desktop**: troverai `comic-studio` tra i connettori. La chiave OpenAI viene letta da `.env` nel progetto **o nella cartella superiore** (il tuo `work_dir/.env` va già bene). Le altre opzioni sono in `.env.example`.
+
+### Lo studio e la porta MCP
+
+Dati, coda e strumenti stanno in un solo posto: lo **studio**, cioè il server della web app (porta 3838, dati in `web/data`). Il server MCP è una porta sottile: all'avvio legge il catalogo dei tool dallo studio e gli inoltra ogni chiamata. Claude e la dashboard lavorano quindi sugli stessi progetti con gli stessi tool; la porta tiene solo i widget.
+
+```bash
+cd web
+npm run studio:install   # studio sempre acceso (LaunchAgent), dashboard su http://127.0.0.1:3838
+npm run studio:restart   # dopo modifiche al codice dello studio
+npm run studio:status
+```
+
+- Lo studio va acceso prima della porta. Se è spento, Claude riceve un errore che lo dice.
+- La porta legge il catalogo all'avvio: un tool nuovo o uno schema cambiato nello studio richiedono il suo riavvio (`launchctl kickstart -k gui/$(id -u)/com.comicstudio.server`). Se cambiano `index.ts` o i widget, prima `npm run build`.
+- Le chiavi API si mettono nella dashboard (Impostazioni → Provider) o nel `.env`, e valgono per tutti e due.
+- Da Claude, chi modifica apre una sessione di lavoro (`work_start` … `work_done`): le sezioni prese restano in sola lettura nella dashboard finché non ha finito, e dalla dashboard la puoi togliere.
+- `npm run dev` in `web/` gira su 3848/5190 con una copia dei dati in `web/data-dev`, così lo sviluppo non disturba lo studio. Per ripartire dai dati veri cancella `web/data-dev`.
+- Il vecchio archivio `data/stories` resta com'è; le storie che erano solo lì si importano dalla dashboard.
 
 ### Come si collega
 
